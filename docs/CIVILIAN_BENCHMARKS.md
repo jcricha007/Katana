@@ -16,4 +16,4 @@ These are reference-based software fixtures, not exact aftermarket parts, manufa
 
 Start with the single helicopter blade, then use the tri-blade to exercise hub joins and repeated geometry. Keep the calibration block as a simple export regression test.
 
-Status: benchmarks defined; neither preset is implemented or tested yet.
+Status: both [CAD-only reference generators](CAD_FIRST.md) can write STEP through the command line. Desktop integration and formal acceptance are deferred.

@@ -25,8 +25,8 @@ Both benchmarks are public-reference software fixtures, not exact replicas or fl
 
 [Draft PR #1](https://github.com/jcricha007/Katana/pull/1) adds a standalone desktop prototype with a non-flight calibration block. Its dimensions drive the wireframe and validated STEP export. Four local Linux tests passed. OpenCASCADE reimported the exported block as one solid with six faces and the expected dimensions and volume. A separate Gmsh check produced an external-domain mesh with 2,141 volume elements. No CFD solve was run.
 
-The Windows desktop controls, native SolidWorks import and WHISPER intake have not yet been verified. Project save/reopen and both civilian presets are not implemented in this draft.
+The Windows desktop controls, native SolidWorks import and WHISPER intake have not yet been verified. The [CAD-only milestone](CAD_FIRST.md) adds both synthetic civilian presets and a versioned project file through the command line. The desktop still opens the calibration block; preset viewing and project controls are not yet wired into it.
 
 ## Next acceptance gate
 
-Check the calibration block in the Windows editor, SolidWorks and a receiving CFD preprocessor. Then implement the helicopter blade benchmark end to end: edit, preview, save, reopen, STEP reimport and fluid-domain creation. Repeat that same acceptance sequence for the tri-blade before adding more design families.
+CAD comes first: wire both presets into the editor and display the same geometry used for STEP export. Keep formal acceptance checks and analysis for a later phase.
