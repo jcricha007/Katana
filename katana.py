@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 import tempfile
 
+from katana_units import UNITS, format_length, to_mm
+
 
 @dataclass(frozen=True)
 class Block:
@@ -94,6 +96,8 @@ def desktop():
     )
     block = Block()
     edited_valid = True
+    current_unit = "mm"
+    switching_units = False
     yaw, pitch = 0.65, 0.46
     zoom, pan_x, pan_y = 1., 0., 0.
     anchor = (0, 0)
@@ -117,15 +121,21 @@ def desktop():
 
     def edit(*_):
         nonlocal block, edited_valid
+        if switching_units:
+            return
         try:
-            block = Block(*(float(field.get()) for field in fields))
+            block = Block(*(v if field.get() == format_length(v, current_unit)
+                            else to_mm(field.get(), current_unit)
+                            for v, field in zip(block.dimensions, fields)))
         except ValueError:
-            note.set("Enter three dimensions from 0.1 to 1000 mm. Showing the last valid preview.")
+            note.set("Enter valid dimensions. Showing the last valid preview.")
             edited_valid = False
             button.state(["disabled"])
+            selector.state(["disabled"])
             return
         edited_valid = True
         button.state(["!disabled"])
+        selector.state(["!disabled", "readonly"])
         note.set("Left drag: pan  |  Right drag: orbit  |  Scroll: zoom")
         draw()
 
@@ -169,12 +179,31 @@ def desktop():
             except Exception as exc:
                 note.set(f"Export stopped: {exc}")
 
+    def set_units(_event=None):
+        nonlocal current_unit, switching_units
+        current_unit = unit_field.get()
+        switching_units = True
+        try:
+            for label, name, field, value in zip(labels, names, fields, block.dimensions):
+                label.configure(text=f"{name} ({current_unit})")
+                field.set(format_length(value, current_unit))
+        finally:
+            switching_units = False
+        draw()
+
     ttk.Label(controls, text="Calibration block").pack(anchor="w", pady=(0, 12))
     ttk.Label(controls, text="Non-flight fixture").pack(anchor="w", pady=(0, 12))
-    fields = []
-    for label, default in zip(("Length", "Width", "Height"), block.dimensions):
-        ttk.Label(controls, text=f"{label} (mm)").pack(anchor="w")
-        field = tk.StringVar(value=str(default))
+    fields, labels = [], []
+    names = ("Length", "Width", "Height")
+    unit_field = tk.StringVar(value=current_unit)
+    selector = ttk.Combobox(controls, textvariable=unit_field, values=UNITS, state="readonly", width=12)
+    selector.pack(anchor="w", pady=(0, 12))
+    selector.bind("<<ComboboxSelected>>", set_units)
+    for name, default in zip(names, block.dimensions):
+        label = ttk.Label(controls, text=f"{name} (mm)")
+        label.pack(anchor="w")
+        labels.append(label)
+        field = tk.StringVar(value=format_length(default, current_unit))
         fields.append(field)
         ttk.Entry(controls, textvariable=field, width=14).pack(anchor="w", pady=(0, 8))
     button = ttk.Button(controls, text="Export STEP", command=save)
@@ -196,12 +225,15 @@ def desktop():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--step", type=Path, help="export a non-flight fixture without opening the desktop")
-    for name, default in zip(("length", "width", "height"), Block().dimensions):
-        parser.add_argument(f"--{name}", type=float, default=default)
+    parser.add_argument("--units", choices=UNITS, default="mm")
+    for name in ("length", "width", "height"):
+        parser.add_argument(f"--{name}")
     args = parser.parse_args()
     if args.step:
         try:
-            volume = export_step(Block(args.length, args.width, args.height), args.step)
+            dimensions = (default if value is None else to_mm(value, args.units)
+                          for default, value in zip(Block().dimensions, (args.length, args.width, args.height)))
+            volume = export_step(Block(*dimensions), args.step)
         except (ValueError, OSError, RuntimeError) as exc:
             parser.exit(1, f"STEP export stopped: {exc}\n")
         print(f"STEP reimport passed: one solid, six faces, {volume:g} mm^3. {args.step}")

@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 import tempfile
 
-SCHEMA_VERSION = 1
+from katana_units import UNITS, to_mm
+
+SCHEMA_VERSION = 2
 FAMILIES = ("rc-heli-blade", "fpv-tri-blade")
 
 
@@ -16,8 +18,11 @@ class Project:
     span_mm: float
     chord_mm: float
     thickness_mm: float
+    display_units: str = "mm"
 
     def __post_init__(self):
+        if self.display_units not in UNITS:
+            raise ValueError("Use mm or in.")
         if self.preset not in FAMILIES:
             raise ValueError("Unknown civilian reference preset.")
         ranges = ((250, 360), (22, 38), (3, 6)) if self.preset == FAMILIES[0] else (
@@ -51,9 +56,13 @@ class Project:
             raise ValueError("CAD project exceeds 4 KiB.")
         fields = {"schema_version", "units", "preset", "span_mm", "chord_mm", "thickness_mm"}
         record = json.loads(data)
-        if (not isinstance(record, dict) or record.keys() != fields or
-                type(record["schema_version"]) is not int or
-                record["schema_version"] != SCHEMA_VERSION or record["units"] != "mm"):
+        if (not isinstance(record, dict) or type(record.get("schema_version")) is not int
+                or record.get("units") != "mm"):
+            raise ValueError("Unsupported Katana CAD project schema or units.")
+        version = record["schema_version"]
+        if version == SCHEMA_VERSION:
+            fields.add("display_units")
+        if version not in (1, SCHEMA_VERSION) or record.keys() != fields:
             raise ValueError("Unsupported Katana CAD project schema or units.")
         return cls(**{key: record[key] for key in fields - {"schema_version", "units"}})
 
@@ -144,9 +153,10 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--preset", choices=FAMILIES)
     source.add_argument("--open-project", type=Path)
-    parser.add_argument("--span", type=float, help="blade span or prop tip-station radius in mm")
-    parser.add_argument("--chord", type=float, help="reference chord in mm")
-    parser.add_argument("--thickness", type=float, help="reference thickness in mm")
+    parser.add_argument("--units", choices=UNITS, help="dimension input units; defaults to project preference or mm")
+    parser.add_argument("--span", help="blade span or prop tip-station radius")
+    parser.add_argument("--chord", help="reference chord")
+    parser.add_argument("--thickness", help="reference thickness")
     parser.add_argument("--save-project", type=Path)
     parser.add_argument("--step", type=Path)
     args = parser.parse_args()
@@ -154,10 +164,11 @@ def main():
         parser.error("Specify --save-project or --step.")
     try:
         base = Project.load(args.open_project) if args.open_project else Project.default(args.preset)
+        unit = args.units or base.display_units
         project = Project(base.preset, *(
-            getattr(base, f"{key}_mm") if getattr(args, key) is None else getattr(args, key)
+            getattr(base, f"{key}_mm") if getattr(args, key) is None else to_mm(getattr(args, key), unit)
             for key in ("span", "chord", "thickness")
-        ))
+        ), display_units=unit)
         if args.save_project:
             project.save(args.save_project)
             print(f"Saved CAD parameters: {args.save_project}")
