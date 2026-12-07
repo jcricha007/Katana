@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=75.8,<85", "wheel>=0.45,<1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "katana-cad"
+version = "0.2.0"
+description = "Standalone parametric rotor and propeller CAD workbench"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{name = "John Richards"}]
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.optional-dependencies]
+cad = ["gmsh==4.15.2"]
+desktop-build = ["gmsh==4.15.2", "pyinstaller==6.22.3"]
+
+[project.scripts]
+katana = "katana_app.cli:main"
+
+[project.urls]
+Repository = "https://github.com/jcricha007/Katana"
+Issues = "https://github.com/jcricha007/Katana/issues"
+
+[tool.setuptools]
+py-modules = ["katana", "katana_cad", "katana_units"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["katana_app*"]
+namespaces = false

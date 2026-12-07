@@ -1,17 +1,35 @@
 # CAD-first development
 
-The next milestone is reproducible civilian reference CAD, not analysis. This round adds two independent solid generators to the existing calibration-block prototype. The desktop still shows only the block; the new solids are available through the command line.
+The first useful release is a repeatable desktop CAD workflow. The 0.2 foundation connects blade projects, station editing, imperial/metric input, inspection views, project history, and STEP generation. Preliminary analysis and CFD exchange use the same accepted model.
 
-- **RC helicopter main blade:** one symmetric synthetic blade and mounting bore. The Align HD320E is the reference for the starting envelope, not for the actual section geometry.
-- **FPV tri-blade:** three instances of one synthetic blade joined to one bore-through hub. The Gemfan Hurricane 51433 establishes the class, not a reverse-engineered twist or pitch distribution. The span field is the hub axis to the tip section along the blade centerline, not a measured swept radius.
+## Geometry examples
 
-The section shapes are synthetic ellipses, joined in short loft segments. Chord and thickness controls scale those sections; span moves the outboard sections. These are CAD workflow fixtures, not templates for manufacturing or flight.
+- **RC helicopter main blade:** a single airfoil-based blade with an editable root bore. The Align HD320E establishes the starting envelope, not an exact section or root reproduction.
+- **FPV propeller:** repeated instances of one blade joined to a bore-through hub. The Gemfan Hurricane 51433 establishes the dimensional class, not a reverse-engineered twist or pitch distribution.
+
+Each station defines radial fraction, chord, twist, thickness ratio, sweep, and dihedral. The default section uses sampled NACA 0012 coordinates; a normalized Selig-order DAT outline can replace it. These sampled outlines form closed polygon wires for the native ruled loft. This explicit approximation is reproducible and shared by the fast preview and CAD path.
+
+The span field specifies the distance to the tip station along the blade radial direction. Swept or twisted surfaces can extend beyond a nominal centerline envelope, so the measured CAD bounds remain part of export verification.
+
+## Current commands
 
 ```text
-python -m pip install -r requirements.txt
-python -m katana_cad --preset rc-heli-blade --save-project helicopter.katana.json --step helicopter.step
-python -m katana_cad --preset fpv-tri-blade --save-project tri-blade.katana.json --step tri-blade.step
-python -m katana_cad --open-project tri-blade.katana.json --chord 14 --save-project tri-blade-rev2.katana.json --step tri-blade-rev2.step
+python -m pip install ".[cad]"
+python -m katana_app
+python -m katana_app sample --preset rc-heli-blade --output helicopter.katana
+python -m katana_app sample --preset fpv-tri-blade --output propeller.katana
+python -m katana_app export propeller.katana --step propeller.step
 ```
 
-Inputs can be in millimeters or inches. For example, add `--units in --span 12.75` for a helicopter reference blade with a 12.75 in span. Geometry and STEP are always generated in millimeters. Projects retain the preferred input unit, canonical dimensions and the schema version; existing version-1 millimeter projects still open. The calibration-block desktop also has a mm/in selector. Reopening preserves the model inputs; STEP headers written at different times may differ. Export never deliberately overwrites an existing file. CFD, loads, performance and formal Windows/SolidWorks acceptance are deferred. Next CAD work: preview the same section/solid geometry in the editor rather than drawing an independent approximation.
+Edit the samples in the desktop, including their station tables, and use Save As for design variants. The project file embeds the accepted airfoil and station data.
+
+Legacy `python -m katana_cad` commands remain available for the original version-1/2 synthetic-ellipse fixtures. New work should use the desktop and `katana_app` command line. Legacy files migrate into the new schema, which records the preserved fixture section where needed instead of silently treating it as a new airfoil design.
+
+## Reproducibility and acceptance
+
+Geometry is canonical in millimeters; the project retains mm/in display preference. Changing units affects displayed values without rescaling the design. Reopening reproduces the accepted inputs; STEP headers can differ between exports, so reproducibility is checked by geometry rather than byte equality.
+
+Before publishing a new STEP file, Katana reimports staged output and checks solid count, bounds, and volume. Those checks are distinct from independent SolidWorks import and downstream CFD geometry acceptance. The fast viewer's hub and bore outlines communicate intent; use native CAD inspection and export checks to assess the completed solid.
+
+See [BUILD_PLAN.md](BUILD_PLAN.md) for release gates and [ARCHITECTURE.md](ARCHITECTURE.md) for the canonical model and worker boundaries.
+

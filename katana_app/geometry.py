@@ -1,0 +1,371 @@
+"""Shared blade sections, inspection previews and verified STEP exchange.
+
+Coordinates are millimetres: +Y is the first blade's radial direction, +X is
+chordwise, +Z is the rotor axis. Section twist is about the quarter-chord Y axis.
+The inexpensive preview uses the *same* section samples as the CAD loft. Its
+hub and bore outlines are inspection aids; only the kernel performs booleans.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import math
+import os
+from pathlib import Path
+import tempfile
+import threading
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .model import Project
+
+_KERNEL_LOCK = threading.Lock()
+FRAME = "+Y first-blade radial; +X chordwise; +Z rotor axis; quarter-chord twist"
+PREVIEW_NOTE = ("Sampled section preview; hub and bore outlines show intent. "
+                "STEP export performs solid booleans and independent readback.")
+
+
+@dataclass(frozen=True)
+class PreviewMesh:
+    vertices: tuple[tuple[float, float, float], ...]
+    edges: tuple[tuple[int, int], ...]
+    faces: tuple[tuple[int, ...], ...]
+    bounds: tuple[float, float, float, float, float, float]
+    stats: dict
+
+
+def _profile_points(project: Project):
+    points = tuple((float(x), float(y)) for x, y in project.airfoil.coordinates)
+    if len(points) > 1 and points[0] == points[-1]:
+        points = points[:-1]
+    points = tuple(p for i, p in enumerate(points) if i == 0 or p != points[i - 1])
+    if len(points) < 4 or not all(math.isfinite(v) for p in points for v in p):
+        raise ValueError("An airfoil needs at least four finite outline points.")
+    height = max(p[1] for p in points) - min(p[1] for p in points)
+    if height <= 1e-8:
+        raise ValueError("The airfoil outline has zero thickness.")
+    # Start at the upper trailing edge. Both input winding directions work;
+    # this gives each loft wire the same two surface curves and TE closure.
+    start = max(range(len(points)), key=lambda i: (points[i][0], points[i][1]))
+    points = points[start:] + points[:start]
+    if points[1][1] < points[-1][1]:
+        points = (points[0],) + tuple(reversed(points[1:]))
+    return points, height
+
+
+def sample_sections(project: Project):
+    """Return section samples interpolated by the CAD loft's surface curves."""
+    profile, profile_height = _profile_points(project)
+    sections = []
+    for station in project.stations:
+        theta = math.radians(station.twist_deg)
+        cs, sn = math.cos(theta), math.sin(theta)
+        points = []
+        for px, pz in profile:
+            x = (px - 0.25) * station.chord_mm
+            z = pz * station.chord_mm * station.thickness_ratio / profile_height
+            points.append((x * cs + z * sn + station.sweep_mm,
+                           station.radius_fraction * project.span_mm,
+                           -x * sn + z * cs + station.dihedral_mm))
+        sections.append(tuple(points))
+    return tuple(sections)
+
+
+def _rotate(point, angle):
+    x, y, z = point
+    cs, sn = math.cos(angle), math.sin(angle)
+    return x * cs - y * sn, x * sn + y * cs, z
+
+
+def _bounds(vertices):
+    return tuple(min(p[i] for p in vertices) for i in range(3)) + tuple(
+        max(p[i] for p in vertices) for i in range(3))
+
+
+def preview_geometry(project: Project) -> PreviewMesh:
+    """Fast sampled preview, independent of Gmsh and suitable for UI edits.
+
+It intentionally reports that boolean subtraction/fusion is pending; an
+inspection rendering is not evidence of watertight CAD or export acceptance.
+"""
+    sections = sample_sections(project)
+    vertices, edges, faces = [], [], []
+    blade_count = project.blade_count if project.family == "fpv-tri-blade" else 1
+    n = len(sections[0])
+    for blade in range(blade_count):
+        offset = len(vertices)
+        angle = 2 * math.pi * blade / blade_count
+        for ring in sections:
+            vertices.extend(_rotate(p, angle) for p in ring)
+        for row in range(len(sections)):
+            base = offset + row * n
+            edges.extend((base + i, base + (i + 1) % n) for i in range(n))
+            if row:
+                previous = base - n
+                # Show a sparse set of spanwise lines; every panel is retained.
+                stride = max(1, n // 12)
+                edges.extend((previous + i, base + i) for i in range(0, n, stride))
+                faces.extend((previous + i, previous + (i + 1) % n,
+                              base + (i + 1) % n, base + i) for i in range(n))
+        faces.append(tuple(offset + i for i in reversed(range(n))))
+        faces.append(tuple(offset + (len(sections) - 1) * n + i for i in range(n)))
+
+    def ring(radius, z, cy=0.0, segments=48):
+        start = len(vertices)
+        vertices.extend((radius * math.cos(2 * math.pi * i / segments),
+                         cy + radius * math.sin(2 * math.pi * i / segments), z)
+                        for i in range(segments))
+        edges.extend((start + i, start + (i + 1) % segments) for i in range(segments))
+        return start
+
+    bore = project.bore_diameter_mm / 2
+    if project.family == "fpv-tri-blade":
+        segments = 48
+        bottom = -project.hub_thickness_mm / 2
+        top = project.hub_thickness_mm / 2
+        outer_low = ring(project.hub_radius_mm, bottom, segments=segments)
+        outer_high = ring(project.hub_radius_mm, top, segments=segments)
+        inner_low, inner_high = ring(bore, bottom), ring(bore, top)
+        for i in range(segments):
+            j = (i + 1) % segments
+            faces.extend(((outer_low + i, outer_low + j, outer_high + j, outer_high + i),
+                          (inner_low + j, inner_low + i, inner_high + i, inner_high + j),
+                          (outer_high + i, outer_high + j, inner_high + j, inner_high + i),
+                          (outer_low + j, outer_low + i, inner_low + i, inner_low + j)))
+        edges.extend((outer_low + i, outer_high + i) for i in range(0, segments, 12))
+    else:
+        # Root-hole outlines on nominal root thickness. Exact intersection is
+        # calculated by the CAD boolean and visible in cad_preview_geometry.
+        root = project.stations[0]
+        half = root.chord_mm * root.thickness_ratio / 2
+        ring(bore, root.dihedral_mm - half, project.root_bore_offset_mm)
+        ring(bore, root.dihedral_mm + half, project.root_bore_offset_mm)
+    return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
+        "representation": "sampled_sections", "blade_count": blade_count,
+        "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
+        "geometry_hash": project.geometry_hash(),
+    })
+
+
+def _load_gmsh():
+    try:
+        import gmsh
+    except (ImportError, OSError) as exc:
+        raise RuntimeError("STEP export requires Gmsh 4.15.2. Install Katana's CAD dependencies. "
+                           f"Gmsh could not load: {exc}") from exc
+    return gmsh
+
+
+def _build_solid(gmsh, project):
+    occ = gmsh.model.occ
+    wires = []
+    sections = sample_sections(project)
+    profile, _ = _profile_points(project)
+    leading = min(range(len(profile)), key=lambda i: profile[i][0])
+    if leading < 2 or len(profile) - leading < 3:
+        raise ValueError("Airfoil needs upper and lower surfaces in perimeter order.")
+    finite_trailing_edge = abs(profile[0][0] - profile[-1][0]) < 1e-8
+    for station, section in zip(project.stations, sections):
+        if getattr(project.airfoil, "kind", "coordinates") == "legacy-ellipse":
+            # v1/v2 files were analytic OpenCASCADE ellipses. Replacing those
+            # curves with interpolated samples changes the loft and volume, so
+            # migrations retain the original construction exactly.
+            angle = math.radians(station.twist_deg)
+            cx = .25 * station.chord_mm * math.cos(angle) + station.sweep_mm
+            cy = station.radius_fraction * project.span_mm
+            cz = -.25 * station.chord_mm * math.sin(angle) + station.dihedral_mm
+            ellipse = occ.addEllipse(cx, cy, cz, station.chord_mm / 2,
+                                     station.chord_mm * station.thickness_ratio / 2,
+                                     zAxis=[0, -1, 0], xAxis=[1, 0, 0])
+            if angle:
+                occ.rotate([(1, ellipse)], cx, cy, cz, 0, 1, 0, angle)
+            wires.append(occ.addWire([ellipse], checkClosed=True))
+            continue
+        points = [occ.addPoint(*point) for point in section]
+        upper = occ.addSpline(points[:leading + 1])
+        lower = occ.addSpline(points[leading:] if finite_trailing_edge
+                              else points[leading:] + [points[0]])
+        curves = [upper, lower]
+        if finite_trailing_edge:
+            curves.append(occ.addLine(points[-1], points[0]))
+        wires.append(occ.addWire(curves, checkClosed=True))
+    blade = occ.addThruSections(wires, makeSolid=True, makeRuled=True)
+    if len(blade) != 1 or blade[0][0] != 3:
+        raise RuntimeError("Blade sections did not produce one solid. Check the station geometry.")
+    if project.family == "fpv-tri-blade":
+        blades = list(blade)
+        for i in range(1, project.blade_count):
+            copied = occ.copy(blade)
+            occ.rotate(copied, 0, 0, 0, 0, 0, 1, 2 * math.pi * i / project.blade_count)
+            blades.extend(copied)
+        hub = occ.addCylinder(0, 0, -project.hub_thickness_mm / 2,
+                              0, 0, project.hub_thickness_mm, project.hub_radius_mm)
+        solids, _ = occ.fuse([(3, hub)], blades)
+        bore_y = 0.0
+    else:
+        solids = blade
+        bore_y = project.root_bore_offset_mm
+    if len(solids) != 1 or solids[0][0] != 3:
+        raise RuntimeError("Blades must overlap the hub and form a single connected solid.")
+    extent = max(project.span_mm, project.hub_thickness_mm,
+                 *(abs(p[2]) for section in sections for p in section)) + 10
+    before_cut = occ.getMass(*solids[0])
+    bore = occ.addCylinder(0, bore_y, -extent, 0, 0, 2 * extent,
+                           project.bore_diameter_mm / 2)
+    solids, _ = occ.cut(solids, [(3, bore)])
+    if len(solids) != 1 or solids[0][0] != 3:
+        raise RuntimeError("The mounting bore split or removed the solid. Check root and bore sizes.")
+    after_cut = occ.getMass(*solids[0])
+    if before_cut - after_cut <= max(1e-8, abs(before_cut) * 1e-10):
+        raise RuntimeError("The mounting bore misses the solid. Adjust its position or root geometry.")
+    occ.synchronize()
+    if gmsh.model.getEntities(3) != solids:
+        raise RuntimeError("Unexpected extra solid bodies remain after CAD construction.")
+    # Interpolation points and loft construction wires are inputs, not exported
+    # product geometry. Keep only entities owned by the finished B-rep.
+    owned = {3: set(solids)}
+    for dimension in (2, 1, 0):
+        owned[dimension] = {(dim, abs(tag)) for dim, tag in gmsh.model.getBoundary(
+            list(owned[dimension + 1]), combined=False, oriented=False, recursive=False)}
+    for dimension in (2, 1, 0):
+        unused = [entity for entity in gmsh.model.getEntities(dimension)
+                  if entity not in owned[dimension]]
+        if unused:
+            occ.remove(unused, recursive=False)
+    occ.synchronize()
+    return solids[0]
+
+
+def _measure(gmsh, solid):
+    volume = gmsh.model.occ.getMass(*solid)
+    bounds = tuple(gmsh.model.occ.getBoundingBox(*solid))
+    if not math.isfinite(volume) or volume <= 0 or not all(math.isfinite(v) for v in bounds):
+        raise RuntimeError("CAD solid has invalid volume or bounds.")
+    faces = gmsh.model.getBoundary([solid], oriented=False, recursive=False)
+    if not faces or any(dim != 2 for dim, _ in faces):
+        raise RuntimeError("CAD solid has no closed boundary faces.")
+    # Every boundary edge of a closed solid belongs to an even number of its
+    # oriented face boundaries. Combined boundary of all faces must be empty.
+    naked = gmsh.model.getBoundary(faces, combined=True, oriented=True, recursive=False)
+    if naked:
+        raise RuntimeError("CAD solid contains unpaired boundary edges.")
+    return volume, bounds, len(faces)
+
+
+def _initialize(gmsh):
+    if gmsh.isInitialized():
+        raise RuntimeError("The CAD kernel is already in use. Run Katana CAD jobs in an isolated worker.")
+    gmsh.initialize([], readConfigFiles=False)
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
+
+
+def export_step(project: Project, path, *, overwrite=False) -> dict:
+    """Build, independently reimport, then atomically publish a STEP solid.
+
+No file is published before the round-trip has passed. The report identifies
+the captured input revision and exact STEP bytes; unit display preference does
+not change geometry or STEP units.
+"""
+    output = Path(path)
+    if output.suffix.lower() not in {".step", ".stp"}:
+        raise ValueError("Use a .step or .stp filename.")
+    if output.exists() and not overwrite:
+        raise FileExistsError(f"Output exists: {output}")
+    if not output.parent.is_dir():
+        raise FileNotFoundError(f"Output folder does not exist: {output.parent}")
+    gmsh = _load_gmsh()
+    with _KERNEL_LOCK, tempfile.TemporaryDirectory(prefix=".katana-step-", dir=output.parent) as folder:
+        staged = Path(folder) / "validated.step"
+        _initialize(gmsh)
+        try:
+            gmsh.model.add("katana-source")
+            solid = _build_solid(gmsh, project)
+            source_volume, source_bounds, _ = _measure(gmsh, solid)
+            gmsh.write(str(staged))
+            # A fresh CAD model reads the exchange file, never the source tags.
+            gmsh.model.add("katana-readback")
+            gmsh.model.occ.importShapes(str(staged), highestDimOnly=True)
+            gmsh.model.occ.synchronize()
+            volumes = gmsh.model.getEntities(3)
+            if len(volumes) != 1:
+                raise RuntimeError("STEP readback did not contain exactly one solid.")
+            volume, bounds, face_count = _measure(gmsh, volumes[0])
+            if not math.isclose(volume, source_volume, rel_tol=1e-7, abs_tol=1e-6):
+                raise RuntimeError("STEP readback changed the solid volume.")
+            tolerance = max(1e-5, project.span_mm * 1e-7)
+            if any(abs(a - b) > tolerance for a, b in zip(bounds, source_bounds)):
+                raise RuntimeError("STEP readback changed the solid bounds.")
+            report = {
+                "schema_version": 1, "geometry_hash": project.geometry_hash(),
+                "units": "mm", "coordinate_frame": FRAME,
+                "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
+                "solid_count": 1, "face_count": face_count,
+                "bounds_mm": list(bounds), "volume_mm3": volume,
+                "source_volume_mm3": source_volume, "source_bounds_mm": list(source_bounds),
+                "validation": "STEP reimport: one closed solid; matching bounds and volume",
+                "preview_note": PREVIEW_NOTE,
+            }
+        finally:
+            gmsh.finalize()
+        payload = staged.read_bytes()
+        if not payload.startswith(b"ISO-10303-21;"):
+            raise RuntimeError("CAD writer did not produce a STEP exchange file.")
+        report.update(sha256=hashlib.sha256(payload).hexdigest(), bytes=len(payload), path=str(output))
+        with staged.open("rb+") as handle:
+            os.fsync(handle.fileno())
+        if overwrite:
+            os.replace(staged, output)
+        elif os.name == "nt":
+            # Windows rename is an atomic no-replace operation and works on
+            # managed folders which prohibit creation of hard links.
+            os.rename(staged, output)
+        else:
+            # Hard-link publication is atomic and refuses a raced existing
+            # destination; staging is on the same filesystem as the output.
+            os.link(staged, output)
+        return report
+
+
+def cad_preview_geometry(project: Project) -> PreviewMesh:
+    """Kernel-tessellated boundary including the actual hub joins and bores.
+
+This heavier optional preview is suitable for a captured background job. It
+does not replace STEP readback or receiving-CAD acceptance.
+"""
+    gmsh = _load_gmsh()
+    with _KERNEL_LOCK:
+        _initialize(gmsh)
+        try:
+            gmsh.model.add("katana-preview")
+            solid = _build_solid(gmsh, project)
+            volume, bounds, face_count = _measure(gmsh, solid)
+            gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.05, project.span_mm / 180))
+            gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.2, project.span_mm / 45))
+            gmsh.model.mesh.generate(2)
+            tags, coords, _ = gmsh.model.mesh.getNodes()
+            lookup = {int(tag): i for i, tag in enumerate(tags)}
+            vertices = tuple(tuple(float(v) for v in coords[i:i + 3])
+                             for i in range(0, len(coords), 3))
+            types, _, node_lists = gmsh.model.mesh.getElements(2)
+            faces = []
+            for element_type, nodes in zip(types, node_lists):
+                _, dim, order, node_count, _, primary_count = gmsh.model.mesh.getElementProperties(element_type)
+                if dim != 2 or order != 1 or primary_count not in (3, 4):
+                    raise RuntimeError("Unexpected CAD preview element type.")
+                faces.extend(tuple(lookup[int(node)] for node in nodes[i:i + primary_count])
+                             for i in range(0, len(nodes), node_count))
+            edge_set = set()
+            # Draw only CAD boundary curves in wireframe, not triangle seams.
+            for _, tag in gmsh.model.getEntities(1):
+                _, _, line_nodes = gmsh.model.mesh.getElements(1, tag)
+                for nodes in line_nodes:
+                    for i in range(0, len(nodes), 2):
+                        edge_set.add(tuple(sorted((lookup[int(nodes[i])], lookup[int(nodes[i + 1])]))))
+            return PreviewMesh(vertices, tuple(sorted(edge_set)), tuple(faces), bounds, {
+                "representation": "cad_boundary", "units": "mm", "volume_mm3": volume,
+                "face_count": face_count, "geometry_hash": project.geometry_hash(),
+                "note": "CAD boundary preview with hub joins and mounting bores; STEP readback pending.",
+            })
+        finally:
+            gmsh.finalize()

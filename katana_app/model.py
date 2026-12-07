@@ -1,0 +1,277 @@
+"""Canonical, immutable engineering inputs. All CAD lengths are millimeters."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, replace
+import hashlib
+import json
+import math
+from pathlib import Path
+
+PRESETS = ("rc-heli-blade", "fpv-tri-blade")
+GEOMETRY_REVISION = 1
+
+
+def finite(value, label, low, high):
+    if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
+        raise ValueError(f"{label} must be a finite number from {low:g} to {high:g}.")
+    return float(value)
+
+
+def fingerprint(value):
+    """Normalize numeric representation so 1 and 1.0 have the same identity."""
+    def canonical(item):
+        if isinstance(item, dict):
+            return {key: canonical(v) for key, v in item.items()}
+        if isinstance(item, (tuple, list)):
+            return [canonical(v) for v in item]
+        if type(item) in (int, float):
+            if not math.isfinite(item):
+                raise ValueError("Cannot fingerprint a nonfinite number.")
+            return float(item) if item != 0 else 0.0
+        return item
+    return hashlib.sha256(json.dumps(canonical(value), sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Airfoil:
+    name: str
+    coordinates: tuple[tuple[float, float], ...]
+    kind: str = "coordinates"
+
+    def __post_init__(self):
+        if self.kind not in ("coordinates", "legacy-ellipse"):
+            raise ValueError("Unsupported airfoil construction kind.")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 120:
+            raise ValueError("Airfoil name must contain 1 to 120 characters.")
+        try:
+            points = tuple(tuple(p) for p in self.coordinates)
+        except TypeError as exc:
+            raise ValueError("Airfoil must contain coordinate pairs.") from exc
+        if not 8 <= len(points) <= 512 or any(len(p) != 2 for p in points):
+            raise ValueError("Airfoil must contain 8 to 512 coordinate pairs.")
+        if points[0] == points[-1]:
+            points = points[:-1]
+        for x, y in points:
+            finite(x, "Airfoil x/chord", 0, 1)
+            finite(y, "Airfoil y/chord", -1, 1)
+        if max(x for x, _ in points) - min(x for x, _ in points) < .99:
+            raise ValueError("Airfoil coordinates must span a normalized unit chord.")
+        if max(y for _, y in points) - min(y for _, y in points) < .001:
+            raise ValueError("Airfoil must have nonzero thickness.")
+        if len(set(points)) != len(points):
+            raise ValueError("Airfoil contains repeated vertices.")
+        # Reject crossings before they reach the CAD kernel; adjacent edges share vertices.
+        def cross(a, b, c):
+            return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+        n = len(points)
+        for i in range(n):
+            a, b = points[i], points[(i+1) % n]
+            for j in range(i+2, n):
+                if i == 0 and j == n-1:
+                    continue
+                c, d = points[j], points[(j+1) % n]
+                if cross(a,b,c)*cross(a,b,d) < -1e-18 and cross(c,d,a)*cross(c,d,b) < -1e-18:
+                    raise ValueError("Airfoil outline crosses itself.")
+        object.__setattr__(self, "coordinates", tuple((float(x), float(y)) for x,y in points))
+        if self.kind == "legacy-ellipse":
+            expected=tuple((.5+.5*math.cos(2*math.pi*i/80),.5*math.sin(2*math.pi*i/80)) for i in range(80))
+            if len(points)!=80 or any(abs(a-b)>1e-12 for point,ref in zip(points,expected) for a,b in zip(point,ref)):
+                raise ValueError("Legacy ellipse coordinates must match the original analytic section.")
+
+    @classmethod
+    def symmetric(cls):
+        # NACA 0012 sampled with cosine spacing and a finite trailing edge.
+        upper = []
+        for i in range(41):
+            x = (1 + math.cos(math.pi*i/40))/2
+            y = .6*(.2969*math.sqrt(x)-.126*x-.3516*x*x+.2843*x**3-.1015*x**4)
+            upper.append((x, y))
+        return cls("NACA 0012 reference", tuple(upper + [(x,-y) for x,y in reversed(upper[:-1])]))
+
+    def to_dict(self):
+        return {"name": self.name, "coordinates": [list(p) for p in self.coordinates], "kind": self.kind}
+
+
+def import_airfoil(path):
+    """Import a Selig-order DAT outline, keeping data inside the project."""
+    path = Path(path)
+    if path.stat().st_size > 128*1024:
+        raise ValueError("Airfoil file exceeds 128 KiB.")
+    rows = path.read_text(encoding="utf-8-sig").splitlines()
+    points, name = [], path.stem
+    for index, line in enumerate(rows):
+        line = line.strip()
+        if not line or line.startswith(("#", "!")):
+            continue
+        columns = line.replace(",", " ").split()
+        try:
+            if len(columns) != 2:
+                raise ValueError()
+            point = tuple(float(v) for v in columns)
+        except ValueError as exc:
+            if not points and index == 0:
+                name = line[:120]
+                continue
+            raise ValueError(f"Airfoil line {index+1}: expected x/chord and y/chord in Selig order.") from exc
+        points.append(point)
+    return Airfoil(name, tuple(points))
+
+
+@dataclass(frozen=True)
+class Station:
+    radius_fraction: float
+    chord_mm: float
+    thickness_ratio: float
+    twist_deg: float = 0
+    sweep_mm: float = 0
+    dihedral_mm: float = 0
+
+    def __post_init__(self):
+        for key, low, high in (("radius_fraction",0,1),("chord_mm",.1,2000),
+                               ("thickness_ratio",.005,.5),("twist_deg",-80,80),
+                               ("sweep_mm",-2000,2000),("dihedral_mm",-2000,2000)):
+            finite(getattr(self,key), key.replace("_", " "), low, high)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class OperatingPoint:
+    rpm: float = 3000
+    collective_deg: float = 0
+    density_kg_m3: float = 1.225
+    axial_velocity_m_s: float = 0
+
+    def __post_init__(self):
+        for key, low, high in (("rpm",1,100000),("collective_deg",-60,60),
+                               ("density_kg_m3",.01,20),("axial_velocity_m_s",-300,300)):
+            finite(getattr(self,key), key.replace("_", " "), low, high)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Project:
+    name: str = "Helicopter blade"
+    family: str = "rc-heli-blade"
+    span_mm: float = 325
+    blade_count: int = 1
+    hub_radius_mm: float = 8
+    hub_thickness_mm: float = 6
+    bore_diameter_mm: float = 3
+    root_bore_offset_mm: float = 8
+    display_units: str = "mm"
+    stations: tuple[Station, ...] = field(default_factory=lambda: (
+        Station(0,16,4.7/16), Station(16/325,20.8,4.7/20.8), Station(42/325,32,4.7/32),
+        Station(.89,29.12,3.76/29.12), Station(1,6.4,1.786/6.4)))
+    airfoil: Airfoil = field(default_factory=Airfoil.symmetric)
+
+    def __post_init__(self):
+        if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
+            raise ValueError("Project name must contain 1 to 160 characters.")
+        if self.family not in PRESETS:
+            raise ValueError("Unknown blade family.")
+        if self.display_units not in ("mm","in"):
+            raise ValueError("Display units must be mm or in.")
+        if type(self.blade_count) is not int or not 1 <= self.blade_count <= 8:
+            raise ValueError("Blade count must be an integer from 1 to 8.")
+        for key, low, high in (("span_mm",10,3000),("hub_radius_mm",1,500),
+                               ("hub_thickness_mm",.5,500),("bore_diameter_mm",.1,500),
+                               ("root_bore_offset_mm",.1,500)):
+            finite(getattr(self,key),key.replace("_"," "),low,high)
+        stations = tuple(self.stations)
+        if not 2 <= len(stations) <= 64 or not all(isinstance(s,Station) for s in stations):
+            raise ValueError("Use 2 to 64 blade stations.")
+        if any(b.radius_fraction <= a.radius_fraction for a,b in zip(stations,stations[1:])):
+            raise ValueError("Stations must have increasing radial positions.")
+        if not math.isclose(stations[-1].radius_fraction,1,abs_tol=1e-10):
+            raise ValueError("The final blade station must be at r/R = 1.")
+        if not isinstance(self.airfoil,Airfoil):
+            raise ValueError("Project airfoil is invalid.")
+        if self.family == "fpv-tri-blade":
+            if self.blade_count < 2:
+                raise ValueError("A propeller assembly requires at least two blades.")
+            if self.bore_diameter_mm >= 2*self.hub_radius_mm:
+                raise ValueError("Hub bore must be smaller than the hub diameter.")
+            if self.hub_radius_mm >= self.span_mm:
+                raise ValueError("Hub radius must be smaller than the blade tip radius.")
+            if stations[0].radius_fraction*self.span_mm >= self.hub_radius_mm:
+                raise ValueError("The first blade station must overlap the hub.")
+            if abs(stations[0].dihedral_mm) >= self.hub_thickness_mm/2:
+                raise ValueError("The blade root must overlap the hub thickness.")
+        else:
+            if self.blade_count != 1:
+                raise ValueError("The helicopter preset represents a single blade; use a propeller assembly for rotor analysis.")
+            if stations[0].radius_fraction != 0:
+                raise ValueError("A helicopter blade must start at r/R = 0.")
+            if self.root_bore_offset_mm + self.bore_diameter_mm/2 >= self.span_mm:
+                raise ValueError("The root mounting bore must lie inside the blade span.")
+        object.__setattr__(self,"stations",stations)
+
+    @classmethod
+    def default(cls,preset="rc-heli-blade"):
+        if preset == "rc-heli-blade":
+            return cls()
+        if preset != "fpv-tri-blade":
+            raise ValueError("Unknown preset.")
+        return cls(name="FPV tri-blade",family=preset,span_mm=64.75,blade_count=3,
+                   bore_diameter_mm=5,stations=(Station(4/64.75,7.15,2.2/7.15),
+                   Station(11/64.75,9.36,2.2/9.36,18),Station(.47,13,1.76/13,12),
+                   Station(.81,10.14,1.21/10.14,8),Station(1,1.82,.616/1.82,4)))
+
+    def to_dict(self):
+        data=asdict(self)
+        data["stations"]=[s.to_dict() for s in self.stations]
+        data["airfoil"]=self.airfoil.to_dict()
+        return data
+
+    @classmethod
+    def from_dict(cls,data):
+        if not isinstance(data,dict):
+            raise ValueError("Project must be a JSON object.")
+        if set(data) != set(cls.__dataclass_fields__):
+            raise ValueError("Project fields do not match the supported schema.")
+        try:
+            values=dict(data)
+            values["stations"]=tuple(Station(**s) for s in values["stations"])
+            values["airfoil"]=Airfoil(**values["airfoil"])
+            return cls(**values)
+        except (TypeError,KeyError) as exc:
+            raise ValueError(f"Invalid project fields: {exc}") from exc
+
+    def geometry_hash(self):
+        data=self.to_dict()
+        data.pop("display_units")
+        data.pop("name")
+        data["airfoil"].pop("name")
+        return fingerprint({"construction_revision":GEOMETRY_REVISION,"parameters":data})
+
+    @classmethod
+    def from_legacy(cls,data):
+        """Migrate v1/v2 input dimensions without discarding reference section shapes."""
+        version=data.get("schema_version")
+        allowed={"schema_version","units","preset","span_mm","chord_mm","thickness_mm"}
+        if version == 2:
+            allowed.add("display_units")
+        if type(version) is not int or version not in (1,2) or set(data)!=allowed or data.get("units")!="mm":
+            raise ValueError("Unsupported legacy project schema.")
+        base=cls.default(data["preset"])
+        span=finite(data["span_mm"],"span",10,3000)
+        chord=finite(data["chord_mm"],"chord",.1,2000)
+        thick=finite(data["thickness_mm"],"thickness",.05,1000)
+        if base.family=="rc-heli-blade":
+            raw=[(0,.5,1,0),(16/span,.65,1,0),(42/span,1,1,0),(.89,.91,.8,0),(1,.2,.38,0)]
+        else:
+            raw=[(4/span,.55,1,0),(11/span,.72,1,18),(.47,1,.8,12),(.81,.78,.55,8),(1,.14,.28,4)]
+        stations=tuple(Station(r,chord*c,thick*t/(chord*c),angle) for r,c,t,angle in raw)
+        ellipse=Airfoil("Legacy ellipse",tuple((.5+.5*math.cos(2*math.pi*i/80),
+                                               .5*math.sin(2*math.pi*i/80)) for i in range(80)),
+                        kind="legacy-ellipse")
+        # Legacy sections were centered on x=0; new sections use quarter chord.
+        stations=tuple(replace(s,sweep_mm=-.25*s.chord_mm*math.cos(math.radians(s.twist_deg)),
+                               dihedral_mm=.25*s.chord_mm*math.sin(math.radians(s.twist_deg))) for s in stations)
+        return replace(base,span_mm=span,stations=stations,airfoil=ellipse,
+                       display_units=data.get("display_units","mm"))

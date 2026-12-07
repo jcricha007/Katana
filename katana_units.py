@@ -22,3 +22,4 @@ def format_length(mm, unit):
         raise ValueError("Use mm or in.")
     value = Decimal(str(mm))
     return format(value / MM_PER_INCH if unit == "in" else value, ".15g")
+

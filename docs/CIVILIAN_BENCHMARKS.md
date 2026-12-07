@@ -16,4 +16,5 @@ These are reference-based software fixtures, not exact aftermarket parts, manufa
 
 Start with the single helicopter blade, then use the tri-blade to exercise hub joins and repeated geometry. Keep the calibration block as a simple export regression test.
 
-Status: both [CAD-only reference generators](CAD_FIRST.md) can write STEP through the command line. Desktop integration and formal acceptance are deferred.
+Status: both families are available in the 0.2 desktop and command-line workflow, with station editing, project persistence, and checked STEP export. The old ellipse-based fixtures remain available through the legacy CLI. Native SolidWorks import and independent CFD intake remain separate acceptance gates; the [build plan](BUILD_PLAN.md) tracks them. Numerical hover analysis has its own assumptions and validation record in [BEMT provenance](BEMT_PROVENANCE.md).
+

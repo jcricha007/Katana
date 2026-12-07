@@ -242,4 +242,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from multiprocessing import freeze_support
+    import sys
+    freeze_support()
+    if len(sys.argv)>1 and sys.argv[1].startswith("--") and "--step" in sys.argv[1:]:
+        # Retain the original block calibration command for regression checks.
+        main()
+    else:
+        from katana_app.cli import main as workbench_main
+        raise SystemExit(workbench_main())
+

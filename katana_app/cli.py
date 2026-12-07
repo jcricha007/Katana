@@ -1,0 +1,92 @@
+"""Desktop entry point and reproducible headless workflows."""
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .model import PRESETS, Project
+from .session import Document, atomic_write, json_bytes
+
+
+def doctor():
+    report={"application":"Katana","version":__version__,"python":sys.version.split()[0],
+            "project_schema":3,"tkinter":importlib.util.find_spec("tkinter") is not None}
+    try:
+        import gmsh
+        report["cad"]={"available":True,"gmsh_version":gmsh.__version__}
+    except (ImportError,OSError) as exc:
+        report["cad"]={"available":False,"message":str(exc),"install":"python -m pip install .[cad]"}
+    report["analysis"]={"hover_bemt":True,"cfd_solver_included":False}
+    return report
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description="Katana blade design workbench")
+    parser.add_argument("--version",action="version",version=__version__)
+    sub=parser.add_subparsers(dest="command")
+    sub.add_parser("doctor",help="Report desktop and CAD dependency availability")
+    gui=sub.add_parser("gui",help="Open the desktop workbench")
+    gui.add_argument("project",nargs="?")
+    sample=sub.add_parser("sample",help="Create an editable sample project")
+    sample.add_argument("--preset",choices=PRESETS,default=PRESETS[0])
+    sample.add_argument("--output",required=True,type=Path)
+    sample.add_argument("--units",choices=("mm","in"),default="mm")
+    validate=sub.add_parser("validate",help="Validate a saved project")
+    validate.add_argument("project",type=Path)
+    export=sub.add_parser("export",help="Generate and independently reimport a STEP solid")
+    export.add_argument("project",type=Path)
+    export.add_argument("--step",required=True,type=Path)
+    analyze=sub.add_parser("analyze",help="Run preliminary hover BEMT")
+    analyze.add_argument("project",type=Path)
+    analyze.add_argument("--output",required=True,type=Path)
+    cfd=sub.add_parser("cfd",help="Export a geometry and operating-point handoff bundle")
+    cfd.add_argument("project",type=Path)
+    cfd.add_argument("--output",required=True,type=Path)
+    worker=sub.add_parser("worker",help=argparse.SUPPRESS)
+    worker.add_argument("request",type=Path)
+    worker.add_argument("response",type=Path)
+    args=parser.parse_args(argv)
+    try:
+        if args.command=="worker":
+            from .jobs import worker_main
+            return worker_main(args.request,args.response)
+        if args.command in (None,"gui"):
+            from .ui import launch
+            launch(getattr(args,"project",None))
+            return 0
+        if args.command=="doctor":
+            print(json.dumps(doctor(),indent=2))
+            return 0
+        if args.command=="sample":
+            from dataclasses import replace
+            if args.output.exists():
+                raise FileExistsError(f"Choose a new project filename: {args.output}")
+            doc=Document(replace(Project.default(args.preset),display_units=args.units))
+            doc.save(args.output,overwrite=False)
+            print(f"Saved {args.output}")
+            return 0
+        doc=Document.open(args.project)
+        if args.command=="validate":
+            print(json.dumps({"valid":True,"geometry_hash":doc.project.geometry_hash(),
+                              "units":"mm","project":doc.project.name},indent=2))
+        elif args.command=="export":
+            from .geometry import export_step
+            print(json.dumps(export_step(doc.project,args.step),indent=2))
+        elif args.command=="analyze":
+            from .analysis import solve_hover
+            result=solve_hover(doc.project,doc.operating_point).to_dict()
+            atomic_write(args.output,json_bytes(result),overwrite=False)
+            print(json.dumps({k:result[k] for k in ("thrust_n","torque_nm","power_w","converged")},indent=2))
+        elif args.command=="cfd":
+            from .cfd import export_cfd_bundle
+            print(json.dumps(export_cfd_bundle(doc.project,doc.operating_point,args.output),indent=2))
+        return 0
+    except (ValueError,OSError,RuntimeError,KeyError) as exc:
+        print(f"Katana: {exc}",file=sys.stderr)
+        return 1
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

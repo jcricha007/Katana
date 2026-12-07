@@ -2,31 +2,33 @@
 
 ## Why Katana
 
-Katana is a standalone parametric CAD workbench for civilian hobby rotor and propeller design. It starts in its own repository so its editor and geometry handoff can develop independently of SKYFALL and WHISPER. HELIX is the interaction reference, not a runtime dependency.
+Katana is a standalone parametric CAD workbench for civilian hobby rotor and propeller design. Its editor and exchange workflow develop independently of SKYFALL and WHISPER. HELIX is the interaction reference, not a runtime dependency.
 
-## What using it should feel like
+## Working experience
 
-1. Open an editable starter geometry rather than a blank canvas.
-2. Change a dimension in the left panel and see the wireframe update on the right. Keep pan, orbit, zoom and Fit easy to reach.
-3. Save the project and reopen it with the same parameters and units. The Katana project is the editable source of truth.
-4. Export the same geometry as a watertight STEP solid. SolidWorks should open it as a solid body, not as a native parametric feature tree. A CFD preprocessor should accept it as geometry it can use to build a fluid domain. STEP is not a fluid mesh or solver case.
+1. Open an editable starter blade or propeller instead of a blank canvas.
+2. Change dimensions and stations beside the live model. Keep pan, orbit, zoom, Fit, and standard views easy to reach.
+3. Save the project and reopen the same parameters, airfoil coordinates, and display units. Undo/redo operates on accepted project edits.
+4. Export the design as a checked STEP solid. SolidWorks receives exchange geometry rather than a native parametric feature tree.
+5. Evaluate a supported preliminary hover case, then export the same geometry revision and operating conditions for downstream CFD work.
 
-If an edit produces invalid geometry, keep the last valid preview and explain why export is blocked. The preview and the export must both represent the same accepted parameter set.
+Invalid input preserves the last accepted design and explains what must be corrected. The fast section preview and native exporter share the accepted section definition; native CAD performs the final joins and bore cuts.
 
 ## Scope and sequence
 
-- **First:** one main blade for a conventional civilian RC helicopter, using the Align HD320E (325 mm class) as the public reference. This is a single blade from a main-rotor assembly, not a one-bladed rotor system. It isolates the long-blade editing and STEP handoff before adding an assembly.
-- **Second:** a five-inch-class FPV tri-blade, using the commercial Gemfan Hurricane 51433 as the reference. It exercises three linked blades joined to one hub. Amazon stock was not verified.
-- **Later:** conventional props for smaller civilian fixed-wing models and additional multirotor families, including toroidal and four-blade concepts. These are roadmap ideas, not implemented geometry or acceptance commitments.
+- **First:** one main blade for a conventional RC helicopter in the Align HD320E 325 mm reference class. This is a single blade from a main-rotor assembly, not a one-bladed rotor system.
+- **Second:** a five-inch-class FPV propeller in the Gemfan Hurricane 51433 reference class. It exercises linked blade copies joined to one hub.
+- **Later:** other conventional propeller families, additional root details, and more advanced blade shapes after representative geometry and numerical cases are validated.
 
-Both benchmarks are public-reference software fixtures, not exact replicas or flight-ready parts. Keep published dimensions separate from assumed geometry. Geometry checks establish export validity, not structural integrity, aerodynamic performance or fitness for flight. See [civilian benchmarks](CIVILIAN_BENCHMARKS.md) for case-specific acceptance and the [build plan](BUILD_PLAN.md) for the development sequence.
+The public references establish dimensional classes. Sample airfoils, station distributions, and root geometry are modeled assumptions. See [civilian benchmarks](CIVILIAN_BENCHMARKS.md).
 
-## What exists now
+## Current foundation
 
-[Draft PR #1](https://github.com/jcricha007/Katana/pull/1) adds a standalone desktop prototype with a non-flight calibration block. Its dimensions drive the wireframe and validated STEP export. Four local Linux tests passed. OpenCASCADE reimported the exported block as one solid with six faces and the expected dimensions and volume. A separate Gmsh check produced an external-domain mesh with 2,141 volume elements. No CFD solve was run.
+Version 0.2 expands the original calibration-block prototype into a shared project model, desktop station editor, native file workflow, checked blade STEP export, headless hover BEMT, and CFD exchange foundation. Both preset families are available in the desktop and through the command line. The original block remains a regression fixture.
 
-The Windows desktop controls, native SolidWorks import and WHISPER intake have not yet been verified. The [CAD-only milestone](CAD_FIRST.md) adds both synthetic civilian presets and a versioned project file through the command line. The desktop still opens the calibration block; preset viewing and project controls are not yet wired into it.
+The [build plan](BUILD_PLAN.md) records all seven milestones and distinguishes implemented foundations from remaining acceptance. [Architecture](ARCHITECTURE.md) describes the module boundaries. The current validation record belongs to the PR and CI run for the revision being reviewed; historical prototype test counts do not establish coverage of later features.
 
-## Next acceptance gate
+## Next acceptance gates
 
-CAD comes first: wire both presets into the editor and display the same geometry used for STEP export. Keep formal acceptance checks and analysis for a later phase.
+Run the complete CAD/UI checks, import both preset exports into SolidWorks, and exercise the built Windows artifact. Validate the supported numerical model against independent reference cases before expanding its operating regimes. Complete downstream CFD meshing and convergence studies before interpreting BEMT/CFD differences as physical validation.
+
