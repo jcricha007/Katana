@@ -1,5 +1,7 @@
 # Blade design upgrades
 
+Current application: 0.4. Native project schema: 10; CFD handoff/result schema: 3. Earlier project schemas migrate on open.
+
 ## Planform and tip
 
 Open **Stations > Edit planform and tip**. Leading/trailing-edge X coordinates update the same chord and quarter-chord sweep values used by the ordinary station editor. Positive X runs from leading to trailing edge. These are untwisted construction coordinates; the 3D top view also reflects section twist and thickness. Lengths follow the project display units.
@@ -8,7 +10,7 @@ Linear mode preserves explicit kinks. Smooth mode uses shape-preserving cubic la
 
 Tip rake shears the outermost control interval into an angled termination. The longest tip edge remains at the specified span. The model rejects rake that folds back through the preceding station. Positive rake shortens the leading-edge side; negative rake shortens the trailing-edge side. Legacy analytic ellipse models must first receive a coordinate airfoil to enable rake.
 
-Drafts validate before acceptance and become one undo step. Saving uses schema 4; schemas 1–3 migrate without changing their default geometry or historical geometry hash. Smooth chord/twist samples also feed hover BEMT. BEMT still ignores sweep, height and tip rake; the result warnings identify these limitations.
+Drafts validate before acceptance and become one undo step. Planform controls were introduced in schema 4; schemas 1–3 migrate without changing their default geometry or historical geometry hash. Smooth chord/twist samples also feed hover BEMT. BEMT still ignores sweep, height and tip rake; the result warnings identify these limitations.
 
 Validation: numeric edge conversions, monotonic interpolation bounds, radial ordering, native Tk editing in inches, undo and invalid-input retention, and swept/raked STEP closure/volume readback.
 
@@ -18,7 +20,7 @@ Open **Blade > Spanwise airfoils and camber**. Assign embedded Selig DAT profile
 
 The blend resamples each surface at the same 41 cosine-spaced X coordinates. Imported surfaces must be monotonic in X, reach x/c=0 and 1, and have a finite trailing edge. Unsupported profiles are rejected before CAD; existing global-airfoil imports retain their previous behavior. Section t/c scales upper/lower separation while preserving camber. The parametric generator exposes maximum camber, camber location and reference trailing-edge thickness; it uses a vertical thickness construction, not a certified NACA or measured airfoil.
 
-Schema 5 embeds all keyframe coordinates and migrates schemas 1–4. Existing projects with no keyframes retain their original geometry hash. Airfoil names do not alter geometry identity. The CAD preview and STEP use identical sections. The current linear-lift BEMT does not yet use profile-specific lift or drag; a warning accompanies results that use airfoil keyframes.
+Spanwise profiles were introduced in schema 5 and are embedded in current projects. Existing projects with no keyframes retain their original geometry hash. Airfoil names do not alter geometry identity. The CAD preview and STEP use identical sections. Without an assigned polar CSV, BEMT uses assumed linear lift/drag and warns that CAD airfoil shape is not aerodynamic data. Static polar assignment is documented below.
 
 Validation includes keyframe insertion, consistent topology, independent camber/thickness behavior, winding invariance, save/reopen and undo, and smooth/raked/blended STEP round-trip checks.
 
@@ -28,9 +30,9 @@ The Blade tab now supports 1–8 helicopter blades, assembly root offset, precon
 
 Placement order is section twist, precone about local +X at the blade root, radial root-offset translation, then azimuth and equal blade spacing about +Z. For helicopter blades, span remains the local blade span; root offset adds to the rotor's radial envelope. Precone is positive toward +Z. Root bores move with each blade. Root offset and precone are currently restricted to helicopter geometry; fused propellers support azimuth and section twist-axis changes.
 
-Helicopter STEP files contain one closed solid per blade, with no implied hub/grip hardware or assembly mates. Fused propeller STEP files still contain one solid including the hub. Native overlap checks reject intersecting helicopter blades. Export independently reimports the STEP and verifies every body's closure, volume and bounds, as well as the aggregate values. The solid preview uses the same placements.
+Helicopter STEP files contain one closed solid per blade, with optional hub/fork/pin bodies described below. Assembly mates are not exported. Fused propeller STEP files still contain one solid including the hub. Native overlap checks reject intersecting helicopter blades. Export independently reimports the STEP and verifies every body's closure, volume and bounds, as well as the aggregate values. The solid preview uses the same placements.
 
-Schema 6 migrates schemas 1–5 with unchanged default geometry hashes. CFD handoff/result schema 2 uses the generalized coordinate frame and verifies the expected body count; older CFD bundles/results must be re-exported/revalidated and are not silently relabeled. Multi-body CFD reception and meshing still need downstream acceptance. Helicopter assemblies remain CAD-only for BEMT until blade-root and rotor-radius mapping is implemented. Nonzero analysis collective must still be transferred into station twist before CFD export.
+Assembly controls were introduced in schema 6 with unchanged default geometry hashes. Current CFD handoff verifies body count and collective pose; older CFD bundles/results must be re-exported/revalidated and are not silently relabeled. Multi-body CFD reception and meshing still need downstream acceptance. Helicopter assemblies remain CAD-only for BEMT until blade-root and rotor-radius mapping is implemented. Operating collective is now captured automatically in the exported pose.
 
 Open `samples/swept-tip-rotor.katana` for a two-blade study combining curved sweep, an angled tip, blended camber and precone. It is a generic editable example, not a dimensionally reconstructed or aerodynamically validated version of the reference image.
 
@@ -38,11 +40,11 @@ Validation includes axis invariants, placement order, native desktop controls in
 
 ## Remaining design roadmap
 
-- Mechanical feathering axes, root grips and a modeled rotor hub.
-- Scaled/rotated image references, draggable curves and independent per-transition continuity.
-- Rounded/custom tip caps, root grips, bolt patterns and fillets.
-- Collective pose carried through every CAD and CFD export.
-- Reynolds/Mach-dependent measured or computed polars, then numerical and CFD validation campaigns.
+- Bearing/joint detail, cyclic pitch and mechanical feathering mechanisms.
+- Draggable planform handles and independent per-transition continuity.
+- Exact curvature-continuous tip surfaces, bolt patterns, threads and fillets.
+- Downstream CAD/CFD acceptance across the collective and hardware envelope.
+- Measured-rotor and matched CFD benchmark campaigns; helicopter analysis radius mapping.
 
 ## Embedded image overlays
 
@@ -65,3 +67,7 @@ For N blades the assembly contains 2N+1 checked solids. Hub/forks are fused, bla
 Operating collective now rotates each blade rigidly around the straight local radial axis through its root construction-axis point. This preserves authored station twist, sweep and section geometry. Collective is applied before precone, root offset and azimuth. Grip forks and pins follow their blade; the hub remains on the shaft. Propeller blades rotate before hub fusion. Unsupported/interfering hardware poses fail native CAD validation.
 
 The live preview, solid worker, STEP CLI and CFD bundle capture the same operating collective. STEP evidence includes `collective_deg` and `cad_pose_hash`; RPM/density changes do not alter the CAD pose hash. Late solid-preview results are rejected if collective changed. CFD handoff/result schema 3 accepts nonzero collective and validates pose evidence against the saved project and operating point. Earlier CFD contracts require re-export/revalidation. Collective is no longer copied into station twist to export. Native tests cover pitched single blades, five-body hardware, pitched fused props, CFD identity and stale-preview rejection.
+
+## Aerodynamic polar integration
+
+**Analysis > Aerodynamic polar data** imports a complete span/Re/Mach/angle grid of Cl/Cd. Coefficients drive the bounded hover inflow solve. The data, source checksum, fluid properties and range policy are saved in the project. Re/Mach queries outside the table are rejected unless boundary clamping is explicitly enabled; angle extrapolation is always rejected. Geometry edits invalidate assignments, and data edits mark earlier BEMT results stale. See [POLAR_DATA.md](POLAR_DATA.md) for the exact CSV contract, equations, numerical verification and operating limits.

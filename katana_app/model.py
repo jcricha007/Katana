@@ -9,6 +9,7 @@ from pathlib import Path
 from .reference import ReferenceImage
 from .tips import TipShape
 from .hardware import RotorHardware
+from .polars import PolarTable
 
 PRESETS = ("rc-heli-blade", "fpv-tri-blade")
 GEOMETRY_REVISION = 1
@@ -195,6 +196,7 @@ class Project:
     reference_image: ReferenceImage | None = None
     tip_shape: TipShape | None = None
     hardware: RotorHardware | None = None
+    polar_data: PolarTable | None = None
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -220,6 +222,8 @@ class Project:
         finite(self.azimuth_deg, "Azimuth", -360, 360)
         if self.reference_image is not None and not isinstance(self.reference_image, ReferenceImage):
             raise ValueError("Invalid reference image.")
+        if self.polar_data is not None and not isinstance(self.polar_data, PolarTable):
+            raise ValueError("Invalid polar table.")
         stations = tuple(self.stations)
         if not 2 <= len(stations) <= 64 or not all(isinstance(s,Station) for s in stations):
             raise ValueError("Use 2 to 64 blade stations.")
@@ -291,6 +295,8 @@ class Project:
             raise ValueError("Project fields do not match the supported schema.")
         try:
             values=dict(data)
+            if values["polar_data"] is not None:
+                values["polar_data"] = PolarTable(**values["polar_data"])
             if values["hardware"] is not None:
                 values["hardware"] = RotorHardware(**values["hardware"])
             if values["tip_shape"] is not None:
@@ -312,6 +318,7 @@ class Project:
     def geometry_hash(self):
         data=self.to_dict()
         data.pop("reference_image")
+        data.pop("polar_data")
         if self.hardware is None:
             data.pop("hardware")
         if self.tip_shape is None:

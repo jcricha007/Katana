@@ -52,6 +52,7 @@ class PlanformTests(unittest.TestCase):
         record["project"].pop("reference_image", None)
         record["project"].pop("tip_shape", None)
         record["project"].pop("hardware", None)
+        record["project"].pop("polar_data", None)
         record["schema_version"] = 3
         for key in ("planform_interpolation", "curve_subdivisions", "tip_rake_deg"):
             record["project"].pop(key)

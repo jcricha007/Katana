@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .model import OperatingPoint, Project
 
 SOLVER_NAME = "Katana hover BEMT"
-SOLVER_VERSION = "1.0.0"
+SOLVER_VERSION = "1.1.0"
 RESULT_SCHEMA_VERSION = 1
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -48,10 +48,10 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def _analysis_hash(geometry_hash: str, operating: dict, settings: dict) -> str:
+def _analysis_hash(geometry_hash: str, operating: dict, settings: dict, solver_version=SOLVER_VERSION) -> str:
     content = {"geometry_hash": geometry_hash, "operating_point": operating,
                "settings": settings, "solver_name": SOLVER_NAME,
-               "solver_version": SOLVER_VERSION}
+               "solver_version": solver_version}
     return hashlib.sha256(_canonical(content).encode("utf-8")).hexdigest()
 
 
@@ -96,7 +96,7 @@ class AnalysisResult:
         if (record["schema_version"] != RESULT_SCHEMA_VERSION
                 or type(record["schema_version"]) is not int
                 or record["solver_name"] != SOLVER_NAME
-                or record["solver_version"] != SOLVER_VERSION):
+                or record["solver_version"] not in ("1.0.0",SOLVER_VERSION)):
             raise AnalysisError("Unsupported BEMT result schema or solver version.")
         for field in ("geometry_hash", "analysis_hash"):
             if not isinstance(record[field], str) or not _HASH.fullmatch(record[field]):
@@ -105,7 +105,9 @@ class AnalysisResult:
             raise AnalysisError("An unconverged BEMT result cannot be accepted.")
         operating = _operating_dict(record["operating_point"])
         settings = _settings_from_dict(record["settings"])
-        expected_hash = _analysis_hash(record["geometry_hash"], operating, settings)
+        expected_hash = _analysis_hash(record["geometry_hash"], operating, settings, record["solver_version"])
+        if record["solver_version"]=="1.0.0" and "polar_data_hash" in settings:
+            raise AnalysisError("Legacy solver results cannot contain tabulated polar settings.")
         if record["analysis_hash"] != expected_hash:
             raise AnalysisError("BEMT input hash does not match saved settings.")
         for field in ("thrust_n", "torque_nm", "power_w", "ct", "cp", "cpi", "cp0",
@@ -129,11 +131,15 @@ class AnalysisResult:
                              "inflow_ratio", "inflow_angle_deg", "alpha_deg", "cl", "cd",
                              "tip_loss_factor", "dct", "dcpi", "dcp0", "dcp",
                              "dthrust_n", "dtorque_nm", "iterations", "residual"}
+        if "polar_data_hash" in settings:
+            diagnostic_fields.update(("reynolds","mach","polar_clamped"))
         for row in stations:
             if not isinstance(row, dict) or set(row) != diagnostic_fields:
                 raise AnalysisError("Invalid saved radial diagnostic fields.")
             for name, value in row.items():
                 _finite(value, name)
+            if "polar_data_hash" in settings and (row["reynolds"]<=0 or row["mach"]<0 or type(row["polar_clamped"]) is not int or row["polar_clamped"] not in (0,1)):
+                raise AnalysisError("Invalid saved polar query diagnostics.")
             radius = row["radius_fraction"]
             if not previous < radius < 1:
                 raise AnalysisError("Saved radial positions must increase inside the disk.")
@@ -174,6 +180,16 @@ def _operating_dict(operating: Any) -> dict[str, float]:
 def _settings_from_dict(settings: dict) -> dict:
     fields = {"elements", "lift_slope_per_rad", "cd0", "cd2", "tip_loss",
               "max_iterations", "tolerance", "relaxation", "tip_loss_floor"}
+    if isinstance(settings,dict) and "polar_data_hash" in settings:
+        fields.update(("polar_data_hash","polar_source_sha256","polar_source","kinematic_viscosity_m2_s","speed_of_sound_m_s","polar_model"))
+        for key in ("polar_data_hash","polar_source_sha256"):
+            if not isinstance(settings.get(key),str) or not _HASH.fullmatch(settings[key]):
+                raise AnalysisError("Invalid polar provenance hash.")
+        if not isinstance(settings.get("polar_source"),str) or not 1<=len(settings["polar_source"])<=300:
+            raise AnalysisError("Invalid polar source label.")
+        if settings.get("polar_model")!="tabulated-small-angle-v1": raise AnalysisError("Unsupported polar formulation.")
+        if not 1e-8<=_finite(settings.get("kinematic_viscosity_m2_s"),"Kinematic viscosity")<=.01 or not 50<=_finite(settings.get("speed_of_sound_m_s"),"Speed of sound")<=2000:
+            raise AnalysisError("Invalid polar fluid properties.")
     if not isinstance(settings, dict) or set(settings) != fields:
         raise AnalysisError("Unsupported hover solver settings.")
     for key, low, high in (("elements", 8, 4000), ("max_iterations", 1, 10000)):
@@ -221,8 +237,8 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
     """Solve a positive-loading hover rotor, or raise without accepting a result.
 
     Pitch is the interpolated CAD twist plus operating collective. The model
-    uses linear lift and Cd = cd0 + cd2 * alpha_rad**2, not the shape's measured
-    polar. A single displayed helicopter blade needs a rotor blade count before
+    uses supplied static polar grids when assigned, otherwise linear lift and
+    Cd = cd0 + cd2 * alpha_rad**2. Airfoil shape alone does not supply a polar. A single displayed helicopter blade needs a rotor blade count before
     analysis. Advancing flow and negative local pitch require a different model.
     """
     op = _operating_dict(operating)
@@ -260,11 +276,21 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
     if not isinstance(geometry_hash, str) or not _HASH.fullmatch(geometry_hash):
         raise AnalysisError("Project does not provide a valid geometry revision hash.")
 
+    polar = getattr(project,"polar_data",None)
+    if polar is not None:
+        if polar.geometry_hash != geometry_hash:
+            raise AnalysisError("Polar assignment is stale after a geometry edit. Review the section data and reimport the CSV for this design.")
+        settings.update(polar_data_hash=polar.data_hash,polar_source_sha256=polar.source_sha256,polar_source=polar.source,
+                        kinematic_viscosity_m2_s=polar.kinematic_viscosity_m2_s,speed_of_sound_m_s=polar.speed_of_sound_m_s,polar_model="tabulated-small-angle-v1")
+        settings=_settings_from_dict(settings)
     warnings = ["Preliminary hover model: linear lift and assumed drag coefficients; no Reynolds, compressibility, stall, or experimental calibration."]
+    if polar is not None:
+        warnings=["Static user-assigned spanwise polars; small-angle, no-swirl hover momentum. No dynamic stall or experimental calibration of this rotor model.",
+                  "Polars are assigned by CSV radius; Katana does not infer them from CAD airfoil shape. Fluid viscosity and speed of sound are user inputs."]
     if any(abs(st.sweep_mm) > 1e-9 or abs(st.dihedral_mm) > 1e-9 for st in stations):
         warnings.append("Sweep and dihedral are ignored; analysis uses projected radial station geometry.")
-    if getattr(project, "airfoil_sections", ()):
-        warnings.append("Spanwise airfoil shapes and camber do not change this solver's assumed linear lift/drag laws; airfoil polars are not yet connected.")
+    if getattr(project, "airfoil_sections", ()) and polar is None:
+        warnings.append("Spanwise airfoil shapes and camber do not change this solver's assumed linear lift/drag laws; no tabulated polar data is assigned.")
     if getattr(project, "tip_rake_deg", 0):
         warnings.append("Tip rake is not represented by this radial blade-element model.")
     if r_start > 0:
@@ -289,25 +315,32 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
             raise AnalysisError(f"Local pitch at r/R={radius:.4f} is {pitch_deg:.3g}°. Hover model supports 0–45°; adjust collective or use a model for this operating regime.")
         theta = math.radians(pitch_deg)
         solidity = project.blade_count * chord / (math.pi * rotor_radius)
-        slope_product = solidity * lift_slope_per_rad
-        if not math.isfinite(slope_product) or slope_product <= 0:
-            raise AnalysisError("Invalid local solidity or lift slope.")
-        inflow = _inflow(theta, radius, slope_product, 1)
-        factor, residual, iteration = 1.0, 0.0, 0
-        if tip_loss and theta > 0:
-            for iteration in range(1, max_iterations + 1):
-                factor = _tip_factor(project.blade_count, radius, inflow, settings["tip_loss_floor"])
-                target = _inflow(theta, radius, slope_product, factor)
-                residual = abs(target - inflow)
-                if residual <= tolerance:
-                    break
-                inflow += settings["relaxation"] * (target - inflow)
-            else:
-                raise ConvergenceError(f"Tip-loss iteration did not converge at r/R={radius:.4f} after {max_iterations} iterations (residual {residual:.3g}). No result was accepted.")
-        phi = inflow / radius
-        alpha = theta - phi
-        lift = lift_slope_per_rad * alpha
-        drag = cd0 + cd2 * alpha ** 2
+        if polar is not None:
+            from .polars import solve_polar_annulus
+            inflow,factor,residual,iteration,lift,drag,reynolds,mach,clamped = solve_polar_annulus(
+                polar,radius,theta,chord,tip_speed,solidity,project.blade_count,tip_loss,max_iterations,tolerance)
+            phi=inflow/radius
+            alpha=theta-phi
+        else:
+            slope_product = solidity * lift_slope_per_rad
+            if not math.isfinite(slope_product) or slope_product <= 0:
+                raise AnalysisError("Invalid local solidity or lift slope.")
+            inflow = _inflow(theta, radius, slope_product, 1)
+            factor, residual, iteration = 1.0, 0.0, 0
+            if tip_loss and theta > 0:
+                for iteration in range(1, max_iterations + 1):
+                    factor = _tip_factor(project.blade_count, radius, inflow, settings["tip_loss_floor"])
+                    target = _inflow(theta, radius, slope_product, factor)
+                    residual = abs(target - inflow)
+                    if residual <= tolerance:
+                        break
+                    inflow += settings["relaxation"] * (target - inflow)
+                else:
+                    raise ConvergenceError(f"Tip-loss iteration did not converge at r/R={radius:.4f} after {max_iterations} iterations (residual {residual:.3g}). No result was accepted.")
+            phi = inflow / radius
+            alpha = theta - phi
+            lift = lift_slope_per_rad * alpha
+            drag = cd0 + cd2 * alpha ** 2
         dct = 0.5 * solidity * lift * radius ** 2 * dr
         dcpi = inflow * dct
         dcp0 = 0.5 * solidity * drag * radius ** 3 * dr
@@ -319,6 +352,8 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
                "dct": dct, "dcpi": dcpi, "dcp0": dcp0, "dcp": dcp,
                "dthrust_n": dct * thrust_scale, "dtorque_nm": dcp * power_scale / omega,
                "iterations": iteration, "residual": residual}
+        if polar is not None:
+            row.update(reynolds=reynolds,mach=mach,polar_clamped=clamped)
         if not all(math.isfinite(value) for value in row.values()) or dct < 0:
             raise AnalysisError("The hover model produced nonfinite or negative local loading.")
         rows.append(row)
@@ -331,7 +366,9 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
     cp0 = math.fsum(row["dcp0"] for row in rows)
     cp = cpi + cp0
     fm = (ct ** 1.5 / math.sqrt(2) / cp) if cp > 0 else 0.0
-    if max_alpha > 12:
+    if polar is not None and any(row["polar_clamped"] for row in rows):
+        warnings.append("Reynolds/Mach values were clamped to table boundaries under the explicitly selected range policy.")
+    if max_alpha > 12 and polar is None:
         warnings.append(f"Peak modeled angle of attack is {max_alpha:.1f}°; linear lift may overpredict loading near or beyond stall.")
     if max_phi > 15:
         warnings.append(f"Peak inflow angle is {max_phi:.1f}°; the small-angle hover approximation is weak in those inner sections.")

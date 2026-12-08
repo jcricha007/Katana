@@ -55,7 +55,7 @@ class PlanformEditor(tk.Toplevel):
         ttk.Button(panel, text="Calibrated image reference...", command=self.open_reference).pack(fill="x", pady=4)
         self.tip_mode = tk.StringVar(value=self.project.tip_shape.mode if self.project.tip_shape else "flat")
         self.tip_length = tk.StringVar(value=str((self.project.tip_shape.length_mm if self.project.tip_shape else min(10, (1-self.project.stations[-2].radius_fraction)*self.project.span_mm*.4))/self.factor))
-        self.tip_end = tk.StringVar(value=str(self.project.tip_shape.end_scale if self.project.tip_shape else .02))
+        self.tip_end = tk.StringVar(value=str(self.project.tip_shape.end_scale if self.project.tip_shape else max(.02,min(.5,.11/self.project.stations[-1].chord_mm))))
         self.custom_tip_points = self.project.tip_shape.custom_points if self.project.tip_shape else ()
         ttk.Label(panel, text="Tip termination (rake must be zero)").pack(anchor="w", pady=(8,3))
         ttk.Combobox(panel, textvariable=self.tip_mode, values=("flat", "rounded", "custom"), state="readonly").pack(fill="x")
@@ -168,7 +168,9 @@ class PlanformEditor(tk.Toplevel):
             except ValueError as exc:
                 self.error.set(str(exc))
         self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="" if reference and reference.visible else "#152c31", outline="#9cddd1", width=2)
-        for station in project.stations:
+        from .tips import apply_tip
+        control_stations=apply_tip(project,project.stations)[:len(project.stations)]
+        for station in control_stations:
             endpoints = [(station.radius_fraction*project.span_mm+tip_radial_offset(project, station.radius_fraction, i), x)
                          for i, x in enumerate(edge_positions(station))]
             self.canvas.create_line(*[v for p in endpoints for v in screen(p)], fill="#4a7278", dash=(3, 4))

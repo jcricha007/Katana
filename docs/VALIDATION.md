@@ -18,7 +18,7 @@ Validation performed on Windows with Python 3.12.10 and Gmsh 4.15.2 for the 0.2 
 
 - Native SolidWorks import and independent WHISPER intake have not been performed for these blade exports.
 - No real CFD solve, mesh-convergence study, wind-tunnel/bench comparison, or experimental aerodynamic validation was performed.
-- The hover model uses assumed linear lift and drag coefficients; imported airfoil shapes do not supply measured aerodynamic polars.
+- The default hover model uses assumed linear lift/drag; assigned static polar grids override those coefficients. Imported airfoil geometry alone does not supply aerodynamic data. Polar validation uses synthetic numerical cases; measured rotor validation remains pending.
 - The PyInstaller Windows executable was not built locally because PyInstaller was unavailable. The build script and optional CI bundle job must pass before distributing a frozen application; the packaged GUI and worker lifecycle also require acceptance.
 - Windows/Ubuntu GitHub Actions results are separate from these local results. Check the PR's latest checks before merging.
 
@@ -34,3 +34,7 @@ python -m katana_app doctor
 ```
 
 On Linux, run the desktop suite under `xvfb-run -a` with Tk and the native libraries installed, as specified by the CI workflow.
+
+## Version 0.4 upgrade verification
+
+The five-PR upgrade stack passes 112 package tests plus four legacy tests on Windows with native Gmsh 4.15.2 and Tk enabled. Coverage includes image persistence/calibration, tip STEP readback, hardware interference rejection, collective pose identity, and synthetic polar verification with and without tip loss. The combined hardware sample independently reimports as five solids at 8 degrees collective; the rounded FPV sample reimports as one fused solid at 5 degrees and passes CFD bundle validation. These are geometry/software checks, not flight qualification or experimental aerodynamic validation.

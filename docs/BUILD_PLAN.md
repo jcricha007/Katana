@@ -11,7 +11,7 @@ The 0.2 foundation spans all seven milestones. It establishes one editable proje
 | 3. Parametric blade model | Canonical span stations, imported airfoil coordinates, chord/twist/thickness/offset controls, and root or hub/assembly dimensions. The same sections drive preview and STEP generation. | Broaden shape and root options only with representative regression cases. Add smoother section/loft strategies when their fidelity and robustness are demonstrated. |
 | 4. Dependable CAD export | Isolated Gmsh/OpenCASCADE solid generation, STEP readback, body/bounds/volume checks, and publication after validation. | Native SolidWorks import, independent downstream geometry intake, and large parameter-range checks remain explicit acceptance gates. |
 | 5. Usable CAD release | Python wheel metadata, Windows launcher, sample generation, file recovery infrastructure, and a native packaging script with frozen CLI/CAD smoke checks. | Produce and test the actual Windows bundle on a clean device; validate GUI behavior in that bundle; establish release/signing/distribution practices. |
-| 6. Numerical analysis | Headless hover BEMT derived from the inspected BEMT-Solver routines; operating conditions, spanwise outputs, convergence information, and result provenance. | Complete broader reference-data validation, add measured airfoil polar handling, and expand beyond the implemented hover assumptions before treating other operating regimes as supported. |
+| 6. Numerical analysis | Headless hover BEMT derived from the inspected BEMT-Solver routines; operating conditions, spanwise outputs, convergence information, and result provenance. | Complete broader reference-data validation, validate user-supplied polar data against measured rotor cases, and expand beyond the implemented hover assumptions before treating other operating regimes as supported. |
 | 7. CFD comparison and design studies | Geometry/operating-point manifests and a reproducible CFD export handoff, with comparison identity checks. | Run a real downstream solver, document mesh/time convergence, and compare matching cases against BEMT and measurements. Automated sweeps and optimization follow validated cases. |
 
 ## Release sequence
@@ -41,3 +41,13 @@ Additional blade families, toroidal geometry, structural sizing, manufacturing t
 ## Follow-on design PRs
 
 See [DESIGN_UPGRADES.md](DESIGN_UPGRADES.md) for implemented planform controls, validation evidence and the remaining fidelity roadmap.
+
+## Design-fidelity PR set (0.4)
+
+| PR | Implemented increment | Remaining acceptance |
+| --- | --- | --- |
+| #6 | Embedded calibrated image overlays with unit-aware alignment and undo | Reference scale/proportion review on actual drawings |
+| #7 | Rounded/custom sampled tip terminations | Broader cap parameter sweeps; exact curvature-continuous surfaces |
+| #8 | Parametric hub/fork/pin bodies and interference checks | Bearings/threads, materials, structural sizing and manufacturing details |
+| #9 | Collective pose in preview, STEP and CFD with pose identity | Downstream SolidWorks/CFD acceptance across the pitch envelope |
+| #10 | Static polar grids in hover BEMT, bounded interpolation, provenance and stale-data rejection | Measured benchmarks, helicopter root/radius analysis mapping, non-hover and unsteady models |

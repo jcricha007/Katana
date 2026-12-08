@@ -65,6 +65,8 @@ class CollectiveTests(unittest.TestCase):
             self.assertTrue(app.apply_inputs())
             accepted=app.viewport.vertices
             self.assertNotEqual(accepted,old.vertices)
+            app.after_cancel(app._poll_timer)
+            app._poll_timer=None
             with patch.object(app.jobs,"poll",return_value=[{"status":"completed","kind":"preview","id":"old","result":asdict(old)}]):
                 app._poll_jobs()
             self.assertEqual(app.viewport.vertices,accepted)

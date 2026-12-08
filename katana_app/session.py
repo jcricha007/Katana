@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -179,6 +179,13 @@ class Document:
             if "hardware" in record["project"]:
                 raise ValueError("Unexpected hardware in schema 8.")
             record["project"]["hardware"] = None
+            record["schema_version"] = 9
+        if record.get("schema_version") == 9:
+            record = dict(record)
+            record["project"] = dict(record["project"])
+            if "polar_data" in record["project"]:
+                raise ValueError("Unexpected polar data in schema 9.")
+            record["project"]["polar_data"] = None
             record["schema_version"] = SCHEMA_VERSION
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
@@ -249,6 +256,9 @@ class Document:
             if result.get("solver_name")=="Katana hover BEMT":
                 from .analysis import AnalysisResult
                 AnalysisResult.from_dict(result)
+                active_polar=self.project.polar_data.data_hash if self.project.polar_data else None
+                if result["settings"].get("polar_data_hash") != active_polar:
+                    return "stale"
             elif result.get("result_type")=="katana.cfd-result":
                 from .cfd import validate_cfd_result
                 validate_cfd_result(result)

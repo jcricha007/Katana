@@ -26,12 +26,7 @@ the negative of the fluid's moment on the rotor about +Z. This distinction
 prevents comparing a negative resisting fluid moment directly with positive
 shaft power.
 
-The CAD currently encodes station twist, while the hover model also adds an
-operating collective. To avoid exporting a different orientation from the
-analyzed rotor, CFD handoff **requires collective = 0**. Apply the desired
-collective to all CAD station twist values and reset the operating collective
-before exporting and rerunning BEMT. Unapplied collective is refused rather
-than silently omitted from geometry.
+Station twist remains the authored shape; operating collective is applied rigidly to the exported blade pose before assembly placement. The bundle captures both inputs and validates its CAD pose hash. No manual transfer of collective into station twist is required. Optional hub/fork/pin hardware is included in the expected body count. Native SolidWorks/WHISPER intake and meshing still require downstream acceptance.
 
 ## External solve and import
 
@@ -75,7 +70,7 @@ not evidence of a flow solve, native WHISPER intake, or CFD validation.
 
 ## Assembly handoff revision
 
-Handoff/result schema 2 supports separate helicopter blade solids and a generalized assembly coordinate frame. The CAD evidence records expected body count and per-body bounds/volume. Helicopter hub/grips are not included. Earlier CFD result contracts require re-export and revalidation; existing result records remain stored but are not accepted under the new contract. SolidWorks/WHISPER multi-body import and meshing remain downstream acceptance tasks.
+Handoff/result schema 2 supports separate helicopter blade solids and a generalized assembly coordinate frame. The CAD evidence records expected body count and per-body bounds/volume. Optional hub/grip/pin hardware is included when enabled. Earlier CFD result contracts require re-export and revalidation; existing result records remain stored but are not accepted under the new contract. SolidWorks/WHISPER multi-body import and meshing remain downstream acceptance tasks.
 
 ## Collective handoff revision
 

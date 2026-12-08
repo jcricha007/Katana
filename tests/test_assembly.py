@@ -44,6 +44,7 @@ class AssemblyTests(unittest.TestCase):
         record["project"].pop("reference_image", None)
         record["project"].pop("tip_shape", None)
         record["project"].pop("hardware", None)
+        record["project"].pop("polar_data", None)
         record["schema_version"] = 5
         for key in ("twist_axis_fraction", "root_offset_mm", "precone_deg", "azimuth_deg"):
             record["project"].pop(key)

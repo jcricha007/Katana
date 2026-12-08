@@ -55,6 +55,7 @@ class SpanwiseAirfoilTests(unittest.TestCase):
         record["project"].pop("reference_image", None)
         record["project"].pop("tip_shape", None)
         record["project"].pop("hardware", None)
+        record["project"].pop("polar_data", None)
         record["schema_version"] = 4
         record["project"].pop("airfoil_sections")
         self.assertEqual(Document.from_dict(record).project.geometry_hash(), expected)
