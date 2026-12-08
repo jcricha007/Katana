@@ -371,14 +371,20 @@ class KatanaWindow(ttk.Frame):
                            ("precone_deg", "Precone (degrees)"), ("azimuth_deg", "Rotor azimuth (degrees)"),
                            ("twist_axis_fraction", "Section twist axis / chord")):
             self._field(page, key, label)
+        ttk.Button(page, text="Hub and grip hardware...", command=self.open_hardware_editor).pack(fill="x", pady=6)
         self.airfoil_label = tk.StringVar()
         ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
         ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
         ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil).pack(fill="x", pady=10)
-        ttk.Label(page, text="Helicopter assemblies contain separate blades; hub and grips are not included. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
+        ttk.Label(page, text="Helicopter blades are separate bodies. Add optional hardware through the hub/grip editor. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
                   "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
+
+    def open_hardware_editor(self):
+        if self.apply_inputs():
+            from .hardware_editor import HardwareEditor
+            return HardwareEditor(self)
 
     def open_airfoil_editor(self):
         if self.apply_inputs():
@@ -858,7 +864,7 @@ class KatanaWindow(ttk.Frame):
                         source = self._job_sources.get(event.get("id"))
                         if source == self.document.project.geometry_hash() and not self._draft_dirty:
                             self.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
-                            self.geometry_note.set("Solid boundary preview - mounting bores included; helicopter hub/grips not modeled" if self.document.project.family == "rc-heli-blade" else "Solid boundary preview - hub joins and mounting bores included")
+                            self.geometry_note.set("Solid boundary preview - checked bodies, joins and mounting bores")
                             self.status.set("Solid preview ready")
                         else:
                             self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")

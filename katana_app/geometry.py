@@ -92,7 +92,7 @@ def _bounds(vertices):
 
 
 def expected_solid_count(project):
-    return project.blade_count if project.family == "rc-heli-blade" else 1
+    return (2*project.blade_count+1 if project.hardware else project.blade_count) if project.family == "rc-heli-blade" else 1
 
 
 def place_blade_point(project, point, blade_index=0):
@@ -102,6 +102,16 @@ def place_blade_point(project, point, blade_index=0):
         y, z = y*math.cos(angle)-z*math.sin(angle), y*math.sin(angle)+z*math.cos(angle)
         y += project.root_offset_mm
     return _rotate((x, y, z), math.radians(project.azimuth_deg)+2*math.pi*blade_index/project.blade_count)
+
+
+def transform_blade_entities(occ, project, entities, blade_index=0):
+    if project.precone_deg:
+        occ.rotate(entities,0,0,0,1,0,0,math.radians(project.precone_deg))
+    if project.root_offset_mm:
+        occ.translate(entities,0,project.root_offset_mm,0)
+    angle=math.radians(project.azimuth_deg)+2*math.pi*blade_index/project.blade_count
+    if angle:
+        occ.rotate(entities,0,0,0,0,0,1,angle)
 
 
 def _build_bodies(gmsh, project):
@@ -120,12 +130,17 @@ def _build_bodies(gmsh, project):
             solids.extend(copied)
     if project.azimuth_deg:
         occ.rotate(solids, 0, 0, 0, 0, 0, 1, math.radians(project.azimuth_deg))
+    if project.hardware:
+        from .hardware import build_hardware
+        solids.extend(build_hardware(gmsh,project))
     for i, first in enumerate(solids):
         for second in solids[i+1:]:
             overlap, _ = occ.intersect(occ.copy([first]), occ.copy([second]))
+            interfering = any(dim==3 and occ.getMass(dim,tag)>1e-7 for dim,tag in overlap)
             if overlap:
                 occ.remove(overlap, recursive=True)
-                raise ValueError("Placed helicopter blades intersect. Increase root offset or revise the planform.")
+            if interfering:
+                raise ValueError("Assembly components intersect. Increase root offset, grip gap or revise the geometry.")
     occ.synchronize()
     if sorted(gmsh.model.getEntities(3)) != sorted(solids):
         raise RuntimeError("Unexpected bodies remain after assembly placement.")
@@ -201,6 +216,13 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         for blade_index in range(blade_count):
             ring(bore, root.dihedral_mm - half, project.root_bore_offset_mm, blade_index=blade_index)
             ring(bore, root.dihedral_mm + half, project.root_bore_offset_mm, blade_index=blade_index)
+    if project.hardware:
+        from .hardware import preview_hardware
+        hv,he,hf=preview_hardware(project)
+        offset=len(vertices)
+        vertices.extend(hv)
+        edges.extend((a+offset,b+offset) for a,b in he)
+        faces.extend(tuple(i+offset for i in face) for face in hf)
     return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
         "representation": "sampled_sections", "blade_count": blade_count,
         "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
@@ -372,7 +394,7 @@ not change geometry or STEP units.
                 "bounds_mm": list(bounds), "volume_mm3": volume,
                 "source_volume_mm3": source_volume, "source_bounds_mm": list(source_bounds),
                 "validation": "STEP reimport: expected closed bodies; matching individual and aggregate bounds and volume",
-                "body_layout": "detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade" else "fused propeller and hub",
+                "body_layout": "blades, integrated hub/forks and retention pins" if project.hardware else ("detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade" else "fused propeller and hub"),
                 "preview_note": PREVIEW_NOTE,
             }
         finally:

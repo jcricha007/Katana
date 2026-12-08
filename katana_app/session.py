@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -172,6 +172,13 @@ class Document:
             if "tip_shape" in record["project"]:
                 raise ValueError("Unexpected tip shape in schema 7.")
             record["project"]["tip_shape"] = None
+            record["schema_version"] = 8
+        if record.get("schema_version") == 8:
+            record = dict(record)
+            record["project"] = dict(record["project"])
+            if "hardware" in record["project"]:
+                raise ValueError("Unexpected hardware in schema 8.")
+            record["project"]["hardware"] = None
             record["schema_version"] = SCHEMA_VERSION
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int

@@ -53,3 +53,9 @@ In the planform editor, choose **Calibrated image reference**. Import PNG/JPEG/W
 The planform editor supports flat/raked, rounded and custom terminations. Rounded tips use an elliptic chord taper over the specified tip length and finish with a finite closing section; they are sampled ruled lofts, not exact hemispherical or G2 caps. The last control station defines the cap-base section, and the outer control interval compresses to leave room for the cap while keeping the specified blade span. Closing chord must remain at least 0.1 mm. Rounded/custom caps require zero rake.
 
 Custom CSV header: `fraction,chord_scale,sweep_mm`. Use 2–32 increasing rows, beginning `0,1,0` and ending at fraction 1. Sweep is always mm; chord scales must remain positive. Custom offsets are relative to the cap-base mid-chord. Curves, 3D previews, BEMT chord laws and STEP use the same generated sections. Schema 8 migrates older projects. Native tests export and independently reimport rounded and custom tip solids.
+
+## Hub, fork grips and retention pins
+
+**Blade > Hub and grip hardware** adds an integrated hub/fork frame plus one headed retention pin per helicopter blade. Set shaft bore, fork width/gap, plate thickness, pin end margin and diametral clearance. Existing hub radius/thickness, root offset and blade bore parameters define the shared interfaces. Pins are unthreaded concept solids; bearings, nuts, threads, tolerances beyond entered clearance, materials and structural ratings are not supplied.
+
+For N blades the assembly contains 2N+1 checked solids. Hub/forks are fused, blades and pins remain separate. The fast preview shows primitive hardware intent; native solid preview and STEP perform booleans and reject positive-volume component interference. Surface contact is allowed. CAD readback checks every body, and CFD handoff records the same expected count. Schema 9 migrates older projects with hardware disabled.

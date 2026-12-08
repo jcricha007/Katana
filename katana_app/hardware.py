@@ -1,0 +1,111 @@
+"""Editable concept hub/fork/pin hardware; geometry, not structural sizing."""
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class RotorHardware:
+    shaft_bore_mm: float = 6
+    grip_width_mm: float = 24
+    grip_gap_mm: float = 8
+    plate_thickness_mm: float = 3
+    pin_end_margin_mm: float = 5
+    pin_clearance_mm: float = .1
+
+    def __post_init__(self):
+        from .model import finite
+        for key, lo, hi in (("shaft_bore_mm", .1, 500), ("grip_width_mm", 1, 1000),
+                           ("grip_gap_mm", .1, 300), ("plate_thickness_mm", .1, 100),
+                           ("pin_end_margin_mm", .1, 100), ("pin_clearance_mm", .001, 10)):
+            finite(getattr(self,key), key, lo, hi)
+
+
+def validate_hardware(project):
+    h = project.hardware
+    if h is None:
+        return
+    if not isinstance(h, RotorHardware) or project.family != "rc-heli-blade" or project.blade_count < 2:
+        raise ValueError("Hub/grip hardware requires a helicopter assembly with at least two blades.")
+    if h.shaft_bore_mm >= project.hub_radius_mm*1.5:
+        raise ValueError("Shaft bore must leave at least one quarter of the hub radius as radial wall.")
+    if project.root_offset_mm <= project.hub_radius_mm+1:
+        raise ValueError("Hardware needs root offset greater than hub radius + 1 mm.")
+    if h.pin_clearance_mm >= project.bore_diameter_mm:
+        raise ValueError("Pin clearance must be smaller than the mounting bore.")
+    if h.grip_width_mm <= 2*project.bore_diameter_mm or h.pin_end_margin_mm <= project.bore_diameter_mm/2:
+        raise ValueError("Grip width and pin end margin must leave material around the mounting hole.")
+    if project.root_bore_offset_mm+h.pin_end_margin_mm >= project.span_mm:
+        raise ValueError("Grip must end before the blade tip.")
+
+
+def grip_boxes(project):
+    h=project.hardware
+    start=project.hub_radius_mm*.4-project.root_offset_mm
+    end=project.root_bore_offset_mm+h.pin_end_margin_mm
+    w,g,t=h.grip_width_mm,h.grip_gap_mm,h.plate_thickness_mm
+    return ((-w/2,start,g/2,w,end-start,t), (-w/2,start,-g/2-t,w,end-start,t),
+            (-w/2,start,-g/2-t,w,-.5-start,g+2*t))
+
+
+def pin_cylinders(project):
+    h=project.hardware
+    top=h.grip_gap_mm/2+h.plate_thickness_mm
+    radius=(project.bore_diameter_mm-h.pin_clearance_mm)/2
+    return ((0,project.root_bore_offset_mm,-top-.1,2*top+.1,radius),
+            (0,project.root_bore_offset_mm,top,h.plate_thickness_mm*.6,project.bore_diameter_mm))
+
+
+def build_hardware(gmsh, project):
+    from .geometry import transform_blade_entities
+    occ=gmsh.model.occ
+    h=project.hardware
+    frame=[(3,occ.addCylinder(0,0,-project.hub_thickness_mm/2,0,0,project.hub_thickness_mm,project.hub_radius_mm))]
+    pins=[]
+    for blade in range(project.blade_count):
+        boxes=[(3,occ.addBox(*box)) for box in grip_boxes(project)]
+        grip,_=occ.fuse(boxes[:1],boxes[1:])
+        extent=h.grip_gap_mm+2*h.plate_thickness_mm+10
+        bore=(3,occ.addCylinder(0,project.root_bore_offset_mm,-extent,0,0,2*extent,project.bore_diameter_mm/2))
+        grip,_=occ.cut(grip,[bore])
+        if len(grip)!=1:
+            raise ValueError("Grip dimensions did not produce one connected fork.")
+        transform_blade_entities(occ,project,grip,blade)
+        frame.extend(grip)
+        cylinders=[(3,occ.addCylinder(x,y,z,0,0,height,radius)) for x,y,z,height,radius in pin_cylinders(project)]
+        pin,_=occ.fuse(cylinders[:1],cylinders[1:])
+        if len(pin)!=1:
+            raise ValueError("Pin dimensions did not produce one connected pin.")
+        transform_blade_entities(occ,project,pin,blade)
+        pins.extend(pin)
+    frame,_=occ.fuse(frame[:1],frame[1:])
+    if len(frame)!=1:
+        raise ValueError("Grip stems do not join the hub; revise offset, precone or hub thickness.")
+    extent=project.span_mm+project.root_offset_mm+100
+    bore=(3,occ.addCylinder(0,0,-extent,0,0,2*extent,h.shaft_bore_mm/2))
+    frame,_=occ.cut(frame,[bore])
+    if len(frame)!=1:
+        raise ValueError("Shaft bore split the hub frame.")
+    return frame+pins
+
+
+def preview_hardware(project):
+    from .geometry import place_blade_point
+    vertices,edges,faces=[],[],[]
+    def add(points, panels, blade=None):
+        start=len(vertices)
+        vertices.extend(place_blade_point(project,p,blade) if blade is not None else p for p in points)
+        for panel in panels:
+            face=tuple(start+i for i in panel); faces.append(face)
+            edges.extend((a,b) for a,b in zip(face,face[1:]+face[:1]))
+    def cylinder(x,y,z,height,radius,blade=None):
+        points=[(x+radius*math.cos(i*math.tau/32),y+radius*math.sin(i*math.tau/32),z+level*height) for level in (0,1) for i in range(32)]
+        panels=[(i,(i+1)%32,(i+1)%32+32,i+32) for i in range(32)]
+        panels.extend((tuple(reversed(range(32))),tuple(range(32,64))))
+        add(points,panels,blade)
+    cylinder(0,0,-project.hub_thickness_mm/2,project.hub_thickness_mm,project.hub_radius_mm)
+    for blade in range(project.blade_count):
+        for x,y,z,dx,dy,dz in grip_boxes(project):
+            points=[(x+a*dx,y+b*dy,z+c*dz) for c in (0,1) for b in (0,1) for a in (0,1)]
+            add(points,((0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)),blade)
+        for args in pin_cylinders(project): cylinder(*args,blade=blade)
+    return vertices,edges,faces
