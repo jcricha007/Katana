@@ -6,6 +6,7 @@ neither CAD workers nor analysis workers manipulate Tk objects.
 from __future__ import annotations
 
 from dataclasses import replace
+from .pose import cad_pose_hash
 import math
 from pathlib import Path
 import tkinter as tk
@@ -539,7 +540,7 @@ class KatanaWindow(ttk.Frame):
                                            for key, variable in self.operating_vars.items()})
             # Build the preview before publishing a new accepted state.
             from .geometry import preview_geometry
-            preview_geometry(candidate)
+            preview_geometry(candidate,operating)
             self.document.apply(project=candidate, operating_point=operating)
         except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
             self._draft_error = str(exc)
@@ -569,7 +570,7 @@ class KatanaWindow(ttk.Frame):
 
     def refresh_preview(self, fit=False):
         from .geometry import preview_geometry
-        geometry = preview_geometry(self.document.project)
+        geometry = preview_geometry(self.document.project,self.document.operating_point)
         self.viewport.set_geometry(geometry.vertices, geometry.edges, geometry.faces, fit=fit)
         self.geometry_note.set("Section preview · mounting bores shown as outlines; use Solid preview to inspect cuts")
 
@@ -782,7 +783,7 @@ class KatanaWindow(ttk.Frame):
         try:
             identifier = self.jobs.submit(kind, self.document.project, operating_point=self.document.operating_point,
                                           output=output, overwrite=overwrite)
-            self._job_sources[identifier] = self.document.project.geometry_hash()
+            self._job_sources[identifier] = cad_pose_hash(self.document.project,self.document.operating_point) if kind=="preview" else self.document.project.geometry_hash()
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror("Job could not start", str(exc), parent=self.root)
             return False
@@ -862,7 +863,7 @@ class KatanaWindow(ttk.Frame):
                     result = event.get("result", {})
                     if event.get("kind") == "preview":
                         source = self._job_sources.get(event.get("id"))
-                        if source == self.document.project.geometry_hash() and not self._draft_dirty:
+                        if source == cad_pose_hash(self.document.project,self.document.operating_point) and not self._draft_dirty:
                             self.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
                             self.geometry_note.set("Solid boundary preview - checked bodies, joins and mounting bores")
                             self.status.set("Solid preview ready")

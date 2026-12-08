@@ -55,7 +55,7 @@ def pin_cylinders(project):
             (0,project.root_bore_offset_mm,top,h.plate_thickness_mm*.6,project.bore_diameter_mm))
 
 
-def build_hardware(gmsh, project):
+def build_hardware(gmsh, project, collective_deg=0):
     from .geometry import transform_blade_entities
     occ=gmsh.model.occ
     h=project.hardware
@@ -69,13 +69,13 @@ def build_hardware(gmsh, project):
         grip,_=occ.cut(grip,[bore])
         if len(grip)!=1:
             raise ValueError("Grip dimensions did not produce one connected fork.")
-        transform_blade_entities(occ,project,grip,blade)
+        transform_blade_entities(occ,project,grip,blade,collective_deg)
         frame.extend(grip)
         cylinders=[(3,occ.addCylinder(x,y,z,0,0,height,radius)) for x,y,z,height,radius in pin_cylinders(project)]
         pin,_=occ.fuse(cylinders[:1],cylinders[1:])
         if len(pin)!=1:
             raise ValueError("Pin dimensions did not produce one connected pin.")
-        transform_blade_entities(occ,project,pin,blade)
+        transform_blade_entities(occ,project,pin,blade,collective_deg)
         pins.extend(pin)
     frame,_=occ.fuse(frame[:1],frame[1:])
     if len(frame)!=1:
@@ -88,12 +88,12 @@ def build_hardware(gmsh, project):
     return frame+pins
 
 
-def preview_hardware(project):
+def preview_hardware(project, collective_deg=0):
     from .geometry import place_blade_point
     vertices,edges,faces=[],[],[]
     def add(points, panels, blade=None):
         start=len(vertices)
-        vertices.extend(place_blade_point(project,p,blade) if blade is not None else p for p in points)
+        vertices.extend(place_blade_point(project,p,blade,collective_deg) if blade is not None else p for p in points)
         for panel in panels:
             face=tuple(start+i for i in panel); faces.append(face)
             edges.extend((a,b) for a,b in zip(face,face[1:]+face[:1]))

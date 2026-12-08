@@ -19,10 +19,11 @@ import tempfile
 from . import __version__
 from .analysis import AnalysisResult
 from .geometry import FRAME, export_step, expected_solid_count
+from .pose import cad_pose_hash
 from .model import OperatingPoint, Project, fingerprint
 from .session import Document, json_bytes
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 RESULT_TYPE = "katana.cfd-result"
 HANDOFF_TYPE = "katana.cfd-handoff"
 UNITS = {"geometry_length": "mm", "thrust_n": "N", "torque_nm": "N*m", "power_w": "W"}
@@ -128,14 +129,14 @@ def export_cfd_bundle(project: Project, operating_point: OperatingPoint, output_
     if not target.parent.is_dir():
         raise FileNotFoundError(f"The CFD parent folder does not exist: {target.parent}")
     operating = _operating(operating_point)
-    if operating["collective_deg"] != 0:
-        raise CFDError("CFD export requires collective = 0°. Apply the intended pitch to the CAD station twists and reset collective to zero so exported STEP and analysis represent the same orientation.")
     geometry_hash = project.geometry_hash()
     _check_hash(geometry_hash, "geometry hash")
     with tempfile.TemporaryDirectory(prefix=".katana-cfd-", dir=target.parent) as folder:
         staging = Path(folder)
-        report = export_step(project, staging / "geometry.step")
+        report = export_step(project, staging / "geometry.step", operating_point=OperatingPoint(**operating))
         if (not isinstance(report, dict) or report.get("geometry_hash") != geometry_hash
+                or report.get("cad_pose_hash") != cad_pose_hash(project,OperatingPoint(**operating))
+                or report.get("collective_deg") != operating["collective_deg"]
                 or report.get("units") != "mm" or report.get("solid_count") != expected_solid_count(project)):
             raise CFDError("The CAD export report does not match the captured project.")
         digest = _hash_file(staging / "geometry.step")
@@ -223,14 +224,14 @@ def _validate_manifest(manifest: dict, folder: Path) -> tuple[Project, dict]:
     report = manifest["cad_validation"]
     if (not isinstance(report, dict) or report.get("sha256") != step["sha256"]
             or report.get("geometry_hash") != manifest["geometry_hash"]
+            or report.get("cad_pose_hash") != cad_pose_hash(document.project,document.operating_point)
+            or report.get("collective_deg") != document.operating_point.collective_deg
             or report.get("units") != "mm" or report.get("solid_count") != expected_solid_count(document.project)):
         raise CFDError("CAD validation evidence does not match the handoff.")
     operating = _operating(manifest["operating_point"])
     if (document.project.geometry_hash() != manifest["geometry_hash"]
             or fingerprint(document.operating_point.to_dict()) != fingerprint(operating)):
         raise CFDError("The saved handoff project does not match its manifest.")
-    if operating["collective_deg"] != 0:
-        raise CFDError("This handoff version does not support an unapplied collective angle.")
     return document.project, operating
 
 
@@ -260,8 +261,6 @@ def _validate_result(record: dict, *, imported=False) -> dict:
         if type(record[name]) not in (int, float) or not math.isfinite(record[name]):
             raise CFDError(f"CFD {name} must be a finite dimensional load.")
     op = _operating(record["operating_point"])
-    if op["collective_deg"] != 0:
-        raise CFDError("This handoff version cannot match unapplied collective pitch.")
     result = dict(record)
     expected_power = result["torque_nm"] * op["rpm"] * math.pi / 30
     if not math.isfinite(expected_power):

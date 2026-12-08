@@ -30,10 +30,10 @@ def perform(request):
         return solve_hover(project,operating).to_dict()
     if kind=="preview":
         from .geometry import cad_preview_geometry
-        return asdict(cad_preview_geometry(project))
+        return asdict(cad_preview_geometry(project,operating))
     if kind=="step":
         from .geometry import export_step
-        return export_step(project,request["output"],overwrite=False)
+        return export_step(project,request["output"],overwrite=False,operating_point=operating)
     from .cfd import export_cfd_bundle
     return export_cfd_bundle(project,operating,request["output"])
 

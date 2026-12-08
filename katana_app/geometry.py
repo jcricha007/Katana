@@ -16,6 +16,7 @@ import tempfile
 import threading
 from typing import TYPE_CHECKING
 from .planform import effective_stations, tip_radial_offset
+from .pose import collective_angle, cad_pose_hash, pitch_point, pitch_entities
 
 if TYPE_CHECKING:
     from .model import Project
@@ -62,7 +63,7 @@ def section_profiles(project):
     return (_profile_points(project),) * len(stations)
 
 
-def sample_sections(project: Project):
+def sample_sections(project: Project, operating_point=None):
     """Return section samples interpolated by the CAD loft's surface curves."""
     sections = []
     for station, (profile, profile_height) in zip(effective_stations(project), section_profiles(project)):
@@ -76,7 +77,7 @@ def sample_sections(project: Project):
             points.append((x * cs + z * sn + station.sweep_mm + axis,
                            station.radius_fraction * project.span_mm + tip_radial_offset(project, station.radius_fraction, px),
                            -x * sn + z * cs + station.dihedral_mm))
-        sections.append(tuple(points))
+        sections.append(tuple(pitch_point(project,p,collective_angle(operating_point)) for p in points))
     return tuple(sections)
 
 
@@ -95,8 +96,8 @@ def expected_solid_count(project):
     return (2*project.blade_count+1 if project.hardware else project.blade_count) if project.family == "rc-heli-blade" else 1
 
 
-def place_blade_point(project, point, blade_index=0):
-    x, y, z = point
+def place_blade_point(project, point, blade_index=0, collective_deg=0):
+    x, y, z = pitch_point(project,point,collective_deg)
     if project.family == "rc-heli-blade":
         angle = math.radians(project.precone_deg)
         y, z = y*math.cos(angle)-z*math.sin(angle), y*math.sin(angle)+z*math.cos(angle)
@@ -104,7 +105,8 @@ def place_blade_point(project, point, blade_index=0):
     return _rotate((x, y, z), math.radians(project.azimuth_deg)+2*math.pi*blade_index/project.blade_count)
 
 
-def transform_blade_entities(occ, project, entities, blade_index=0):
+def transform_blade_entities(occ, project, entities, blade_index=0, collective_deg=0):
+    pitch_entities(occ,project,entities,collective_deg)
     if project.precone_deg:
         occ.rotate(entities,0,0,0,1,0,0,math.radians(project.precone_deg))
     if project.root_offset_mm:
@@ -114,25 +116,21 @@ def transform_blade_entities(occ, project, entities, blade_index=0):
         occ.rotate(entities,0,0,0,0,0,1,angle)
 
 
-def _build_bodies(gmsh, project):
+def _build_bodies(gmsh, project, collective_deg=0):
     """Place a checked blade or fused propeller; detached blades remain bodies."""
     occ = gmsh.model.occ
-    base = _build_solid(gmsh, project)
+    base = _build_solid(gmsh, project, collective_deg if project.family=="fpv-tri-blade" else 0)
     solids = [base]
     if project.family == "rc-heli-blade":
-        if project.precone_deg:
-            occ.rotate(solids, 0, 0, 0, 1, 0, 0, math.radians(project.precone_deg))
-        if project.root_offset_mm:
-            occ.translate(solids, 0, project.root_offset_mm, 0)
         for i in range(1, project.blade_count):
-            copied = occ.copy([base])
-            occ.rotate(copied, 0, 0, 0, 0, 0, 1, 2*math.pi*i/project.blade_count)
-            solids.extend(copied)
-    if project.azimuth_deg:
+            solids.extend(occ.copy([base]))
+        for i, solid in enumerate(solids):
+            transform_blade_entities(occ,project,[solid],i,collective_deg)
+    elif project.azimuth_deg:
         occ.rotate(solids, 0, 0, 0, 0, 0, 1, math.radians(project.azimuth_deg))
     if project.hardware:
         from .hardware import build_hardware
-        solids.extend(build_hardware(gmsh,project))
+        solids.extend(build_hardware(gmsh,project,collective_deg))
     for i, first in enumerate(solids):
         for second in solids[i+1:]:
             overlap, _ = occ.intersect(occ.copy([first]), occ.copy([second]))
@@ -156,12 +154,13 @@ def _measure_bodies(gmsh, solids):
     return sum(m[0] for m in measurements), bounds, sum(m[2] for m in measurements), bodies
 
 
-def preview_geometry(project: Project) -> PreviewMesh:
+def preview_geometry(project: Project, operating_point=None) -> PreviewMesh:
     """Fast sampled preview, independent of Gmsh and suitable for UI edits.
 
 It intentionally reports that boolean subtraction/fusion is pending; an
 inspection rendering is not evidence of watertight CAD or export acceptance.
 """
+    collective = collective_angle(operating_point)
     sections = sample_sections(project)
     vertices, edges, faces = [], [], []
     blade_count = project.blade_count
@@ -169,7 +168,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
     for blade in range(blade_count):
         offset = len(vertices)
         for ring in sections:
-            vertices.extend(place_blade_point(project, p, blade) for p in ring)
+            vertices.extend(place_blade_point(project, p, blade, collective) for p in ring)
         for row in range(len(sections)):
             base = offset + row * n
             edges.extend((base + i, base + (i + 1) % n) for i in range(n))
@@ -189,7 +188,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
                          cy + radius * math.sin(2 * math.pi * i / segments), z)
                         for i in range(segments))
         if blade_index is not None:
-            vertices[start:] = [place_blade_point(project, p, blade_index) for p in vertices[start:]]
+            vertices[start:] = [place_blade_point(project, p, blade_index, collective) for p in vertices[start:]]
         edges.extend((start + i, start + (i + 1) % segments) for i in range(segments))
         return start
 
@@ -218,7 +217,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
             ring(bore, root.dihedral_mm + half, project.root_bore_offset_mm, blade_index=blade_index)
     if project.hardware:
         from .hardware import preview_hardware
-        hv,he,hf=preview_hardware(project)
+        hv,he,hf=preview_hardware(project,collective)
         offset=len(vertices)
         vertices.extend(hv)
         edges.extend((a+offset,b+offset) for a,b in he)
@@ -226,7 +225,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
     return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
         "representation": "sampled_sections", "blade_count": blade_count,
         "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
-        "geometry_hash": project.geometry_hash(),
+        "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
     })
 
 
@@ -239,7 +238,7 @@ def _load_gmsh():
     return gmsh
 
 
-def _build_solid(gmsh, project):
+def _build_solid(gmsh, project, collective_deg=0):
     occ = gmsh.model.occ
     wires = []
     sections = sample_sections(project)
@@ -276,6 +275,7 @@ def _build_solid(gmsh, project):
     if len(blade) != 1 or blade[0][0] != 3:
         raise RuntimeError("Blade sections did not produce one solid. Check the station geometry.")
     if project.family == "fpv-tri-blade":
+        pitch_entities(occ,project,blade,collective_deg)
         blades = list(blade)
         for i in range(1, project.blade_count):
             copied = occ.copy(blade)
@@ -343,7 +343,7 @@ def _initialize(gmsh):
     gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
 
 
-def export_step(project: Project, path, *, overwrite=False) -> dict:
+def export_step(project: Project, path, *, overwrite=False, operating_point=None) -> dict:
     """Build, independently reimport, then atomically publish a STEP solid.
 
 No file is published before the round-trip has passed. The report identifies
@@ -363,7 +363,7 @@ not change geometry or STEP units.
         _initialize(gmsh)
         try:
             gmsh.model.add("katana-source")
-            solids = _build_bodies(gmsh, project)
+            solids = _build_bodies(gmsh, project, collective_angle(operating_point))
             source_volume, source_bounds, _, source_bodies = _measure_bodies(gmsh, solids)
             gmsh.write(str(staged))
             # A fresh CAD model reads the exchange file, never the source tags.
@@ -387,7 +387,7 @@ not change geometry or STEP units.
                     raise RuntimeError("STEP readback changed an individual body.")
                 unmatched.remove(match)
             report = {
-                "schema_version": 1, "geometry_hash": project.geometry_hash(),
+                "schema_version": 1, "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
                 "units": "mm", "coordinate_frame": FRAME,
                 "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
                 "solid_count": len(solids), "face_count": face_count, "bodies": bodies,
@@ -418,7 +418,7 @@ not change geometry or STEP units.
         return report
 
 
-def cad_preview_geometry(project: Project) -> PreviewMesh:
+def cad_preview_geometry(project: Project, operating_point=None) -> PreviewMesh:
     """Kernel-tessellated boundary including the actual hub joins and bores.
 
 This heavier optional preview is suitable for a captured background job. It
@@ -429,7 +429,7 @@ does not replace STEP readback or receiving-CAD acceptance.
         _initialize(gmsh)
         try:
             gmsh.model.add("katana-preview")
-            solids = _build_bodies(gmsh, project)
+            solids = _build_bodies(gmsh, project, collective_angle(operating_point))
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
             gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.05, project.span_mm / 180))
             gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.2, project.span_mm / 45))
@@ -456,7 +456,7 @@ does not replace STEP readback or receiving-CAD acceptance.
             return PreviewMesh(vertices, tuple(sorted(edge_set)), tuple(faces), bounds, {
                 "representation": "cad_boundary", "units": "mm", "volume_mm3": volume,
                 "solid_count": len(solids), "bodies": bodies,
-                "face_count": face_count, "geometry_hash": project.geometry_hash(),
+                "face_count": face_count, "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
                 "note": "CAD boundary preview with hub joins and mounting bores; STEP readback pending.",
             })
         finally:

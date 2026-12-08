@@ -76,3 +76,7 @@ not evidence of a flow solve, native WHISPER intake, or CFD validation.
 ## Assembly handoff revision
 
 Handoff/result schema 2 supports separate helicopter blade solids and a generalized assembly coordinate frame. The CAD evidence records expected body count and per-body bounds/volume. Helicopter hub/grips are not included. Earlier CFD result contracts require re-export and revalidation; existing result records remain stored but are not accepted under the new contract. SolidWorks/WHISPER multi-body import and meshing remain downstream acceptance tasks.
+
+## Collective handoff revision
+
+Schema 3 exports the captured collective pose directly. CAD validation records collective and a pose hash, and import verifies those against the saved project/operating point. Prior zero-collective-only restrictions are superseded. Re-export earlier schema 1/2 bundles under this contract before importing new CFD results.

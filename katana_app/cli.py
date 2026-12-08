@@ -73,7 +73,7 @@ def main(argv=None):
                               "units":"mm","project":doc.project.name},indent=2))
         elif args.command=="export":
             from .geometry import export_step
-            print(json.dumps(export_step(doc.project,args.step),indent=2))
+            print(json.dumps(export_step(doc.project,args.step,operating_point=doc.operating_point),indent=2))
         elif args.command=="analyze":
             from .analysis import solve_hover
             result=solve_hover(doc.project,doc.operating_point).to_dict()

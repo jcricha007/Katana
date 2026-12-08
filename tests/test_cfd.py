@@ -12,13 +12,15 @@ from katana_app.analysis import solve_hover
 from katana_app.cfd import CFDError, compare_results, export_cfd_bundle, import_cfd_result, validate_cfd_result
 from katana_app.model import OperatingPoint, Project, fingerprint
 from katana_app.session import Document
+from katana_app.pose import cad_pose_hash, collective_angle
 
 
-def _mock_step(project, path):
+def _mock_step(project, path, *, operating_point=None):
     # Deliberately a small test marker, not a claim of CAD or flow acceptance.
     payload = b"ISO-10303-21;\nTEST-ONLY-MOCK-STEP\n"
     Path(path).write_bytes(payload)
     return {"geometry_hash": project.geometry_hash(), "units": "mm", "solid_count": 1,
+            "cad_pose_hash":cad_pose_hash(project,operating_point),"collective_deg":collective_angle(operating_point),
             "sha256": hashlib.sha256(payload).hexdigest(), "path": str(path)}
 
 
@@ -70,8 +72,8 @@ class CFDExchangeTests(unittest.TestCase):
         self.assertEqual(list(self.folder.iterdir()), [marker])
 
     def test_raced_empty_destination_is_not_replaced(self):
-        def export_then_race(project, path):
-            report = _mock_step(project, path)
+        def export_then_race(project, path, **kwargs):
+            report = _mock_step(project, path, **kwargs)
             self.folder.mkdir()
             return report
         with patch("katana_app.cfd.export_step", side_effect=export_then_race):
@@ -87,10 +89,11 @@ class CFDExchangeTests(unittest.TestCase):
         self.assertFalse(self.folder.exists())
         self.assertEqual(list(Path(self.temp.name).iterdir()), [])
 
-    def test_collective_not_baked_into_cad_is_refused(self):
-        with self.assertRaisesRegex(CFDError, "collective = 0"):
-            export_cfd_bundle(self.project, replace(self.operating, collective_deg=2), self.folder)
-        self.assertFalse(self.folder.exists())
+    def test_collective_is_captured_in_cad_evidence(self):
+        operating=replace(self.operating,collective_deg=2)
+        manifest=export_cfd_bundle(self.project,operating,self.folder)
+        self.assertEqual(manifest["cad_validation"]["cad_pose_hash"],cad_pose_hash(self.project,operating))
+        self.assertEqual(manifest["cad_validation"]["collective_deg"],2)
 
     def test_matching_import_and_signed_comparison(self):
         path, bemt = self._synthetic_result_file(scale=1.1)
