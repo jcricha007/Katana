@@ -1,0 +1,1078 @@
+"""Katana desktop workbench.
+
+Tk owns all widgets. Model snapshots and worker messages cross the UI boundary;
+neither CAD workers nor analysis workers manipulate Tk objects.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from .pose import cad_pose_hash
+import math
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+
+from .theme import palette_for, configure_style, apply_theme, load_theme, save_theme
+
+
+class ModelViewport(tk.Canvas):
+    """Small dependency-free 3D viewer; consumes geometry built by the CAD module."""
+
+    VIEWS = {"Isometric": (0.65, 0.60), "Top": (0.0, math.pi / 2),
+             "Front": (0.0, 0.0), "Side": (math.pi / 2, 0.0)}
+
+    def __init__(self, master, **kwargs):
+        super().__init__(master, background=palette_for(master)["canvas"], highlightthickness=0,
+                         takefocus=True, **kwargs)
+        self.vertices = []
+        self.edges = []
+        self.faces = []
+        self.yaw, self.pitch = self.VIEWS["Isometric"]
+        self.zoom = 1.0
+        self.pan_x = self.pan_y = 0.0
+        self.center = (0.0, 0.0, 0.0)
+        self._fit_span = (1.0, 1.0)
+        self._fit_offset = (0.0, 0.0)
+        self.shaded = False
+        self._anchor = (0, 0)
+        self.bind("<Configure>", self.draw)
+        self.bind("<ButtonPress-1>", self._begin)
+        self.bind("<ButtonPress-3>", self._begin)
+        self.bind("<B1-Motion>", self._pan)
+        self.bind("<B3-Motion>", self._orbit)
+        self.bind("<MouseWheel>", self._wheel)
+        self.bind("<Button-4>", self._wheel)
+        self.bind("<Button-5>", self._wheel)
+        self.bind("<Key-f>", lambda _event: self.fit())
+        self.bind("<Home>", lambda _event: self.fit())
+
+    @property
+    def camera(self):
+        return self.yaw, self.pitch, self.zoom, self.pan_x, self.pan_y
+
+    def set_geometry(self, vertices, edges, faces=(), *, fit=False):
+        self.vertices = [tuple(point) for point in vertices]
+        self.edges = list(edges)
+        self.faces = list(faces)
+        if fit:
+            self.fit()
+        else:
+            self.draw()
+
+    def fit(self):
+        if self.vertices:
+            bounds = [(min(v[i] for v in self.vertices), max(v[i] for v in self.vertices))
+                      for i in range(3)]
+            self.center = tuple((low + high) / 2 for low, high in bounds)
+            cy, sy = math.cos(self.yaw), math.sin(self.yaw)
+            cp, sp = math.cos(self.pitch), math.sin(self.pitch)
+            projected = []
+            for vertex in self.vertices:
+                x, y, z = (value - center for value, center in zip(vertex, self.center))
+                projected.append((x * cy - y * sy, z * cp - (x * sy + y * cy) * sp))
+            limits = [(min(point[i] for point in projected), max(point[i] for point in projected))
+                      for i in range(2)]
+            self._fit_span = tuple(max(high - low, 1e-6) for low, high in limits)
+            self._fit_offset = tuple((low + high) / 2 for low, high in limits)
+        self.zoom = 1.0
+        self.pan_x = self.pan_y = 0.0
+        self.draw()
+
+    def set_view(self, name):
+        self.yaw, self.pitch = self.VIEWS[name]
+        self.draw()
+
+    def _begin(self, event):
+        self.focus_set()
+        self._anchor = (event.x, event.y)
+
+    def _pan(self, event):
+        dx, dy = event.x - self._anchor[0], event.y - self._anchor[1]
+        self._anchor = (event.x, event.y)
+        self.pan_x += dx
+        self.pan_y += dy
+        self.draw()
+
+    def _orbit(self, event):
+        dx, dy = event.x - self._anchor[0], event.y - self._anchor[1]
+        self._anchor = (event.x, event.y)
+        self.yaw += dx / 150
+        self.pitch = max(-math.pi / 2, min(math.pi / 2, self.pitch + dy / 150))
+        self.draw()
+
+    def _wheel(self, event):
+        up = getattr(event, "num", None) == 4 or getattr(event, "delta", 0) > 0
+        self.zoom = min(40.0, max(0.05, self.zoom * (1.12 if up else 1 / 1.12)))
+        self.draw()
+        return "break"
+
+    def draw(self, _event=None):
+        self.delete("all")
+        width, height = max(self.winfo_width(), 1), max(self.winfo_height(), 1)
+        if not self.vertices:
+            return
+        # Fit against the visible projection, so long thin blades use the canvas.
+        # Saved spans retain scale during edits; resizing adapts to the new canvas.
+        scale = min(width * .80 / self._fit_span[0], height * .80 / self._fit_span[1]) * self.zoom
+        cy, sy, cp, sp = math.cos(self.yaw), math.sin(self.yaw), math.cos(self.pitch), math.sin(self.pitch)
+        projected = []
+        for vertex in self.vertices:
+            x, y, z = (v - c for v, c in zip(vertex, self.center))
+            u, depth = x * cy - y * sy, x * sy + y * cy
+            v, depth = z * cp - depth * sp, z * sp + depth * cp
+            projected.append((width / 2 + self.pan_x + (u - self._fit_offset[0]) * scale,
+                              height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth))
+        if self.shaded:
+            ordered = sorted(self.faces, key=lambda face: sum(projected[i][2] for i in face) / len(face))
+            for face in ordered:
+                coordinates = [coordinate for i in face for coordinate in projected[i][:2]]
+                self.create_polygon(*coordinates, fill=palette_for(self)["solid"], outline=palette_for(self)["solid_outline"], width=1, tags=("model",))
+        for start, end in self.edges:
+            self.create_line(*projected[start][:2], *projected[end][:2],
+                             fill=palette_for(self)["accent"] if not self.shaded else palette_for(self)["solid_edge"], width=1, tags=("model",))
+        self.create_text(16, height - 18, anchor="w", fill=palette_for(self)["muted"],
+                         text="Left drag: pan    Right drag: orbit    Scroll: zoom    F: fit")
+
+
+
+
+class KatanaWindow(ttk.Frame):
+    """Native desktop editor with an explicit accepted-model/draft boundary."""
+
+    LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm", "root_bore_offset_mm", "root_offset_mm")
+    STATION_LENGTHS = ("chord_mm", "sweep_mm", "dihedral_mm")
+    STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
+    PRESETS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-blade"}
+
+    def __init__(self, master, document=None, *, preferences_path=None):
+        from .session import Document
+        from .jobs import BackgroundJobs
+        self.document = document or Document()
+        self.jobs = BackgroundJobs()
+        self.root = master
+        self.preferences_path = preferences_path
+        self.theme_var = tk.StringVar(master, value=load_theme(preferences_path).title())
+        configure_style(master, self.theme_var.get().lower())
+        super().__init__(master, padding=0)
+        self.pack(fill="both", expand=True)
+        self.root.title("KATANA | Rotor Design")
+        self.root.geometry("1380x880")
+        self.root.minsize(1080, 700)
+        self._updating = False
+        self._draft_dirty = False
+        self._draft_error = ""
+        self._edit_timer = None
+        self._poll_timer = None
+        self._autosave_timer = None
+        self._selected_station = 0
+        self._closed = False
+        self._job_sources = {}
+        self._results_signature = None
+        self.vars = {}
+        self.station_vars = {}
+        self.operating_vars = {}
+        self.action_buttons = {}
+        self.status = tk.StringVar(value="Ready")
+        self.warning = tk.StringVar()
+        self.project_summary = tk.StringVar()
+        self.unit_var = tk.StringVar(value=self.document.project.display_units)
+        self.preset_var = tk.StringVar(value=next((k for k, v in self.PRESETS.items()
+                                                 if v == self.document.project.family), "Helicopter blade"))
+        self._build_menu()
+        self._build_layout()
+        apply_theme(master, self.theme_var.get().lower())
+        self._bind_shortcuts()
+        self._sync_fields()
+        self.refresh_preview(fit=True)
+        self._update_state()
+        self.root.protocol("WM_DELETE_WINDOW", self.request_close)
+        self._poll_timer = self.after(100, self._poll_jobs)
+        self._autosave_timer = self.after(30000, self._autosave)
+
+    def change_theme(self):
+        mode = self.theme_var.get().lower()
+        apply_theme(self.root, mode)
+        self._draw_loading()
+        try:
+            save_theme(mode, self.preferences_path)
+        except OSError as exc:
+            self.status.set(f"{mode.title()} mode applied for this session; preference could not be saved: {exc}")
+        else:
+            self.status.set(f"{mode.title()} mode")
+
+    def _build_menu(self):
+        menu = tk.Menu(self.root)
+        self.root.configure(menu=menu)
+        project = tk.Menu(menu, tearoff=False)
+        project.add_command(label="New project", accelerator="Ctrl+N", command=self.new_project)
+        project.add_command(label="Open…", accelerator="Ctrl+O", command=self.open_project)
+        project.add_command(label="Save", accelerator="Ctrl+S", command=self.save_project)
+        project.add_command(label="Save As…", accelerator="Ctrl+Shift+S", command=lambda: self.save_project(save_as=True))
+        project.add_separator()
+        project.add_command(label="Exit", command=self.request_close)
+        menu.add_cascade(label="Project", menu=project)
+        edit = tk.Menu(menu, tearoff=False)
+        edit.add_command(label="Undo", accelerator="Ctrl+Z", command=self.undo)
+        edit.add_command(label="Redo", accelerator="Ctrl+Y", command=self.redo)
+        edit.add_separator()
+        edit.add_command(label="Apply inputs", accelerator="Enter", command=self.apply_inputs)
+        edit.add_command(label="Discard pending inputs", command=self.discard_draft)
+        edit.add_command(label="Import airfoil coordinates…", command=self.import_airfoil)
+        menu.add_cascade(label="Design", menu=edit)
+        view = tk.Menu(menu, tearoff=False)
+        view.add_command(label="Fit model", command=lambda: self.viewport.fit())
+        for name in ModelViewport.VIEWS:
+            view.add_command(label=name, command=lambda value=name: self.viewport.set_view(value))
+        view.add_separator()
+        for mode in ("Dark", "Light"):
+            view.add_radiobutton(label=mode + " mode", variable=self.theme_var, value=mode, command=self.change_theme)
+        menu.add_cascade(label="View", menu=view)
+        export = tk.Menu(menu, tearoff=False)
+        export.add_command(label="STEP solid…", command=self.export_step)
+        export.add_command(label="CFD handoff…", command=self.export_cfd)
+        export.add_command(label="Station CSV…", command=self.export_stations)
+        menu.add_cascade(label="Export", menu=export)
+
+    def _button(self, parent, text, command, key=None, **pack):
+        button = ttk.Button(parent, text=text, command=command)
+        button.pack(**({"side": "left", "padx": 3} | pack))
+        if key:
+            self.action_buttons[key] = button
+        return button
+
+    def _build_layout(self):
+        header = ttk.Frame(self, padding=(16, 10))
+        header.pack(fill="x")
+        ttk.Label(header, text="KATANA", style="Title.TLabel").pack(side="left", padx=(0, 20))
+        ttk.Label(header, text="ROTOR DESIGN WORKBENCH", style="Muted.TLabel").pack(side="left", padx=(0, 20))
+        self._button(header, "New", self.new_project)
+        self._button(header, "Open", self.open_project)
+        self._button(header, "Save", self.save_project, "save")
+        self._button(header, "Undo", self.undo, "undo")
+        self._button(header, "Redo", self.redo, "redo")
+        self._button(header, "Export STEP", self.export_step, "step", side="right")
+        theme = ttk.Combobox(header, textvariable=self.theme_var, values=("Dark", "Light"), state="readonly", width=6)
+        theme.pack(side="right", padx=8)
+        theme.bind("<<ComboboxSelected>>", lambda _event: self.change_theme())
+        ttk.Label(header, text="Theme", style="Muted.TLabel").pack(side="right")
+        body = ttk.Panedwindow(self, orient="horizontal")
+        body.pack(fill="both", expand=True, padx=8)
+        rail = ttk.Frame(body, padding=12, width=200)
+        center = ttk.Frame(body, width=620)
+        inspector = ttk.Frame(body, padding=(8, 4), width=380)
+        body.add(rail, weight=0)
+        body.add(center, weight=1)
+        body.add(inspector, weight=0)
+        ttk.Label(rail, text="PROJECT", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
+        ttk.Label(rail, textvariable=self.project_summary, wraplength=174, style="Muted.TLabel").pack(fill="x", pady=(0, 20))
+        ttk.Label(rail, text="STARTING GEOMETRY", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        preset = ttk.Combobox(rail, textvariable=self.preset_var, values=tuple(self.PRESETS), state="readonly", width=21)
+        preset.pack(fill="x")
+        preset.bind("<<ComboboxSelected>>", self._preset_changed)
+        ttk.Label(rail, text="WORKSPACE", style="Section.TLabel").pack(anchor="w", pady=(24, 8))
+        for text, target in (("Blade & hub", "blade"), ("Blade stations", "stations"),
+                             ("Operating point", "operating"), ("Analysis results", "results"),
+                             ("CAD & CFD exports", "exports")):
+            ttk.Button(rail, text=text, command=lambda page=target: self.show_page(page)).pack(fill="x", pady=3)
+        ttk.Label(rail, text="DISPLAY UNITS", style="Section.TLabel").pack(anchor="w", pady=(24, 8))
+        self.unit_selector = ttk.Combobox(rail, textvariable=self.unit_var, values=("mm", "in"), state="readonly", width=10)
+        self.unit_selector.pack(fill="x")
+        self.unit_selector.bind("<<ComboboxSelected>>", self._units_changed)
+        ttk.Label(rail, text="Geometry is stored in millimeters. Analysis uses SI units.",
+                  wraplength=174, style="Muted.TLabel").pack(fill="x", pady=(12, 0))
+        viewbar = ttk.Frame(center, padding=(8, 6))
+        viewbar.pack(fill="x")
+        self.view_var = tk.StringVar(value="Isometric")
+        selector = ttk.Combobox(viewbar, textvariable=self.view_var, values=tuple(ModelViewport.VIEWS), state="readonly", width=12)
+        selector.pack(side="left")
+        selector.bind("<<ComboboxSelected>>", lambda _event: self.viewport.set_view(self.view_var.get()))
+        self._button(viewbar, "Fit", lambda: self.viewport.fit())
+        self._button(viewbar, "Solid preview", self.rebuild_solid_preview, "preview")
+        self.shade_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(viewbar, text="Shaded", variable=self.shade_var, command=self._shade_changed).pack(side="right")
+        self.viewport = ModelViewport(center)
+        self.viewport.pack(fill="both", expand=True)
+        self.geometry_note = tk.StringVar(value="Section preview · mounting bores shown as outlines")
+        ttk.Label(center, textvariable=self.geometry_note, style="Muted.TLabel", padding=(8, 4)).pack(fill="x")
+        ttk.Label(center, textvariable=self.warning, style="Warning.TLabel", padding=8, wraplength=600).pack(fill="x")
+        self.results_frame = ttk.Frame(center, padding=8)
+        self.results_frame.pack(fill="x")
+        self.result_summary = tk.StringVar(value="No analysis yet. Set an operating point, then run BEMT.")
+        ttk.Label(self.results_frame, textvariable=self.result_summary, wraplength=600).pack(anchor="w")
+        self.result_table = ttk.Treeview(self.results_frame, columns=("type", "state", "thrust", "torque"),
+                                        show="headings", height=3, selectmode="browse")
+        for key, label, width in (("type", "Analysis", 130), ("state", "State", 80), ("thrust", "Thrust (N)", 95), ("torque", "Torque (N m)", 95)):
+            self.result_table.heading(key, text=label)
+            self.result_table.column(key, width=width, stretch=True)
+        self.result_table.bind("<<TreeviewSelect>>", self._result_selected)
+        self.loading_plot = tk.Canvas(self.results_frame, background=palette_for(self)["canvas"],
+                                      height=100, highlightthickness=0)
+        self.loading_plot.bind("<Configure>", lambda _event: self._draw_loading())
+        self._plot_result = None
+        self.notebook = ttk.Notebook(inspector)
+        self.notebook.pack(fill="both", expand=True)
+        self.pages = {}
+        for name, label in (("blade", "Blade"), ("stations", "Stations"), ("operating", "Analysis"), ("exports", "Export")):
+            outer = ttk.Frame(self.notebook)
+            self.notebook.add(outer, text=label)
+            canvas = tk.Canvas(outer, background=palette_for(self)["panel"], highlightthickness=0, width=365)
+            canvas.theme_role = "panel"
+            scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+            canvas.configure(yscrollcommand=scrollbar.set)
+            scrollbar.pack(side="right", fill="y")
+            canvas.pack(side="left", fill="both", expand=True)
+            page = ttk.Frame(canvas, padding=10)
+            item = canvas.create_window(0, 0, window=page, anchor="nw")
+            page.bind("<Configure>", lambda _event, c=canvas: c.configure(scrollregion=c.bbox("all")))
+            canvas.bind("<Configure>", lambda event, c=canvas, i=item: c.itemconfigure(i, width=event.width))
+            self.pages[name] = page
+        self._build_blade_page()
+        self._build_stations_page()
+        self._build_operating_page()
+        self._build_export_page()
+        bottom = ttk.Frame(self, padding=(12, 7))
+        bottom.pack(fill="x")
+        self.progress = ttk.Progressbar(bottom, mode="indeterminate", length=140)
+        self.progress.pack(side="right")
+        ttk.Label(bottom, textvariable=self.status).pack(side="left", fill="x", expand=True)
+
+    def _field(self, parent, name, label, mapping=None):
+        mapping = self.vars if mapping is None else mapping
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text=label).pack(side="left")
+        variable = tk.StringVar()
+        entry = ttk.Entry(row, textvariable=variable, width=15)
+        entry.pack(side="right")
+        entry.bind("<Return>", lambda _event: self.apply_inputs())
+        variable.trace_add("write", self._draft_changed)
+        mapping[name] = variable
+        return entry
+
+    def _build_blade_page(self):
+        page = self.pages["blade"]
+        ttk.Label(page, text="Blade geometry", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
+        for key, label in (("name", "Project name"), ("span_mm", "Tip station radius / span"),
+                           ("blade_count", "Blade count"), ("hub_radius_mm", "Hub radius"),
+                           ("hub_thickness_mm", "Hub thickness"), ("bore_diameter_mm", "Bore diameter"),
+                           ("root_bore_offset_mm", "Root bore offset"), ("root_offset_mm", "Assembly root offset"),
+                           ("precone_deg", "Precone (degrees)"), ("azimuth_deg", "Rotor azimuth (degrees)"),
+                           ("twist_axis_fraction", "Section twist axis / chord")):
+            self._field(page, key, label)
+        ttk.Button(page, text="Hub and grip hardware...", command=self.open_hardware_editor).pack(fill="x", pady=6)
+        self.airfoil_label = tk.StringVar()
+        ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
+        ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
+        ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil).pack(fill="x", pady=10)
+        ttk.Label(page, text="Helicopter blades are separate bodies. Add optional hardware through the hub/grip editor. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
+                  "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
+        ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
+        ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
+
+    def open_polar_editor(self):
+        if self.apply_inputs():
+            from .polar_editor import PolarEditor
+            return PolarEditor(self)
+
+    def open_hardware_editor(self):
+        if self.apply_inputs():
+            from .hardware_editor import HardwareEditor
+            return HardwareEditor(self)
+
+    def open_airfoil_editor(self):
+        if self.apply_inputs():
+            from .airfoil_editor import AirfoilEditor
+            return AirfoilEditor(self)
+
+    def open_planform_editor(self):
+        if self.apply_inputs():
+            from .design_editor import PlanformEditor
+            return PlanformEditor(self)
+
+    def _build_stations_page(self):
+        page = self.pages["stations"]
+        ttk.Label(page, text="Spanwise blade definition", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Button(page, text="Edit planform and tip...", command=self.open_planform_editor).pack(fill="x", pady=(0, 8))
+        self.station_table = ttk.Treeview(page, columns=self.STATION_FIELDS, show="headings", height=7, selectmode="browse")
+        for key, label in zip(self.STATION_FIELDS, ("r/R", "Chord", "t/c", "Twist°", "Sweep", "Height")):
+            self.station_table.heading(key, text=label)
+            self.station_table.column(key, width=50, minwidth=35, stretch=True)
+        self.station_table.pack(fill="x", pady=(0, 8))
+        self.station_table.bind("<<TreeviewSelect>>", self._station_selected)
+        for key, label in zip(self.STATION_FIELDS, ("Radius fraction r/R", "Chord", "Thickness / chord", "Twist (degrees)", "Sweep offset", "Height offset")):
+            self._field(page, key, label, self.station_vars)
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=12)
+        self._button(row, "Add station", self.add_station)
+        self._button(row, "Remove", self.remove_station)
+        ttk.Button(page, text="Apply station", command=self.apply_inputs).pack(fill="x")
+        ttk.Label(page, text="Select a row to edit. Every station drives both the preview and the exported solid.",
+                  wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
+
+    def _build_operating_page(self):
+        page = self.pages["operating"]
+        ttk.Label(page, text="Operating point", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        for key, label in (("rpm", "Rotor speed (RPM)"), ("collective_deg", "Collective pitch (degrees)"),
+                           ("density_kg_m3", "Air density (kg/m³)"), ("axial_velocity_m_s", "Axial velocity (m/s)")):
+            self._field(page, key, label, self.operating_vars)
+        ttk.Label(page, text="Hover BEMT supports propeller assemblies with zero axial velocity. Helicopter assemblies, including optional hub/grip hardware, are CAD-only. Review assumptions with each result.",
+                  wraplength=315, style="Muted.TLabel").pack(fill="x", pady=14)
+        ttk.Button(page, text="Aerodynamic polar data...", command=self.open_polar_editor).pack(fill="x", pady=4)
+        self._button(page, "Run BEMT", self.run_bemt, "bemt", side="top", fill="x", pady=4)
+        ttk.Button(page, text="Import CFD result…", command=self.import_cfd).pack(fill="x", pady=4)
+        ttk.Button(page, text="Compare latest BEMT / CFD", command=self.compare_results).pack(fill="x", pady=4)
+        self._button(page, "Cancel running job", self.cancel_job, "cancel", side="top", fill="x", pady=4)
+        self.analysis_details = tk.Text(page, height=14, width=38, wrap="word", background=palette_for(self)["field"],
+                                        foreground=palette_for(self)["foreground"], relief="flat", padx=8, pady=8)
+        self.analysis_details.pack(fill="both", expand=True, pady=12)
+        self.analysis_details.configure(state="disabled")
+
+    def _build_export_page(self):
+        page = self.pages["exports"]
+        ttk.Label(page, text="Geometry & analysis handoff", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
+        ttk.Label(page, text="STEP solid", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(page, text="Build and reimport the solid before publishing the STEP file. Coordinates are in millimeters.",
+                  wraplength=315, style="Muted.TLabel").pack(fill="x", pady=8)
+        self._button(page, "Export STEP…", self.export_step, "step_page", side="top", fill="x", pady=4)
+        ttk.Separator(page).pack(fill="x", pady=16)
+        ttk.Label(page, text="CFD handoff", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(page, text="Capture the geometry, operating point and revision for an external CFD workflow. A handoff is not a completed CFD solve.",
+                  wraplength=315, style="Muted.TLabel").pack(fill="x", pady=8)
+        self._button(page, "Create CFD handoff…", self.export_cfd, "cfd", side="top", fill="x", pady=4)
+        ttk.Separator(page).pack(fill="x", pady=16)
+        self._button(page, "Export station CSV…", self.export_stations, "csv", side="top", fill="x", pady=4)
+        self.export_details = tk.StringVar(value="No export in this session.")
+        ttk.Label(page, textvariable=self.export_details, wraplength=315, style="Muted.TLabel").pack(fill="x", pady=16)
+
+    def _bind_shortcuts(self):
+        for key, callback in (("<Control-n>", self.new_project), ("<Control-o>", self.open_project),
+                              ("<Control-s>", self.save_project), ("<Control-z>", self.undo),
+                              ("<Control-y>", self.redo), ("<Control-Shift-S>", lambda: self.save_project(save_as=True))):
+            self.root.bind(key, lambda _event, action=callback: (action(), "break")[1])
+
+    def _display(self, value, length=False):
+        value = value / 25.4 if length and self.document.project.display_units == "in" else value
+        return f"{value:.12g}"
+
+    def _number(self, raw, length=False):
+        value = float(raw)
+        if not math.isfinite(value):
+            raise ValueError("Enter finite numeric values.")
+        return value * 25.4 if length and self.document.project.display_units == "in" else value
+
+    def _parse_or_original(self, raw, original, length=False):
+        # Unedited display text must not round canonical model coordinates.
+        return original if raw == self._display(original, length) else self._number(raw, length)
+
+    def _sync_fields(self):
+        self._updating = True
+        try:
+            project = self.document.project
+            for key, variable in self.vars.items():
+                value = getattr(project, key)
+                variable.set(value if key == "name" else self._display(value, key in self.LENGTH_FIELDS))
+            for key, variable in self.operating_vars.items():
+                variable.set(self._display(getattr(self.document.operating_point, key)))
+            self.unit_var.set(project.display_units)
+            self.preset_var.set(next((k for k, v in self.PRESETS.items() if v == project.family), "Helicopter blade"))
+            self.airfoil_label.set(f"{len(project.airfoil_sections)} spanwise airfoil keyframes" if project.airfoil_sections else f"{project.airfoil.name} - {len(project.airfoil.coordinates)} coordinates")
+            self._selected_station = min(self._selected_station, len(project.stations) - 1)
+            self._refresh_station_table()
+            self._sync_station_fields()
+        finally:
+            self._updating = False
+        self._draft_dirty = False
+        self._draft_error = ""
+        self.warning.set("")
+
+    def _refresh_station_table(self):
+        self.station_table.delete(*self.station_table.get_children())
+        for index, station in enumerate(self.document.project.stations):
+            self.station_table.insert("", "end", iid=str(index), values=[
+                self._display(getattr(station, key), key in self.STATION_LENGTHS) for key in self.STATION_FIELDS])
+        if self.document.project.stations:
+            self.station_table.selection_set(str(self._selected_station))
+
+    def _sync_station_fields(self):
+        station = self.document.project.stations[self._selected_station]
+        for key, variable in self.station_vars.items():
+            variable.set(self._display(getattr(station, key), key in self.STATION_LENGTHS))
+
+    def _draft_changed(self, *_):
+        if self._updating or self._closed:
+            return
+        self._draft_dirty = True
+        self._draft_error = ""
+        self.warning.set("Pending edits — showing the last accepted geometry.")
+        if self._edit_timer:
+            self.after_cancel(self._edit_timer)
+        self._edit_timer = self.after(500, self.apply_inputs)
+        self._update_state()
+
+    def apply_inputs(self):
+        from .model import Station, OperatingPoint
+        if self._edit_timer:
+            self.after_cancel(self._edit_timer)
+            self._edit_timer = None
+        if not self._draft_dirty:
+            return True
+        try:
+            values = {key: self._parse_or_original(variable.get(), getattr(self.document.project, key), key in self.LENGTH_FIELDS)
+                      for key, variable in self.vars.items() if key != "name"}
+            count = values["blade_count"]
+            if not float(count).is_integer():
+                raise ValueError("Blade count must be a whole number.")
+            values["blade_count"] = int(count)
+            values["name"] = self.vars["name"].get()
+            stations = list(self.document.project.stations)
+            previous_station = stations[self._selected_station]
+            stations[self._selected_station] = Station(**{key: self._parse_or_original(variable.get(), getattr(previous_station, key), key in self.STATION_LENGTHS)
+                                                           for key, variable in self.station_vars.items()})
+            candidate = replace(self.document.project, **values, stations=tuple(stations))
+            operating = OperatingPoint(**{key: self._parse_or_original(variable.get(), getattr(self.document.operating_point, key))
+                                           for key, variable in self.operating_vars.items()})
+            # Build the preview before publishing a new accepted state.
+            from .geometry import preview_geometry
+            preview_geometry(candidate,operating)
+            self.document.apply(project=candidate, operating_point=operating)
+        except (ValueError, TypeError, OverflowError, RuntimeError) as exc:
+            self._draft_error = str(exc)
+            self.warning.set(f"{exc} Showing the last accepted geometry; save and export are paused.")
+            self.status.set("Correct the pending inputs or discard pending edits.")
+            self._update_state()
+            return False
+        self._draft_dirty = False
+        self._draft_error = ""
+        self.warning.set("")
+        self._updating = True
+        try:
+            self._refresh_station_table()
+        finally:
+            self._updating = False
+        self.refresh_preview()
+        self.status.set("Design updated")
+        self._update_state()
+        return True
+
+    def discard_draft(self):
+        if self._edit_timer:
+            self.after_cancel(self._edit_timer)
+            self._edit_timer = None
+        self._sync_fields()
+        self._update_state()
+
+    def refresh_preview(self, fit=False):
+        from .geometry import preview_geometry
+        geometry = preview_geometry(self.document.project,self.document.operating_point)
+        self.viewport.set_geometry(geometry.vertices, geometry.edges, geometry.faces, fit=fit)
+        self.geometry_note.set("Section preview · mounting bores shown as outlines; use Solid preview to inspect cuts")
+
+    def _update_state(self):
+        valid = not self._draft_dirty and not self._draft_error
+        available = valid and not self.jobs.busy
+        for key in ("step", "step_page", "bemt", "cfd", "csv", "preview"):
+            self.action_buttons[key].configure(state="normal" if available else "disabled")
+        if self.document.project.family != "fpv-tri-blade":
+            self.action_buttons["bemt"].configure(state="disabled")
+        self.action_buttons["save"].configure(state="normal" if valid else "disabled")
+        self.action_buttons["undo"].configure(state="normal" if self.document.can_undo or self._draft_dirty else "disabled")
+        self.action_buttons["redo"].configure(state="normal" if self.document.can_redo and not self._draft_dirty else "disabled")
+        self.action_buttons["cancel"].configure(state="normal" if self.jobs.busy else "disabled")
+        self.unit_selector.configure(state="readonly" if valid else "disabled")
+        project = self.document.project
+        self.project_summary.set(f"{project.name}\n{len(project.stations)} stations · {project.blade_count} blade(s)\n"
+                                 f"{self._display(project.span_mm, True)} {project.display_units} span / radius")
+        dirty = self.document.dirty or self._draft_dirty
+        self.root.title(f"{'* ' if dirty else ''}{project.name} — KATANA")
+        self._refresh_results()
+
+    def _station_selected(self, _event=None):
+        if self._updating:
+            return
+        selection = self.station_table.selection()
+        if not selection:
+            return
+        selected = int(selection[0])
+        if selected == self._selected_station:
+            return
+        if self._draft_dirty and not self.apply_inputs():
+            self.station_table.selection_set(str(self._selected_station))
+            return
+        self._selected_station = selected
+        self._updating = True
+        try:
+            self.station_table.selection_set(str(selected))
+            self._sync_station_fields()
+        finally:
+            self._updating = False
+
+    def add_station(self):
+        if not self.apply_inputs():
+            return
+        from .model import Station
+        stations = list(self.document.project.stations)
+        index = min(self._selected_station, len(stations) - 2)
+        a, b = stations[index:index + 2]
+        station = Station(**{key: (getattr(a, key) + getattr(b, key)) / 2 for key in self.STATION_FIELDS})
+        stations.insert(index + 1, station)
+        try:
+            self._change_project(replace(self.document.project, stations=tuple(stations)), station_index=index + 1)
+        except (ValueError, RuntimeError) as exc:
+            self.status.set(str(exc))
+
+    def remove_station(self):
+        if not self.apply_inputs():
+            return
+        if len(self.document.project.stations) <= 2:
+            self.status.set("At least two blade stations are required.")
+            return
+        stations = list(self.document.project.stations)
+        del stations[self._selected_station]
+        try:
+            self._change_project(replace(self.document.project, stations=tuple(stations)))
+        except ValueError as exc:
+            self.status.set(str(exc))
+
+    def _change_project(self, project, station_index=None):
+        from .geometry import preview_geometry
+        preview_geometry(project)
+        self.document.apply(project=project)
+        if station_index is not None:
+            self._selected_station = station_index
+        self._sync_fields()
+        self.refresh_preview()
+        self._update_state()
+
+    def _units_changed(self, _event=None):
+        if self._updating:
+            return
+        if self._draft_dirty:
+            self.unit_var.set(self.document.project.display_units)
+            return
+        self._change_project(replace(self.document.project, display_units=self.unit_var.get()))
+
+    def _preset_changed(self, _event=None):
+        if self._updating:
+            return
+        self.new_project(self.PRESETS[self.preset_var.get()])
+
+    def _shade_changed(self):
+        self.viewport.shaded = self.shade_var.get()
+        self.viewport.draw()
+
+    def show_page(self, name):
+        mapping = {"blade": 0, "stations": 1, "operating": 2, "results": 2, "exports": 3}
+        self.notebook.select(mapping[name])
+
+    def undo(self):
+        if self._draft_dirty:
+            self.discard_draft()
+            return
+        if self.document.undo():
+            self._sync_fields()
+            self.refresh_preview()
+            self._update_state()
+
+    def redo(self):
+        if self._draft_dirty:
+            return
+        if self.document.redo():
+            self._sync_fields()
+            self.refresh_preview()
+            self._update_state()
+
+    def _confirm_discard(self):
+        if not (self.document.dirty or self._draft_dirty):
+            return True
+        answer = messagebox.askyesnocancel("Unsaved design", "Save your changes before continuing?", parent=self.root)
+        if answer is None:
+            return False
+        if answer:
+            return self.save_project()
+        self.document.remove_recovery()
+        return True
+
+    def new_project(self, preset="rc-heli-blade"):
+        from .model import Project
+        from .session import Document
+        if self.jobs.busy:
+            self.status.set("Wait for the current job or cancel it before opening a different project.")
+            return False
+        if not self._confirm_discard():
+            self.preset_var.set(next(k for k, v in self.PRESETS.items() if v == self.document.project.family))
+            return False
+        self.document = Document(Project.default(preset))
+        self._selected_station = 0
+        self.discard_draft()
+        self.refresh_preview(fit=True)
+        self.status.set("New project")
+        return True
+
+    def open_project(self, path=None):
+        from .session import Document
+        if self.jobs.busy:
+            self.status.set("Wait for the current job or cancel it before opening a different project.")
+            return False
+        if not self._confirm_discard():
+            return False
+        path = path or filedialog.askopenfilename(parent=self.root, title="Open Katana project", filetypes=[("Katana project", "*.katana *.katana.json"), ("JSON", "*.json"), ("All files", "*.*")])
+        if not path:
+            return False
+        try:
+            document = Document.open(path)
+            from .geometry import preview_geometry
+            preview_geometry(document.project)
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            messagebox.showerror("Could not open project", str(exc), parent=self.root)
+            return False
+        self.document = document
+        self._selected_station = 0
+        self.discard_draft()
+        self.refresh_preview(fit=True)
+        self.status.set(f"Opened {Path(path).name}")
+        return True
+
+    def save_project(self, path=None, save_as=False):
+        if not self.apply_inputs():
+            return False
+        if path is None and (save_as or self.document.path is None):
+            path = filedialog.asksaveasfilename(parent=self.root, title="Save Katana project", defaultextension=".katana",
+                                              initialfile=f"{self._safe_name()}.katana", filetypes=[("Katana project", "*.katana")])
+            if not path:
+                return False
+        try:
+            self.document.save(path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Could not save project", str(exc), parent=self.root)
+            return False
+        self.status.set(f"Saved {Path(self.document.path).name}")
+        self._update_state()
+        return True
+
+    def import_airfoil(self, path=None):
+        from .model import import_airfoil
+        if not self.apply_inputs():
+            return False
+        path = path or filedialog.askopenfilename(parent=self.root, title="Import airfoil coordinates", filetypes=[("Airfoil coordinates", "*.dat *.txt *.csv"), ("All files", "*.*")])
+        if not path:
+            return False
+        try:
+            self._change_project(replace(self.document.project, airfoil=import_airfoil(path)))
+        except (OSError, ValueError, RuntimeError) as exc:
+            messagebox.showerror("Could not import airfoil", str(exc), parent=self.root)
+            return False
+        self.status.set(f"Imported {Path(path).name}")
+        return True
+
+    def _safe_name(self):
+        name = "".join(character if character.isalnum() or character in "-_" else "_" for character in self.document.project.name)
+        name = name.strip("_")[:80] or "katana"
+        reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+        return f"katana_{name}" if name.upper() in reserved else name
+
+    def _submit(self, kind, output=None, overwrite=False):
+        if not self.apply_inputs() or self.jobs.busy:
+            return False
+        try:
+            identifier = self.jobs.submit(kind, self.document.project, operating_point=self.document.operating_point,
+                                          output=output, overwrite=overwrite)
+            self._job_sources[identifier] = cad_pose_hash(self.document.project,self.document.operating_point) if kind=="preview" else self.document.project.geometry_hash()
+        except (ValueError, OSError, RuntimeError) as exc:
+            messagebox.showerror("Job could not start", str(exc), parent=self.root)
+            return False
+        self.status.set({"step": "Building and checking STEP…", "bemt": "Running BEMT…",
+                         "cfd": "Preparing CFD handoff…", "preview": "Building solid preview…"}[kind])
+        self.progress.start(12)
+        self._update_state()
+        return True
+
+    def run_bemt(self):
+        self.show_page("operating")
+        if self.document.project.family != "fpv-tri-blade":
+            self.status.set("Choose a propeller assembly for BEMT. Detached helicopter blade assemblies are CAD-only.")
+            return False
+        return self._submit("bemt")
+
+    def rebuild_solid_preview(self):
+        return self._submit("preview")
+
+    def export_step(self, path=None):
+        if not self.apply_inputs() or self.jobs.busy:
+            return False
+        path = path or filedialog.asksaveasfilename(parent=self.root, title="Export STEP solid", initialfile=f"{self._safe_name()}.step",
+                                                  defaultextension=".step", filetypes=[("STEP solid", "*.step *.stp")])
+        if not path:
+            return False
+        # Tk's save dialog already asks before replacement; workers write atomically.
+        return self._submit("step", output=str(path), overwrite=Path(path).exists())
+
+    def export_cfd(self, directory=None):
+        from datetime import datetime
+        if not self.apply_inputs() or self.jobs.busy:
+            return False
+        if directory is None:
+            parent = filedialog.askdirectory(parent=self.root, title="Choose CFD handoff destination")
+            if not parent:
+                return False
+            directory = Path(parent) / f"{self._safe_name()}_cfd_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        return self._submit("cfd", output=str(directory))
+
+    def export_stations(self, path=None):
+        import csv
+        import io
+        from .session import atomic_write
+        if not self.apply_inputs():
+            return False
+        path = path or filedialog.asksaveasfilename(parent=self.root, title="Export blade stations", defaultextension=".csv",
+                                                   initialfile=f"{self._safe_name()}_stations.csv", filetypes=[("CSV", "*.csv")])
+        if not path:
+            return False
+        try:
+            stream = io.StringIO(newline="")
+            writer = csv.writer(stream)
+            writer.writerow(("radius_fraction", "radius_mm", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm"))
+            from .planform import effective_stations
+            for station in effective_stations(self.document.project):
+                writer.writerow((station.radius_fraction, station.radius_fraction * self.document.project.span_mm,
+                                 station.chord_mm, station.thickness_ratio, station.twist_deg, station.sweep_mm, station.dihedral_mm))
+            atomic_write(path, stream.getvalue().encode("utf-8"))
+        except OSError as exc:
+            messagebox.showerror("Could not export stations", str(exc), parent=self.root)
+            return False
+        self.export_details.set(f"Station data saved to {path}\nLengths: mm; angles: degrees. Generated construction stations; collective/assembly pose is in STEP.")
+        self.status.set("Station CSV exported")
+        return True
+
+    def cancel_job(self):
+        self.jobs.cancel()
+        self.status.set("Cancellation requested")
+
+    def _poll_jobs(self):
+        if self._closed:
+            return
+        try:
+            for event in self.jobs.poll():
+                status = event.get("status")
+                if status == "completed":
+                    result = event.get("result", {})
+                    if event.get("kind") == "preview":
+                        source = self._job_sources.get(event.get("id"))
+                        if source == cad_pose_hash(self.document.project,self.document.operating_point) and not self._draft_dirty:
+                            self.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
+                            self.geometry_note.set("Solid boundary preview - checked bodies, joins and mounting bores")
+                            self.status.set("Solid preview ready")
+                        else:
+                            self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")
+                    elif event.get("kind") == "bemt":
+                        self.document.add_result(result)
+                        self._show_result_detail(result)
+                        self.status.set("BEMT complete — review convergence and results below")
+                    else:
+                        destination = result.get("output") or result.get("path") or result.get("directory") or "Selected destination"
+                        self.export_details.set(f"Export complete\n{destination}\nGeometry revision: {self._job_sources.get(event.get('id'), '')[:12]}")
+                        self.status.set("STEP export complete" if event.get("kind") == "step" else "CFD handoff created")
+                    self._job_sources.pop(event.get("id"), None)
+                elif status in ("failed", "cancelled"):
+                    error = event.get("error") or "Job cancelled"
+                    self.status.set(f"{event.get('kind', 'Job')}: {error}")
+                    self._job_sources.pop(event.get("id"), None)
+                elif event.get("message"):
+                    self.status.set(event["message"])
+            if not self.jobs.busy:
+                self.progress.stop()
+            self._update_state()
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.status.set(f"Worker status: {exc}")
+        self._poll_timer = self.after(100, self._poll_jobs)
+
+    def _result_value(self, result, key):
+        value = result.get(key)
+        if value is None:
+            value = result.get("quantities", {}).get(key)
+        if isinstance(value, dict):
+            value = value.get("value")
+        return f"{value:.5g}" if isinstance(value, (int, float)) else "—"
+
+    def _refresh_results(self):
+        signature = (id(self.document), len(self.document.results), self.document.project.geometry_hash(),
+                     repr(self.document.operating_point))
+        if signature == self._results_signature:
+            return
+        self._results_signature = signature
+        selected = self.result_table.selection()
+        self.result_table.delete(*self.result_table.get_children())
+        for index, result in enumerate(self.document.results):
+            kind = "CFD" if result.get("result_type") == "katana.cfd-result" else result.get("solver_name", "BEMT")
+            state = self.document.result_status(result)
+            self.result_table.insert("", "end", iid=str(index), values=(kind, state, self._result_value(result, "thrust_n"), self._result_value(result, "torque_nm")))
+        if selected and self.result_table.exists(selected[0]):
+            self.result_table.selection_set(selected[0])
+        if self.document.results:
+            self.result_table.pack(fill="x", pady=(6, 0))
+            self.loading_plot.pack(fill="x", pady=(6, 0))
+            result = self.document.results[-1]
+            self.result_summary.set(f"Latest result: {self.document.result_status(result)} · Thrust {self._result_value(result, 'thrust_n')} N · Torque {self._result_value(result, 'torque_nm')} N m")
+            displayed = self.document.results[int(selected[0])] if selected and self.result_table.exists(selected[0]) else result
+            self._show_result_detail(displayed)
+        else:
+            self.result_table.pack_forget()
+            self.loading_plot.pack_forget()
+            self.result_summary.set("No analysis yet. Set an operating point, then run BEMT.")
+            self._plot_result = None
+            self.analysis_details.configure(state="normal")
+            self.analysis_details.delete("1.0", "end")
+            self.analysis_details.configure(state="disabled")
+            self._draw_loading()
+
+    def _show_result_detail(self, result):
+        self._plot_result = result
+        lines = [str(result.get("solver_name", "BEMT / CFD comparison")), ""]
+        if result.get("result_type") == "katana.analysis-comparison":
+            lines.extend(("Difference = CFD − BEMT", ""))
+            for key, metric in result.get("quantities", {}).items():
+                label = key.rsplit("_", 1)[0].replace("_", " ").capitalize()
+                unit = metric.get("units", "")
+                percent = metric.get("percent_delta")
+                lines.extend((label, f"  BEMT: {metric['bemt']:.5g} {unit}",
+                              f"  CFD: {metric['cfd']:.5g} {unit}",
+                              f"  Difference: {metric['delta']:+.5g} {unit}",
+                              f"  Relative: {percent:+.3g}%" if percent is not None else "  Relative: undefined at zero baseline", ""))
+        for key, label, unit in (("thrust_n", "Thrust", "N"), ("torque_nm", "Torque", "N m"),
+                                 ("power_w", "Power", "W"), ("ct", "Thrust coefficient", ""),
+                                 ("cp", "Power coefficient", ""), ("figure_of_merit", "Figure of merit", "")):
+            if key in result:
+                lines.append(f"{label}: {self._result_value(result, key)} {unit}".rstrip())
+        if "converged" in result:
+            lines.extend(("", f"Converged: {'Yes' if result['converged'] else 'No'}",
+                          f"Freshness: {self.document.result_status(result)}"))
+        for key in ("thrust_percent_difference", "torque_percent_difference", "power_percent_difference"):
+            if key in result:
+                lines.append(f"{key.replace('_', ' ').capitalize()}: {result[key]:.3g}%")
+        if result.get("settings",{}).get("polar_source"):
+            lines.extend(("", "Polar source: "+result["settings"]["polar_source"], "Polar data: "+result["settings"]["polar_data_hash"][:12]))
+        if result.get("warnings"):
+            lines.extend(("", "Assumptions and warnings:"))
+            lines.extend(f"• {warning}" for warning in result["warnings"])
+        if result.get("geometry_hash"):
+            lines.extend(("", f"Geometry: {result['geometry_hash'][:12]}"))
+        if len(lines) == 2:
+            # Comparison schemas can supply named scalar metrics without exposing raw records.
+            for key, value in result.items():
+                if isinstance(value, (int, float)):
+                    lines.append(f"{key.replace('_', ' ').capitalize()}: {value:.5g}")
+        self.analysis_details.configure(state="normal")
+        self.analysis_details.delete("1.0", "end")
+        self.analysis_details.insert("1.0", "\n".join(lines))
+        self.analysis_details.configure(state="disabled")
+        self._draw_loading()
+
+    def _draw_loading(self):
+        canvas = self.loading_plot
+        canvas.delete("all")
+        result = getattr(self, "_plot_result", None)
+        stations = result.get("stations", ()) if result else ()
+        points = [(row.get("radius_fraction"), row.get("dthrust_n")) for row in stations]
+        points = [(x, y) for x, y in points if isinstance(x, (float, int)) and isinstance(y, (float, int))]
+        if len(points) < 2:
+            canvas.create_text(12, 20, anchor="w", fill=palette_for(self)["muted"], text="Spanwise thrust loading appears after a BEMT run.")
+            return
+        width, height = max(canvas.winfo_width(), 100), max(canvas.winfo_height(), 80)
+        ymin, ymax = min(0, min(y for _, y in points)), max(y for _, y in points)
+        scale = max(ymax - ymin, 1e-9)
+        canvas.create_line(40, 15, 40, height - 22, width - 12, height - 22, fill=palette_for(self)["line"])
+        coordinates = [(40 + x * (width - 52), height - 22 - (y - ymin) / scale * (height - 42)) for x, y in points]
+        canvas.create_line(*[value for point in coordinates for value in point], fill=palette_for(self)["accent"], width=2)
+        canvas.create_text(46, 8, anchor="nw", fill=palette_for(self)["muted"], text="Annular thrust (N)")
+        canvas.create_text(width - 12, height - 8, anchor="e", fill=palette_for(self)["muted"], text="r/R   1.0")
+
+    def _result_selected(self, _event=None):
+        selection = self.result_table.selection()
+        if selection:
+            self._show_result_detail(self.document.results[int(selection[0])])
+
+    def import_cfd(self, path=None):
+        if not self.apply_inputs():
+            return False
+        path = path or filedialog.askopenfilename(parent=self.root, title="Import CFD result", filetypes=[("CFD result JSON", "*.json")])
+        if not path:
+            return False
+        try:
+            from .cfd import import_cfd_result
+            result = import_cfd_result(path, self.document.project, self.document.operating_point)
+            self.document.add_result(result)
+        except (OSError, ValueError, RuntimeError) as exc:
+            messagebox.showerror("CFD result rejected", str(exc), parent=self.root)
+            return False
+        self._show_result_detail(result)
+        self._update_state()
+        self.status.set("CFD result imported")
+        return True
+
+    def compare_results(self):
+        from .cfd import compare_results
+        if not self.apply_inputs():
+            return False
+        try:
+            bemt = next(result for result in reversed(self.document.results)
+                        if "bemt" in str(result.get("solver_name", "")).lower())
+            cfd = next(result for result in reversed(self.document.results)
+                       if result.get("result_type") == "katana.cfd-result")
+            comparison = compare_results(bemt, cfd)
+        except StopIteration:
+            self.status.set("Run BEMT and import a matching CFD result before comparing.")
+            return False
+        except (ValueError, TypeError) as exc:
+            self.status.set(str(exc))
+            return False
+        self._show_result_detail(comparison)
+        state = self.document.result_status(bemt)
+        self.status.set("BEMT / CFD comparison ready" if state == "current" else "Comparing saved results from an earlier design / operating point")
+        return True
+
+    def _autosave(self):
+        if self._closed:
+            return
+        if self.document.dirty and not self._draft_dirty:
+            try:
+                self.document.autosave()
+            except (OSError, ValueError) as exc:
+                self.status.set(f"Recovery copy could not be saved: {exc}")
+        self._autosave_timer = self.after(30000, self._autosave)
+
+    def request_close(self):
+        if self.jobs.busy:
+            answer = messagebox.askyesno("Job in progress", "Cancel the running job and close Katana?", parent=self.root)
+            if not answer:
+                return False
+        if not self._confirm_discard():
+            return False
+        self.close()
+        self.root.destroy()
+        return True
+
+    def close(self):
+        """Release owned workers and Tk callbacks; useful for embedded use and tests."""
+        if self._closed:
+            return
+        self._closed = True
+        for timer in (self._edit_timer, self._poll_timer, self._autosave_timer):
+            if timer:
+                self.after_cancel(timer)
+        self.jobs.close()
+
+
+def launch(project_path=None):
+    from .session import Document
+    root = tk.Tk()
+    document = Document.open(project_path) if project_path else Document()
+    if not project_path and Document.recovery_path().exists():
+        recover = messagebox.askyesno("Recover Katana project", "A recovery copy from a previous session is available. Open it?", parent=root)
+        if recover:
+            try:
+                document = Document.recover()
+            except (ValueError, OSError) as exc:
+                messagebox.showerror("Recovery could not be opened", str(exc), parent=root)
+    window = KatanaWindow(root, document)
+    root.mainloop()
+    return window

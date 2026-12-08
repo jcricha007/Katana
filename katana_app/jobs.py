@@ -1,0 +1,175 @@
+"""Captured, cancellable worker processes; Tk is never touched by a worker."""
+from __future__ import annotations
+
+from dataclasses import asdict
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from .model import Project, OperatingPoint
+from .session import atomic_write, json_bytes, read_record
+
+KINDS = {"step","preview","bemt","cfd"}
+
+
+def perform(request):
+    """Execute a single immutable request in a CLI or a fresh worker process."""
+    if not isinstance(request,dict) or request.get("kind") not in KINDS:
+        raise ValueError("Unknown Katana job type.")
+    project=Project.from_dict(request["project"])
+    operating=OperatingPoint(**request["operating_point"])
+    kind=request["kind"]
+    if kind=="bemt":
+        from .analysis import solve_hover
+        return solve_hover(project,operating).to_dict()
+    if kind=="preview":
+        from .geometry import cad_preview_geometry
+        return asdict(cad_preview_geometry(project,operating))
+    if kind=="step":
+        from .geometry import export_step
+        return export_step(project,request["output"],overwrite=False,operating_point=operating)
+    from .cfd import export_cfd_bundle
+    return export_cfd_bundle(project,operating,request["output"])
+
+
+def worker_main(request_path,response_path):
+    try:
+        result=perform(read_record(request_path))
+        response={"status":"completed","result":result}
+        code=0
+    except Exception as exc:
+        response={"status":"failed","error":f"{type(exc).__name__}: {exc}"}
+        code=1
+    atomic_write(response_path,json_bytes(response))
+    return code
+
+
+class BackgroundJobs:
+    """One isolated kernel job at a time, with publication owned by the UI process.
+
+    Exports remain private to a temporary workspace until poll accepts completion.
+    Cancelling a running job cannot replace a user's existing export.
+    """
+    def __init__(self,timeout=300):
+        self.timeout=timeout
+        self._active=None
+        self._events=[]
+
+    @property
+    def busy(self):
+        return self._active is not None
+
+    def submit(self,kind,project,operating_point=None,output=None,overwrite=False):
+        if self.busy:
+            raise RuntimeError("A job is already running. Wait or cancel it first.")
+        if kind not in KINDS:
+            raise ValueError("Unknown job type.")
+        if not isinstance(project,Project):
+            raise ValueError("Job needs an accepted Katana project.")
+        operating=operating_point if operating_point is not None else OperatingPoint()
+        if kind in ("step","cfd") and output is None:
+            raise ValueError("Choose an output destination.")
+        target=Path(output).resolve() if output is not None else None
+        if kind=="step" and target.suffix.lower() not in (".step", ".stp"):
+            raise ValueError("Use a .step or .stp output filename.")
+        if target is not None:
+            if not target.parent.is_dir():
+                raise ValueError("The output parent folder does not exist.")
+            if target.exists() and (not overwrite or kind=="cfd"):
+                raise FileExistsError(f"Choose a new output: {target}")
+        folder=Path(tempfile.mkdtemp(prefix="katana-job-"))
+        job_id=uuid.uuid4().hex
+        staged=folder/("geometry.step" if kind=="step" else "cfd-bundle")
+        request={"kind":kind,"project":project.to_dict(),"operating_point":operating.to_dict(),
+                 "output":str(staged) if target is not None else None}
+        request_path=folder/"request.json"
+        atomic_write(request_path,json_bytes(request))
+        command=([sys.executable,"worker"] if getattr(sys,"frozen",False) else
+                 [sys.executable,"-m","katana_app","worker"])
+        command += [str(request_path),str(folder/"response.json")]
+        log=(folder/"worker.log").open("wb")
+        try:
+            process=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=log,stderr=log,
+                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name=="nt" else 0)
+        except Exception:
+            log.close()
+            shutil.rmtree(folder)
+            raise
+        self._active={"id":job_id,"kind":kind,"folder":folder,"process":process,"log":log,
+                      "started":time.monotonic(),"target":target,"staged":staged,
+                      "overwrite":overwrite,"geometry_hash":project.geometry_hash()}
+        return job_id
+
+    def _cleanup(self,job):
+        job["log"].close()
+        shutil.rmtree(job["folder"],ignore_errors=True)
+        self._active=None
+
+    def poll(self):
+        events,self._events=self._events,[]
+        job=self._active
+        if job is None:
+            return events
+        process=job["process"]
+        if process.poll() is None:
+            if time.monotonic()-job["started"]>self.timeout:
+                self.cancel(reason=f"Job exceeded {self.timeout:g} seconds. No export was published.")
+                events.extend(self._events)
+                self._events=[]
+            return events
+        event={"id":job["id"],"kind":job["kind"],"geometry_hash":job["geometry_hash"]}
+        try:
+            response_path=job["folder"]/"response.json"
+            if not response_path.exists():
+                job["log"].flush()
+                tail=(job["folder"]/"worker.log").read_bytes()[-3000:].decode("utf-8",errors="replace")
+                raise RuntimeError(f"Worker exited with code {process.returncode}: {tail}")
+            response=read_record(response_path)
+            if process.returncode or response.get("status")!="completed":
+                raise RuntimeError(response.get("error","Worker did not complete."))
+            result=response["result"]
+            if job["kind"]=="step":
+                atomic_write(job["target"],job["staged"].read_bytes(),overwrite=job["overwrite"])
+                result["output"]=str(job["target"])
+                if "path" in result:
+                    result["path"]=str(job["target"])
+            elif job["kind"]=="cfd":
+                from .cfd import _publish_directory
+                if job["target"].exists():
+                    raise FileExistsError(f"CFD destination already exists: {job['target']}")
+                # Move across volumes through a hidden sibling; publish only the complete bundle.
+                with tempfile.TemporaryDirectory(prefix=f".{job['target'].name}.",dir=job["target"].parent) as folder:
+                    sibling=Path(folder)
+                    shutil.copytree(job["staged"],sibling,dirs_exist_ok=True)
+                    _publish_directory(sibling,job["target"])
+                result["output"]=str(job["target"])
+                result["path"]=str(job["target"])
+                if "directory" in result:
+                    result["directory"]=str(job["target"])
+            event.update(status="completed",result=result)
+        except Exception as exc:
+            event.update(status="failed",error=str(exc))
+        finally:
+            self._cleanup(job)
+        events.append(event)
+        return events
+
+    def cancel(self,reason="Cancelled. No export was published."):
+        if self._active is None:
+            return
+        job=self._active
+        process=job["process"]
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=10)
+        self._events.append({"id":job["id"],"kind":job["kind"],"status":"failed","error":reason})
+        self._cleanup(job)
+
+    def close(self):
+        self.cancel()

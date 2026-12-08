@@ -1,2 +1,88 @@
 # Katana
-Rotary Aircraft Blade Development Tool
+
+Katana is a standalone desktop workbench for parametric rotor and propeller CAD. Version 0.2 provides the shared project, geometry, analysis, and exchange foundation for the seven-stage [build plan](docs/BUILD_PLAN.md).
+
+The editor follows the HELIX workflow: parameters beside a live model, explicit units, inspection views, project history, and export from the accepted design. Katana runs independently of SKYFALL.
+
+## What is included
+
+- Editable helicopter-blade and FPV propeller reference projects, with span stations, chord, twist, thickness, sweep, dihedral, root/hub dimensions, and airfoil-coordinate import.
+- A Tk desktop with wireframe and shaded inspection, pan/orbit/zoom, standard views, project Open/Save/Save As, undo/redo, and metric/imperial input.
+- Versioned `.katana` project files. Canonical lengths remain in millimeters; display units do not rescale the saved design. Legacy version-1/2 `.katana.json` parameter files migrate on opening.
+- STEP solids produced by Gmsh/OpenCASCADE, then read back independently before the final file is published. Export checks body count, dimensions, and volume.
+- Preliminary hover BEMT with saved inputs, convergence reporting, and geometry-linked results. The numerical scope and source provenance are recorded in [BEMT provenance](docs/BEMT_PROVENANCE.md).
+- CFD handoff bundles that identify the geometry revision and operating point. This is the foundation for downstream solves and comparison, not an embedded CFD solver.
+- Background work, dependency diagnostics, automated CAD/UI checks, and a Windows packaging script.
+
+The fast viewer draws the same sampled sections used by the CAD loft. Hub and bore outlines in that preview show design intent; the CAD kernel performs the final solid joins and cuts. Sample projects are reproducible design examples with modeled assumptions, not exact replicas of commercial parts.
+
+## Run on Windows
+
+Install Python 3.11 or newer with Tcl/Tk support, then run from the repository folder:
+
+```powershell
+.\scripts\Launch-Katana.ps1
+```
+
+The launcher creates a local `.venv`, installs Katana and the pinned CAD dependency on first use, and opens the editor. It rechecks dependencies when `pyproject.toml` changes. Normal launches use the existing environment.
+
+For an environment you manage yourself:
+
+```powershell
+python -m pip install ".[cad]"
+python -m katana_app
+```
+
+`python katana.py` remains a compatibility entry point. The base package (`python -m pip install .`) can run the editor without Gmsh; STEP generation and CAD inspection require the `cad` extra. A Linux desktop also needs Tk and a graphical display.
+
+## Command-line workflow
+
+```powershell
+python -m katana_app doctor
+python -m katana_app sample --preset rc-heli-blade --output helicopter.katana
+python -m katana_app validate helicopter.katana
+python -m katana_app export helicopter.katana --step helicopter.step
+python -m katana_app sample --preset fpv-tri-blade --output propeller.katana
+python -m katana_app analyze propeller.katana --output propeller-analysis.json
+python -m katana_app cfd propeller.katana --output propeller-cfd
+```
+
+The helicopter preset is a single CAD blade; hover BEMT requires a rotor assembly, so use the propeller example for analysis. Both samples are also included in `samples/`. Export destinations should be new paths unless the relevant command explicitly supports replacement. Run `python -m katana_app --help` for the available commands.
+
+STEP is an exchange solid. Native SolidWorks import, CFD meshing, and flow-solver validation are separate acceptance steps. A valid solid does not establish aerodynamic or structural performance.
+
+## Verification and packaging
+
+```powershell
+python -m unittest discover -s tests -v
+python -m unittest test_katana -v
+```
+
+Set `KATANA_REQUIRE_CAD=1` to make missing Gmsh a failure rather than a skipped optional CAD check. Set `KATANA_UI_TESTS=1` to include desktop smoke checks. CI installs Gmsh and requires these checks on Windows and Ubuntu; Linux runs the desktop tests under Xvfb.
+
+Build a wheel:
+
+```powershell
+python -m pip wheel . --no-deps --wheel-dir dist
+```
+
+Build a Windows executable bundle from a Windows Python environment:
+
+```powershell
+.\scripts\Build-Windows.ps1 -Python .\.venv\Scripts\python.exe
+```
+
+The build includes the Gmsh DLL and runs dependency, project, and STEP-export checks against the frozen executable. Distribute the entire `dist\windows\Katana` folder. The console remains available for CLI commands and diagnostics. The GitHub Actions workflow can also build this artifact with the manual `build_windows` option. A packaging script is not evidence that a particular artifact has passed acceptance; retain its run logs when preparing a release.
+
+See [architecture](docs/ARCHITECTURE.md) for module boundaries and [build plan](docs/BUILD_PLAN.md) for remaining acceptance work.
+
+
+## Design fidelity upgrades
+
+Use **Stations > Edit planform and tip** for edge coordinates, smooth distributions and angled tips. Use **Blade > Spanwise airfoils and camber** for embedded airfoil keyframes. Blade controls also provide helicopter blade count, root offset, precone, azimuth and section twist-axis placement. Open `samples/swept-tip-rotor.katana` for a combined example. Helicopter assemblies can include checked hub/fork/pin hardware; operating collective is captured in STEP and CFD exports. See [design controls and remaining roadmap](docs/DESIGN_UPGRADES.md).
+
+The planform editor now includes calibrated embedded image overlays and rounded/custom tips. **Analysis > Aerodynamic polar data** imports span/Reynolds/Mach/angle lift-drag grids. Open `samples/hardware-rotor.katana` for hardware CAD or `samples/tabulated-fpv-prop.katana` for a synthetic polar workflow. The supplied polar data is numerical test data, not measured airfoil performance. See [polar format and model limits](docs/POLAR_DATA.md).
+
+### Light and dark appearance
+
+Choose **Theme: Light/Dark** in the header or **View > Light mode / Dark mode**. The viewport, plots, inspectors and design editors update immediately. Dark remains the default; the selected mode is remembered per user in `Katana/appearance.json` under Windows Local AppData (or the XDG config directory on other systems). Appearance is independent of project files and does not alter geometry, pending edits, camera pose or analysis results. Native operating-system file dialogs and window title bars follow the operating system.
