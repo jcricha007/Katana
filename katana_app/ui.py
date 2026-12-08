@@ -378,9 +378,15 @@ class KatanaWindow(ttk.Frame):
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
 
+    def open_planform_editor(self):
+        if self.apply_inputs():
+            from .design_editor import PlanformEditor
+            return PlanformEditor(self)
+
     def _build_stations_page(self):
         page = self.pages["stations"]
         ttk.Label(page, text="Spanwise blade definition", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Button(page, text="Edit planform and tip...", command=self.open_planform_editor).pack(fill="x", pady=(0, 8))
         self.station_table = ttk.Treeview(page, columns=self.STATION_FIELDS, show="headings", height=7, selectmode="browse")
         for key, label in zip(self.STATION_FIELDS, ("r/R", "Chord", "t/c", "Twist°", "Sweep", "Height")):
             self.station_table.heading(key, text=label)

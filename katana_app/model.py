@@ -168,6 +168,9 @@ class Project:
         Station(0,16,4.7/16), Station(16/325,20.8,4.7/20.8), Station(42/325,32,4.7/32),
         Station(.89,29.12,3.76/29.12), Station(1,6.4,1.786/6.4)))
     airfoil: Airfoil = field(default_factory=Airfoil.symmetric)
+    planform_interpolation: str = "linear"
+    curve_subdivisions: int = 4
+    tip_rake_deg: float = 0
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -182,6 +185,11 @@ class Project:
                                ("hub_thickness_mm",.5,500),("bore_diameter_mm",.1,500),
                                ("root_bore_offset_mm",.1,500)):
             finite(getattr(self,key),key.replace("_"," "),low,high)
+        if self.planform_interpolation not in ("linear", "smooth"):
+            raise ValueError("Planform interpolation must be linear or smooth.")
+        if type(self.curve_subdivisions) is not int or not 2 <= self.curve_subdivisions <= 8:
+            raise ValueError("Curve subdivisions must be an integer from 2 to 8.")
+        finite(self.tip_rake_deg, "Tip rake angle", -60, 60)
         stations = tuple(self.stations)
         if not 2 <= len(stations) <= 64 or not all(isinstance(s,Station) for s in stations):
             raise ValueError("Use 2 to 64 blade stations.")
@@ -189,6 +197,13 @@ class Project:
             raise ValueError("Stations must have increasing radial positions.")
         if not math.isclose(stations[-1].radius_fraction,1,abs_tol=1e-10):
             raise ValueError("The final blade station must be at r/R = 1.")
+        tip_setback = abs(math.tan(math.radians(self.tip_rake_deg))) * stations[-1].chord_mm
+        if tip_setback >= (1-stations[-2].radius_fraction)*self.span_mm*.9:
+            raise ValueError("Tip rake overlaps the preceding control station; reduce rake or move that station inward.")
+        if not isinstance(self.airfoil,Airfoil):
+            raise ValueError("Project airfoil is invalid.")
+        if self.airfoil.kind == "legacy-ellipse" and self.tip_rake_deg != 0:
+            raise ValueError("Import a coordinate airfoil before adding tip rake to a legacy ellipse.")
         if not isinstance(self.airfoil,Airfoil):
             raise ValueError("Project airfoil is invalid.")
         if self.family == "fpv-tri-blade":
@@ -247,6 +262,9 @@ class Project:
         data.pop("display_units")
         data.pop("name")
         data["airfoil"].pop("name")
+        if self.planform_interpolation == "linear" and self.tip_rake_deg == 0:
+            for key in ("planform_interpolation", "curve_subdivisions", "tip_rake_deg"):
+                data.pop(key)
         return fingerprint({"construction_revision":GEOMETRY_REVISION,"parameters":data})
 
     @classmethod

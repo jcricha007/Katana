@@ -57,7 +57,8 @@ class ModelTests(unittest.TestCase):
             self.assertEqual(document.project.span_mm,64.75)
             self.assertEqual(document.project.display_units,"mm" if version==1 else "in")
             self.assertEqual(document.project.airfoil.name,"Legacy ellipse")
-            self.assertEqual(document.to_dict()["schema_version"],3)
+            from katana_app.session import SCHEMA_VERSION
+            self.assertEqual(document.to_dict()["schema_version"],SCHEMA_VERSION)
             self.assertEqual(Document.from_dict(document.to_dict()).project,document.project)
 
 

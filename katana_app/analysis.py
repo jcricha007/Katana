@@ -236,7 +236,8 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
     root_radius = _finite(project.hub_radius_mm, "Hub radius") / 1000
     if not 0 <= root_radius < rotor_radius:
         raise AnalysisError("Hub radius must be inside the rotor tip.")
-    stations = tuple(project.stations)
+    from .planform import effective_stations
+    stations = effective_stations(project)
     if not 2 <= len(stations) <= 1000:
         raise AnalysisError("A rotor needs 2–1000 ordered span stations.")
     previous = -1.0
@@ -260,6 +261,8 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
     warnings = ["Preliminary hover model: linear lift and assumed drag coefficients; no Reynolds, compressibility, stall, or experimental calibration."]
     if any(abs(st.sweep_mm) > 1e-9 or abs(st.dihedral_mm) > 1e-9 for st in stations):
         warnings.append("Sweep and dihedral are ignored; analysis uses projected radial station geometry.")
+    if getattr(project, "tip_rake_deg", 0):
+        warnings.append("Tip rake is not represented by this radial blade-element model.")
     if r_start > 0:
         warnings.append(f"The inner {100 * r_start:.3g}% of radius is excluded from lifting-area integration; hub/root losses are not modeled.")
     dr = (1 - r_start) / elements

@@ -37,3 +37,7 @@ The first example is a single conventional hobby helicopter main blade. The seco
 
 Additional blade families, toroidal geometry, structural sizing, manufacturing tools, and automated optimization belong after this foundation and its validation work.
 
+
+## Follow-on design PRs
+
+See [DESIGN_UPGRADES.md](DESIGN_UPGRADES.md) for implemented planform controls, validation evidence and the remaining fidelity roadmap.

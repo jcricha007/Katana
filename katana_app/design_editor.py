@@ -1,0 +1,134 @@
+"""Transactional planform editor: draft changes become one undoable operation."""
+from dataclasses import replace
+import tkinter as tk
+from tkinter import ttk
+
+from .planform import edge_positions, effective_stations, tip_radial_offset, with_edges
+
+
+class PlanformEditor(tk.Toplevel):
+    def __init__(self, app):
+        super().__init__(app.root)
+        self.app = app
+        self.project = app.document.project
+        self.original = self.project
+        self.factor = 25.4 if self.project.display_units == "in" else 1.
+        self.selected = 0
+        self.title("Katana | Planform and tip")
+        self.geometry("1000x660")
+        self.minsize(820, 540)
+        self.transient(app.root)
+        self.grab_set()
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(self, background="#091219", highlightthickness=0)
+        self.canvas.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
+        panel = ttk.Frame(self, padding=12)
+        panel.grid(row=0, column=1, sticky="nsew")
+        unit = self.project.display_units
+        ttk.Label(panel, text=f"Untwisted planform ({unit})", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(panel, text="Span runs left to right. LE/TE use +X chordwise.\nTwist and airfoil thickness appear in the 3D view.",
+                  wraplength=330).pack(anchor="w", pady=10)
+        self.table = ttk.Treeview(panel, columns=("r", "le", "te"), show="headings", height=9, selectmode="browse")
+        for key, label in (("r", "r/R"), ("le", f"LE ({unit})"), ("te", f"TE ({unit})")):
+            self.table.heading(key, text=label)
+            self.table.column(key, width=95)
+        self.table.pack(fill="x")
+        self.table.bind("<<TreeviewSelect>>", self.select)
+        self.values = {}
+        for key, label in (("leading", "Leading edge"), ("trailing", "Trailing edge"), ("rake", "Tip rake (degrees)")):
+            row = ttk.Frame(panel)
+            row.pack(fill="x", pady=5)
+            ttk.Label(row, text=label).pack(side="left")
+            self.values[key] = tk.StringVar()
+            ttk.Entry(row, textvariable=self.values[key], width=15).pack(side="right")
+        self.values["rake"].set(str(self.project.tip_rake_deg))
+        self.interpolation = tk.StringVar(value=self.project.planform_interpolation)
+        ttk.Label(panel, text="Spanwise transitions").pack(anchor="w", pady=(8, 3))
+        ttk.Combobox(panel, textvariable=self.interpolation, values=("linear", "smooth"), state="readonly").pack(fill="x")
+        self.subdivisions = tk.StringVar(value=str(self.project.curve_subdivisions))
+        row = ttk.Frame(panel)
+        row.pack(fill="x", pady=5)
+        ttk.Label(row, text="Samples per interval (2–8)").pack(side="left")
+        ttk.Spinbox(row, textvariable=self.subdivisions, from_=2, to=8, width=6).pack(side="right")
+        ttk.Button(panel, text="Update draft preview", command=self.update_draft).pack(fill="x", pady=10)
+        self.error = tk.StringVar()
+        ttk.Label(panel, textvariable=self.error, foreground="#ed9e78", wraplength=330).pack(fill="x")
+        actions = ttk.Frame(self, padding=10)
+        actions.grid(row=1, column=0, columnspan=2, sticky="ew")
+        ttk.Label(actions, text="Smooth distributions are sampled into ruled CAD surfaces. Add stations in the Stations tab.").pack(side="left")
+        ttk.Button(actions, text="Cancel", command=self.destroy).pack(side="right", padx=6)
+        ttk.Button(actions, text="Apply to project", command=self.apply).pack(side="right")
+        self.canvas.bind("<Configure>", lambda event: self.draw())
+        self.refresh()
+
+    def refresh(self):
+        self.table.delete(*self.table.get_children())
+        for i, station in enumerate(self.project.stations):
+            le, te = edge_positions(station)
+            self.table.insert("", "end", iid=str(i), values=(f"{station.radius_fraction:.5g}", f"{le/self.factor:.7g}", f"{te/self.factor:.7g}"))
+        self.table.selection_set(str(self.selected))
+        self.load_selected()
+        self.draw()
+
+    def select(self, _event=None):
+        selection = self.table.selection()
+        if selection:
+            self.selected = int(selection[0])
+            self.load_selected()
+
+    def load_selected(self):
+        le, te = edge_positions(self.project.stations[self.selected])
+        self.values["leading"].set(repr(le/self.factor))
+        self.values["trailing"].set(repr(te/self.factor))
+
+    def update_draft(self):
+        try:
+            stations = list(self.project.stations)
+            stations[self.selected] = with_edges(stations[self.selected],
+                float(self.values["leading"].get())*self.factor, float(self.values["trailing"].get())*self.factor)
+            candidate = replace(self.project, stations=tuple(stations),
+                planform_interpolation=self.interpolation.get(), curve_subdivisions=int(self.subdivisions.get()),
+                tip_rake_deg=float(self.values["rake"].get()))
+            from .geometry import preview_geometry
+            preview_geometry(candidate)
+            self.project = candidate
+            self.error.set("")
+            self.refresh()
+            return True
+        except (ValueError, TypeError, RuntimeError) as exc:
+            self.error.set(str(exc))
+            return False
+
+    def apply(self):
+        if self.app.document.project != self.original:
+            self.error.set("The project changed while this editor was open. Reopen it to use the current design.")
+            return False
+        if self.update_draft():
+            self.app._change_project(self.project)
+            self.destroy()
+            return True
+        return False
+
+    def draw(self):
+        self.canvas.delete("all")
+        project = self.project
+        edges = [[], []]
+        for station in effective_stations(project):
+            for index, x in enumerate(edge_positions(station)):
+                y = station.radius_fraction*project.span_mm + tip_radial_offset(project, station.radius_fraction, index)
+                edges[index].append((y, x))
+        points = edges[0] + list(reversed(edges[1]))
+        xmin, xmax = min(p[0] for p in points), max(p[0] for p in points)
+        ymin, ymax = min(p[1] for p in points), max(p[1] for p in points)
+        width, height = max(100, self.canvas.winfo_width()), max(100, self.canvas.winfo_height())
+        scale = min((width-60)/max(1., xmax-xmin), (height-90)/max(1., ymax-ymin))
+        def screen(p):
+            return (width/2+(p[0]-(xmin+xmax)/2)*scale, height/2+(p[1]-(ymin+ymax)/2)*scale)
+        self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="#152c31", outline="#9cddd1", width=2)
+        for station in project.stations:
+            endpoints = [(station.radius_fraction*project.span_mm+tip_radial_offset(project, station.radius_fraction, i), x)
+                         for i, x in enumerate(edge_positions(station))]
+            self.canvas.create_line(*[v for p in endpoints for v in screen(p)], fill="#4a7278", dash=(3, 4))
+        self.canvas.create_text(20, 20, anchor="nw", text="ROOT → TIP  |  UNTWiSTED PLANFORM".upper(), fill="#a9b9c5")
+        self.canvas.create_text(20, height-25, anchor="w", text=f"Span {project.span_mm/self.factor:.5g} {project.display_units}  ·  {len(effective_stations(project))} loft sections", fill="#a9b9c5")

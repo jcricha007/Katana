@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -136,6 +136,14 @@ class Document:
             raise ValueError("Invalid project record.")
         if record.get("schema_version") in (1,2):
             return cls(Project.from_legacy(record))
+        if record.get("schema_version") == 3:
+            record = dict(record)
+            record["project"] = dict(record["project"])
+            for key, value in (("planform_interpolation", "linear"), ("curve_subdivisions", 4), ("tip_rake_deg", 0)):
+                if key in record["project"]:
+                    raise ValueError("Unexpected design control in schema 3.")
+                record["project"][key] = value
+            record["schema_version"] = SCHEMA_VERSION
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"

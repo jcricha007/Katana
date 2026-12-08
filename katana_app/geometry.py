@@ -15,6 +15,7 @@ from pathlib import Path
 import tempfile
 import threading
 from typing import TYPE_CHECKING
+from .planform import effective_stations, tip_radial_offset
 
 if TYPE_CHECKING:
     from .model import Project
@@ -57,7 +58,7 @@ def sample_sections(project: Project):
     """Return section samples interpolated by the CAD loft's surface curves."""
     profile, profile_height = _profile_points(project)
     sections = []
-    for station in project.stations:
+    for station in effective_stations(project):
         theta = math.radians(station.twist_deg)
         cs, sn = math.cos(theta), math.sin(theta)
         points = []
@@ -65,7 +66,7 @@ def sample_sections(project: Project):
             x = (px - 0.25) * station.chord_mm
             z = pz * station.chord_mm * station.thickness_ratio / profile_height
             points.append((x * cs + z * sn + station.sweep_mm,
-                           station.radius_fraction * project.span_mm,
+                           station.radius_fraction * project.span_mm + tip_radial_offset(project, station.radius_fraction, px),
                            -x * sn + z * cs + station.dihedral_mm))
         sections.append(tuple(points))
     return tuple(sections)
@@ -165,7 +166,7 @@ def _build_solid(gmsh, project):
     if leading < 2 or len(profile) - leading < 3:
         raise ValueError("Airfoil needs upper and lower surfaces in perimeter order.")
     finite_trailing_edge = abs(profile[0][0] - profile[-1][0]) < 1e-8
-    for station, section in zip(project.stations, sections):
+    for station, section in zip(effective_stations(project), sections):
         if getattr(project.airfoil, "kind", "coordinates") == "legacy-ellipse":
             # v1/v2 files were analytic OpenCASCADE ellipses. Replacing those
             # curves with interpolated samples changes the loft and volume, so
