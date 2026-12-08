@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 from .reference import ReferenceImage
+from .tips import TipShape
 
 PRESETS = ("rc-heli-blade", "fpv-tri-blade")
 GEOMETRY_REVISION = 1
@@ -191,6 +192,7 @@ class Project:
     precone_deg: float = 0
     azimuth_deg: float = 0
     reference_image: ReferenceImage | None = None
+    tip_shape: TipShape | None = None
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -257,6 +259,8 @@ class Project:
             raise ValueError("Airfoil keyframes must have increasing, unique r/R positions.")
         object.__setattr__(self, "airfoil_sections", frames)
         object.__setattr__(self,"stations",stations)
+        from .tips import validate_tip
+        validate_tip(self)
 
     @classmethod
     def default(cls,preset="rc-heli-blade"):
@@ -283,6 +287,8 @@ class Project:
             raise ValueError("Project fields do not match the supported schema.")
         try:
             values=dict(data)
+            if values["tip_shape"] is not None:
+                values["tip_shape"] = TipShape(**values["tip_shape"])
             if values["reference_image"] is not None:
                 values["reference_image"] = ReferenceImage(**values["reference_image"])
             values["stations"]=tuple(Station(**s) for s in values["stations"])
@@ -300,6 +306,8 @@ class Project:
     def geometry_hash(self):
         data=self.to_dict()
         data.pop("reference_image")
+        if self.tip_shape is None:
+            data.pop("tip_shape")
         data.pop("display_units")
         data.pop("name")
         data["airfoil"].pop("name")

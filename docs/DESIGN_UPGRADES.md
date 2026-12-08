@@ -47,3 +47,9 @@ Validation includes axis invariants, placement order, native desktop controls in
 ## Embedded image overlays
 
 In the planform editor, choose **Calibrated image reference**. Import PNG/JPEG/WebP, set the full-image physical width, span/chord center, screen-counterclockwise rotation and opacity. Lengths follow mm/in display units. Apply the reference to the draft, then apply the planform draft to the project. Images are embedded as bounded PNGs with metadata removed; the source file is no longer needed. Overlay changes support undo/save/recovery and do not change CAD geometry hashes. References are only in the untwisted 2D planform editor, not exported CAD. Schema 7 migrates older projects.
+
+## Rounded and custom tip terminations
+
+The planform editor supports flat/raked, rounded and custom terminations. Rounded tips use an elliptic chord taper over the specified tip length and finish with a finite closing section; they are sampled ruled lofts, not exact hemispherical or G2 caps. The last control station defines the cap-base section, and the outer control interval compresses to leave room for the cap while keeping the specified blade span. Closing chord must remain at least 0.1 mm. Rounded/custom caps require zero rake.
+
+Custom CSV header: `fraction,chord_scale,sweep_mm`. Use 2–32 increasing rows, beginning `0,1,0` and ending at fraction 1. Sweep is always mm; chord scales must remain positive. Custom offsets are relative to the cap-base mid-chord. Curves, 3D previews, BEMT chord laws and STEP use the same generated sections. Schema 8 migrates older projects. Native tests export and independently reimport rounded and custom tip solids.

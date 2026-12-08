@@ -89,4 +89,5 @@ def effective_stations(project):
         t = (r-a.radius_fraction)/(b.radius_fraction-a.radius_fraction)
         values = {key: getattr(a,key)+t*(getattr(b,key)-getattr(a,key)) for key in ("chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")}
         result.append(replace(a, radius_fraction=r, **values))
-    return tuple(sorted(result, key=lambda s: s.radius_fraction))
+    from .tips import apply_tip
+    return apply_tip(project, tuple(sorted(result, key=lambda s: s.radius_fraction)))

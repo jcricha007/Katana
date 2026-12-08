@@ -42,6 +42,7 @@ class AssemblyTests(unittest.TestCase):
         record = Document().to_dict()
         expected = Document.from_dict(record).project.geometry_hash()
         record["project"].pop("reference_image", None)
+        record["project"].pop("tip_shape", None)
         record["schema_version"] = 5
         for key in ("twist_axis_fraction", "root_offset_mm", "precone_deg", "azimuth_deg"):
             record["project"].pop(key)

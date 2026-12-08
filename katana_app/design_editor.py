@@ -1,7 +1,7 @@
 """Transactional planform editor: draft changes become one undoable operation."""
 from dataclasses import replace
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog
 
 from .planform import edge_positions, effective_stations, tip_radial_offset, with_edges
 
@@ -15,8 +15,8 @@ class PlanformEditor(tk.Toplevel):
         self.factor = 25.4 if self.project.display_units == "in" else 1.
         self.selected = 0
         self.title("Katana | Planform and tip")
-        self.geometry("1000x660")
-        self.minsize(820, 540)
+        self.geometry("1080x820")
+        self.minsize(950, 780)
         self.transient(app.root)
         self.grab_set()
         self.columnconfigure(0, weight=1)
@@ -53,6 +53,17 @@ class PlanformEditor(tk.Toplevel):
         ttk.Spinbox(row, textvariable=self.subdivisions, from_=2, to=8, width=6).pack(side="right")
         ttk.Button(panel, text="Update draft preview", command=self.update_draft).pack(fill="x", pady=10)
         ttk.Button(panel, text="Calibrated image reference...", command=self.open_reference).pack(fill="x", pady=4)
+        self.tip_mode = tk.StringVar(value=self.project.tip_shape.mode if self.project.tip_shape else "flat")
+        self.tip_length = tk.StringVar(value=str((self.project.tip_shape.length_mm if self.project.tip_shape else min(10, (1-self.project.stations[-2].radius_fraction)*self.project.span_mm*.4))/self.factor))
+        self.tip_end = tk.StringVar(value=str(self.project.tip_shape.end_scale if self.project.tip_shape else .02))
+        self.custom_tip_points = self.project.tip_shape.custom_points if self.project.tip_shape else ()
+        ttk.Label(panel, text="Tip termination (rake must be zero)").pack(anchor="w", pady=(8,3))
+        ttk.Combobox(panel, textvariable=self.tip_mode, values=("flat", "rounded", "custom"), state="readonly").pack(fill="x")
+        for label, var in ((f"Tip length ({unit})", self.tip_length), ("Closing chord scale", self.tip_end)):
+            row = ttk.Frame(panel); row.pack(fill="x", pady=3)
+            ttk.Label(row, text=label).pack(side="left")
+            ttk.Entry(row, textvariable=var, width=14).pack(side="right")
+        ttk.Button(panel, text="Import custom tip CSV...", command=self.import_tip).pack(fill="x", pady=4)
         self.error = tk.StringVar()
         ttk.Label(panel, textvariable=self.error, foreground="#ed9e78", wraplength=330).pack(fill="x")
         actions = ttk.Frame(self, padding=10)
@@ -62,6 +73,20 @@ class PlanformEditor(tk.Toplevel):
         ttk.Button(actions, text="Apply to project", command=self.apply).pack(side="right")
         self.canvas.bind("<Configure>", lambda event: self.draw())
         self.refresh()
+
+    def import_tip(self, path=None):
+        from .tips import import_tip
+        path = path or filedialog.askopenfilename(parent=self, filetypes=[("Tip CSV", "*.csv")])
+        if not path:
+            return False
+        try:
+            self.custom_tip_points = import_tip(path)
+            self.tip_mode.set("custom")
+            self.error.set("")
+            return True
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            self.error.set(str(exc))
+            return False
 
     def open_reference(self):
         from .reference_editor import ReferenceEditor
@@ -92,7 +117,10 @@ class PlanformEditor(tk.Toplevel):
             stations = list(self.project.stations)
             stations[self.selected] = with_edges(stations[self.selected],
                 float(self.values["leading"].get())*self.factor, float(self.values["trailing"].get())*self.factor)
-            candidate = replace(self.project, stations=tuple(stations),
+            from .tips import TipShape
+            tip = None if self.tip_mode.get()=="flat" else TipShape(mode=self.tip_mode.get(), length_mm=float(self.tip_length.get())*self.factor,
+                end_scale=float(self.tip_end.get()), custom_points=self.custom_tip_points if self.tip_mode.get()=="custom" else ())
+            candidate = replace(self.project, stations=tuple(stations), tip_shape=tip,
                 planform_interpolation=self.interpolation.get(), curve_subdivisions=int(self.subdivisions.get()),
                 tip_rake_deg=float(self.values["rake"].get()))
             from .geometry import preview_geometry
