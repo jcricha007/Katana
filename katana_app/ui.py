@@ -337,7 +337,76 @@ class KatanaWindow(ttk.Frame):
             page = ttk.Frame(canvas, padding=10)
             item = canvas.create_window(0, 0, window=page, anchor="nw")
             page.bind("<Configure>", lambda _event, c=canvas: c.configure(scrollregion=c.bbox("all")))
-            canvas.bind("<Configure>", lambda event, c=canvas, i=item: c.itemconfigure(i, width=event.width))…1037 tokens truncated…eight=7, selectmode="browse")
+            canvas.bind("<Configure>", lambda event, c=canvas, i=item: c.itemconfigure(i, width=event.width))
+            self.pages[name] = page
+        self._build_blade_page()
+        self._build_stations_page()
+        self._build_operating_page()
+        self._build_export_page()
+        bottom = ttk.Frame(self, padding=(12, 7))
+        bottom.pack(fill="x")
+        self.progress = ttk.Progressbar(bottom, mode="indeterminate", length=140)
+        self.progress.pack(side="right")
+        ttk.Label(bottom, textvariable=self.status).pack(side="left", fill="x", expand=True)
+
+    def _field(self, parent, name, label, mapping=None):
+        mapping = self.vars if mapping is None else mapping
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text=label).pack(side="left")
+        variable = tk.StringVar()
+        entry = ttk.Entry(row, textvariable=variable, width=15)
+        entry.pack(side="right")
+        entry.bind("<Return>", lambda _event: self.apply_inputs())
+        variable.trace_add("write", self._draft_changed)
+        mapping[name] = variable
+        return entry
+
+    def _build_blade_page(self):
+        page = self.pages["blade"]
+        ttk.Label(page, text="Blade geometry", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
+        for key, label in (("name", "Project name"), ("span_mm", "Tip station radius / span"),
+                           ("blade_count", "Blade count"), ("hub_radius_mm", "Hub radius"),
+                           ("hub_thickness_mm", "Hub thickness"), ("bore_diameter_mm", "Bore diameter"),
+                           ("root_bore_offset_mm", "Root bore offset"), ("root_offset_mm", "Assembly root offset"),
+                           ("precone_deg", "Precone (degrees)"), ("azimuth_deg", "Rotor azimuth (degrees)"),
+                           ("twist_axis_fraction", "Section twist axis / chord")):
+            self._field(page, key, label)
+        ttk.Button(page, text="Hub and grip hardware...", command=self.open_hardware_editor).pack(fill="x", pady=6)
+        self.airfoil_label = tk.StringVar()
+        ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
+        ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
+        ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil).pack(fill="x", pady=10)
+        ttk.Label(page, text="Helicopter blades are separate bodies. Add optional hardware through the hub/grip editor. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
+                  "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
+        ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
+        ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
+
+    def open_polar_editor(self):
+        if self.apply_inputs():
+            from .polar_editor import PolarEditor
+            return PolarEditor(self)
+
+    def open_hardware_editor(self):
+        if self.apply_inputs():
+            from .hardware_editor import HardwareEditor
+            return HardwareEditor(self)
+
+    def open_airfoil_editor(self):
+        if self.apply_inputs():
+            from .airfoil_editor import AirfoilEditor
+            return AirfoilEditor(self)
+
+    def open_planform_editor(self):
+        if self.apply_inputs():
+            from .design_editor import PlanformEditor
+            return PlanformEditor(self)
+
+    def _build_stations_page(self):
+        page = self.pages["stations"]
+        ttk.Label(page, text="Spanwise blade definition", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Button(page, text="Edit planform and tip...", command=self.open_planform_editor).pack(fill="x", pady=(0, 8))
+        self.station_table = ttk.Treeview(page, columns=self.STATION_FIELDS, show="headings", height=7, selectmode="browse")
         for key, label in zip(self.STATION_FIELDS, ("r/R", "Chord", "t/c", "Twist°", "Sweep", "Height")):
             self.station_table.heading(key, text=label)
             self.station_table.column(key, width=50, minwidth=35, stretch=True)
