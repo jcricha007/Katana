@@ -41,7 +41,7 @@ def _slopes(x, y):
     return result
 
 
-def effective_stations(project):
+def _planform_stations(project):
     """Sample smooth station laws. Linear mode retains the original CAD exactly.
 
     Smooth refers to the input distributions. The CAD is a ruled loft through
@@ -77,3 +77,16 @@ def tip_radial_offset(project, radius_fraction, chord_fraction):
     blend = max(0., (radius_fraction-start)/(1-start))
     rake = math.tan(math.radians(project.tip_rake_deg)) * project.stations[-1].chord_mm
     return blend * (rake*(chord_fraction-.5) - abs(rake)*.5)
+
+
+def effective_stations(project):
+    source = _planform_stations(project)
+    extra = {f.radius_fraction for f in getattr(project, "airfoil_sections", ())}
+    extra = sorted(r for r in extra if source[0].radius_fraction < r < 1 and not any(abs(r-s.radius_fraction)<1e-12 for s in source))
+    result = list(source)
+    for r in extra:
+        a, b = next((a,b) for a,b in zip(source,source[1:]) if a.radius_fraction < r < b.radius_fraction)
+        t = (r-a.radius_fraction)/(b.radius_fraction-a.radius_fraction)
+        values = {key: getattr(a,key)+t*(getattr(b,key)-getattr(a,key)) for key in ("chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")}
+        result.append(replace(a, radius_fraction=r, **values))
+    return tuple(sorted(result, key=lambda s: s.radius_fraction))

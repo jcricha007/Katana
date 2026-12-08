@@ -378,6 +378,11 @@ class KatanaWindow(ttk.Frame):
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
 
+    def open_airfoil_editor(self):
+        if self.apply_inputs():
+            from .airfoil_editor import AirfoilEditor
+            return AirfoilEditor(self)
+
     def open_planform_editor(self):
         if self.apply_inputs():
             from .design_editor import PlanformEditor

@@ -46,6 +46,7 @@ class PlanformTests(unittest.TestCase):
     def test_old_document_geometry_identity_is_preserved(self):
         record = Document().to_dict()
         original = Document.from_dict(record).project.geometry_hash()
+        record["project"].pop("airfoil_sections")
         record["schema_version"] = 3
         for key in ("planform_interpolation", "curve_subdivisions", "tip_rake_deg"):
             record["project"].pop(key)

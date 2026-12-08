@@ -54,11 +54,18 @@ def _profile_points(project: Project):
     return points, height
 
 
+def section_profiles(project):
+    stations = effective_stations(project)
+    if project.airfoil_sections:
+        from .airfoils import blended_profiles
+        return tuple((profile, station.thickness_ratio) for station, profile in zip(stations, blended_profiles(project, stations)))
+    return (_profile_points(project),) * len(stations)
+
+
 def sample_sections(project: Project):
     """Return section samples interpolated by the CAD loft's surface curves."""
-    profile, profile_height = _profile_points(project)
     sections = []
-    for station in effective_stations(project):
+    for station, (profile, profile_height) in zip(effective_stations(project), section_profiles(project)):
         theta = math.radians(station.twist_deg)
         cs, sn = math.cos(theta), math.sin(theta)
         points = []
@@ -161,13 +168,13 @@ def _build_solid(gmsh, project):
     occ = gmsh.model.occ
     wires = []
     sections = sample_sections(project)
-    profile, _ = _profile_points(project)
+    profile, _ = section_profiles(project)[0]
     leading = min(range(len(profile)), key=lambda i: profile[i][0])
     if leading < 2 or len(profile) - leading < 3:
         raise ValueError("Airfoil needs upper and lower surfaces in perimeter order.")
     finite_trailing_edge = abs(profile[0][0] - profile[-1][0]) < 1e-8
     for station, section in zip(effective_stations(project), sections):
-        if getattr(project.airfoil, "kind", "coordinates") == "legacy-ellipse":
+        if not project.airfoil_sections and getattr(project.airfoil, "kind", "coordinates") == "legacy-ellipse":
             # v1/v2 files were analytic OpenCASCADE ellipses. Replacing those
             # curves with interpolated samples changes the loft and volume, so
             # migrations retain the original construction exactly.

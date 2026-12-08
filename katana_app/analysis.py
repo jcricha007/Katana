@@ -261,6 +261,8 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
     warnings = ["Preliminary hover model: linear lift and assumed drag coefficients; no Reynolds, compressibility, stall, or experimental calibration."]
     if any(abs(st.sweep_mm) > 1e-9 or abs(st.dihedral_mm) > 1e-9 for st in stations):
         warnings.append("Sweep and dihedral are ignored; analysis uses projected radial station geometry.")
+    if getattr(project, "airfoil_sections", ()):
+        warnings.append("Spanwise airfoil shapes and camber do not change this solver's assumed linear lift/drag laws; airfoil polars are not yet connected.")
     if getattr(project, "tip_rake_deg", 0):
         warnings.append("Tip rake is not represented by this radial blade-element model.")
     if r_start > 0:

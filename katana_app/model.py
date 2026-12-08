@@ -138,6 +138,19 @@ class Station:
 
 
 @dataclass(frozen=True)
+class AirfoilSection:
+    radius_fraction: float
+    airfoil: Airfoil
+
+    def __post_init__(self):
+        finite(self.radius_fraction, "Airfoil keyframe r/R", 0, 1)
+        if not isinstance(self.airfoil, Airfoil):
+            raise ValueError("Invalid spanwise airfoil.")
+        from .airfoils import sampled_surfaces
+        sampled_surfaces(self.airfoil)
+
+
+@dataclass(frozen=True)
 class OperatingPoint:
     rpm: float = 3000
     collective_deg: float = 0
@@ -171,6 +184,7 @@ class Project:
     planform_interpolation: str = "linear"
     curve_subdivisions: int = 4
     tip_rake_deg: float = 0
+    airfoil_sections: tuple[AirfoilSection, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -202,7 +216,7 @@ class Project:
             raise ValueError("Tip rake overlaps the preceding control station; reduce rake or move that station inward.")
         if not isinstance(self.airfoil,Airfoil):
             raise ValueError("Project airfoil is invalid.")
-        if self.airfoil.kind == "legacy-ellipse" and self.tip_rake_deg != 0:
+        if self.airfoil.kind == "legacy-ellipse" and not self.airfoil_sections and self.tip_rake_deg != 0:
             raise ValueError("Import a coordinate airfoil before adding tip rake to a legacy ellipse.")
         if not isinstance(self.airfoil,Airfoil):
             raise ValueError("Project airfoil is invalid.")
@@ -224,6 +238,12 @@ class Project:
                 raise ValueError("A helicopter blade must start at r/R = 0.")
             if self.root_bore_offset_mm + self.bore_diameter_mm/2 >= self.span_mm:
                 raise ValueError("The root mounting bore must lie inside the blade span.")
+        frames = tuple(self.airfoil_sections)
+        if len(frames) > 16 or not all(isinstance(f, AirfoilSection) for f in frames):
+            raise ValueError("Use at most 16 spanwise airfoil keyframes.")
+        if any(b.radius_fraction <= a.radius_fraction for a, b in zip(frames, frames[1:])):
+            raise ValueError("Airfoil keyframes must have increasing, unique r/R positions.")
+        object.__setattr__(self, "airfoil_sections", frames)
         object.__setattr__(self,"stations",stations)
 
     @classmethod
@@ -253,6 +273,12 @@ class Project:
             values=dict(data)
             values["stations"]=tuple(Station(**s) for s in values["stations"])
             values["airfoil"]=Airfoil(**values["airfoil"])
+            frames = []
+            for frame in values["airfoil_sections"]:
+                if not isinstance(frame, dict) or set(frame) != {"radius_fraction", "airfoil"}:
+                    raise ValueError("Invalid airfoil keyframe fields.")
+                frames.append(AirfoilSection(frame["radius_fraction"], Airfoil(**frame["airfoil"])))
+            values["airfoil_sections"] = tuple(frames)
             return cls(**values)
         except (TypeError,KeyError) as exc:
             raise ValueError(f"Invalid project fields: {exc}") from exc
@@ -262,6 +288,11 @@ class Project:
         data.pop("display_units")
         data.pop("name")
         data["airfoil"].pop("name")
+        if not self.airfoil_sections:
+            data.pop("airfoil_sections")
+        else:
+            for frame in data["airfoil_sections"]:
+                frame["airfoil"].pop("name")
         if self.planform_interpolation == "linear" and self.tip_rake_deg == 0:
             for key in ("planform_interpolation", "curve_subdivisions", "tip_rake_deg"):
                 data.pop(key)
