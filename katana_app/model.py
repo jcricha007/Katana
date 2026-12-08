@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from .reference import ReferenceImage
 
 PRESETS = ("rc-heli-blade", "fpv-tri-blade")
 GEOMETRY_REVISION = 1
@@ -189,6 +190,7 @@ class Project:
     root_offset_mm: float = 0
     precone_deg: float = 0
     azimuth_deg: float = 0
+    reference_image: ReferenceImage | None = None
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -212,6 +214,8 @@ class Project:
         finite(self.root_offset_mm, "Blade root offset", 0, 1000)
         finite(self.precone_deg, "Precone", -30, 30)
         finite(self.azimuth_deg, "Azimuth", -360, 360)
+        if self.reference_image is not None and not isinstance(self.reference_image, ReferenceImage):
+            raise ValueError("Invalid reference image.")
         stations = tuple(self.stations)
         if not 2 <= len(stations) <= 64 or not all(isinstance(s,Station) for s in stations):
             raise ValueError("Use 2 to 64 blade stations.")
@@ -279,6 +283,8 @@ class Project:
             raise ValueError("Project fields do not match the supported schema.")
         try:
             values=dict(data)
+            if values["reference_image"] is not None:
+                values["reference_image"] = ReferenceImage(**values["reference_image"])
             values["stations"]=tuple(Station(**s) for s in values["stations"])
             values["airfoil"]=Airfoil(**values["airfoil"])
             frames = []
@@ -293,6 +299,7 @@ class Project:
 
     def geometry_hash(self):
         data=self.to_dict()
+        data.pop("reference_image")
         data.pop("display_units")
         data.pop("name")
         data["airfoil"].pop("name")

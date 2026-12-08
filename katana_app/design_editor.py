@@ -52,6 +52,7 @@ class PlanformEditor(tk.Toplevel):
         ttk.Label(row, text="Samples per interval (2–8)").pack(side="left")
         ttk.Spinbox(row, textvariable=self.subdivisions, from_=2, to=8, width=6).pack(side="right")
         ttk.Button(panel, text="Update draft preview", command=self.update_draft).pack(fill="x", pady=10)
+        ttk.Button(panel, text="Calibrated image reference...", command=self.open_reference).pack(fill="x", pady=4)
         self.error = tk.StringVar()
         ttk.Label(panel, textvariable=self.error, foreground="#ed9e78", wraplength=330).pack(fill="x")
         actions = ttk.Frame(self, padding=10)
@@ -61,6 +62,10 @@ class PlanformEditor(tk.Toplevel):
         ttk.Button(actions, text="Apply to project", command=self.apply).pack(side="right")
         self.canvas.bind("<Configure>", lambda event: self.draw())
         self.refresh()
+
+    def open_reference(self):
+        from .reference_editor import ReferenceEditor
+        return ReferenceEditor(self)
 
     def refresh(self):
         self.table.delete(*self.table.get_children())
@@ -125,7 +130,16 @@ class PlanformEditor(tk.Toplevel):
         scale = min((width-60)/max(1., xmax-xmin), (height-90)/max(1., ymax-ymin))
         def screen(p):
             return (width/2+(p[0]-(xmin+xmax)/2)*scale, height/2+(p[1]-(ymin+ymax)/2)*scale)
-        self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="#152c31", outline="#9cddd1", width=2)
+        reference = project.reference_image
+        if reference and reference.visible:
+            from PIL import ImageTk
+            from .reference import overlay_bitmap
+            try:
+                self._reference_photo = ImageTk.PhotoImage(overlay_bitmap(reference, scale), master=self)
+                self.canvas.create_image(*screen((reference.radial_center_mm, reference.chord_center_mm)), image=self._reference_photo)
+            except ValueError as exc:
+                self.error.set(str(exc))
+        self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="" if reference and reference.visible else "#152c31", outline="#9cddd1", width=2)
         for station in project.stations:
             endpoints = [(station.radius_fraction*project.span_mm+tip_radial_offset(project, station.radius_fraction, i), x)
                          for i, x in enumerate(edge_positions(station))]

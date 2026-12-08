@@ -52,6 +52,7 @@ class SpanwiseAirfoilTests(unittest.TestCase):
         expected = Document.from_dict(record).project.geometry_hash()
         for key in ("twist_axis_fraction", "root_offset_mm", "precone_deg", "azimuth_deg"):
             record["project"].pop(key)
+        record["project"].pop("reference_image", None)
         record["schema_version"] = 4
         record["project"].pop("airfoil_sections")
         self.assertEqual(Document.from_dict(record).project.geometry_hash(), expected)

@@ -43,3 +43,7 @@ Validation includes axis invariants, placement order, native desktop controls in
 - Rounded/custom tip caps, root grips, bolt patterns and fillets.
 - Collective pose carried through every CAD and CFD export.
 - Reynolds/Mach-dependent measured or computed polars, then numerical and CFD validation campaigns.
+
+## Embedded image overlays
+
+In the planform editor, choose **Calibrated image reference**. Import PNG/JPEG/WebP, set the full-image physical width, span/chord center, screen-counterclockwise rotation and opacity. Lengths follow mm/in display units. Apply the reference to the draft, then apply the planform draft to the project. Images are embedded as bounded PNGs with metadata removed; the source file is no longer needed. Overlay changes support undo/save/recovery and do not change CAD geometry hashes. References are only in the untwisted 2D planform editor, not exported CAD. Schema 7 migrates older projects.
