@@ -7,12 +7,12 @@ from pathlib import Path
 
 from . import __version__
 from .model import PRESETS, Project
-from .session import Document, atomic_write, json_bytes
+from .session import Document, atomic_write, json_bytes, SCHEMA_VERSION
 
 
 def doctor():
     report={"application":"Katana","version":__version__,"python":sys.version.split()[0],
-            "project_schema":3,"tkinter":importlib.util.find_spec("tkinter") is not None}
+            "project_schema":SCHEMA_VERSION,"tkinter":importlib.util.find_spec("tkinter") is not None}
     try:
         import gmsh
         report["cad"]={"available":True,"gmsh_version":gmsh.__version__}

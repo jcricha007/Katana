@@ -76,3 +76,7 @@ The build includes the Gmsh DLL and runs dependency, project, and STEP-export ch
 
 See [architecture](docs/ARCHITECTURE.md) for module boundaries and [build plan](docs/BUILD_PLAN.md) for remaining acceptance work.
 
+
+## Design fidelity upgrades
+
+Use **Stations > Edit planform and tip** for edge coordinates, smooth distributions and angled tips. Use **Blade > Spanwise airfoils and camber** for embedded airfoil keyframes. Blade controls also provide helicopter blade count, root offset, precone, azimuth and section twist-axis placement. Open `samples/swept-tip-rotor.katana` for a combined example. Helicopter assemblies export separate checked blade solids; hubs and grips are not yet modeled. See [design controls and remaining roadmap](docs/DESIGN_UPGRADES.md).

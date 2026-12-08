@@ -18,11 +18,11 @@ import tempfile
 
 from . import __version__
 from .analysis import AnalysisResult
-from .geometry import FRAME, export_step
+from .geometry import FRAME, export_step, expected_solid_count
 from .model import OperatingPoint, Project, fingerprint
 from .session import Document, json_bytes
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 RESULT_TYPE = "katana.cfd-result"
 HANDOFF_TYPE = "katana.cfd-handoff"
 UNITS = {"geometry_length": "mm", "thrust_n": "N", "torque_nm": "N*m", "power_w": "W"}
@@ -136,7 +136,7 @@ def export_cfd_bundle(project: Project, operating_point: OperatingPoint, output_
         staging = Path(folder)
         report = export_step(project, staging / "geometry.step")
         if (not isinstance(report, dict) or report.get("geometry_hash") != geometry_hash
-                or report.get("units") != "mm" or report.get("solid_count") != 1):
+                or report.get("units") != "mm" or report.get("solid_count") != expected_solid_count(project)):
             raise CFDError("The CAD export report does not match the captured project.")
         digest = _hash_file(staging / "geometry.step")
         if report.get("sha256") != digest:
@@ -219,12 +219,12 @@ def _validate_manifest(manifest: dict, folder: Path) -> tuple[Project, dict]:
     with step_path.open("rb") as stream:
         if not stream.read(13).startswith(b"ISO-10303-21;"):
             raise CFDError("The handoff geometry is not a STEP exchange file.")
+    document = Document.open(folder / "project.katana")
     report = manifest["cad_validation"]
     if (not isinstance(report, dict) or report.get("sha256") != step["sha256"]
             or report.get("geometry_hash") != manifest["geometry_hash"]
-            or report.get("units") != "mm" or report.get("solid_count") != 1):
+            or report.get("units") != "mm" or report.get("solid_count") != expected_solid_count(document.project)):
         raise CFDError("CAD validation evidence does not match the handoff.")
-    document = Document.open(folder / "project.katana")
     operating = _operating(manifest["operating_point"])
     if (document.project.geometry_hash() != manifest["geometry_hash"]
             or fingerprint(document.operating_point.to_dict()) != fingerprint(operating)):

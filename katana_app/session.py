@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -150,6 +150,14 @@ class Document:
             if "airfoil_sections" in record["project"]:
                 raise ValueError("Unexpected airfoil keyframes in schema 4.")
             record["project"]["airfoil_sections"] = []
+            record["schema_version"] = 5
+        if record.get("schema_version") == 5:
+            record = dict(record)
+            record["project"] = dict(record["project"])
+            for key, value in (("twist_axis_fraction", .25), ("root_offset_mm", 0), ("precone_deg", 0), ("azimuth_deg", 0)):
+                if key in record["project"]:
+                    raise ValueError("Unexpected assembly control in schema 5.")
+                record["project"][key] = value
             record["schema_version"] = SCHEMA_VERSION
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int

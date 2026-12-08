@@ -185,6 +185,10 @@ class Project:
     curve_subdivisions: int = 4
     tip_rake_deg: float = 0
     airfoil_sections: tuple[AirfoilSection, ...] = ()
+    twist_axis_fraction: float = .25
+    root_offset_mm: float = 0
+    precone_deg: float = 0
+    azimuth_deg: float = 0
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -204,6 +208,10 @@ class Project:
         if type(self.curve_subdivisions) is not int or not 2 <= self.curve_subdivisions <= 8:
             raise ValueError("Curve subdivisions must be an integer from 2 to 8.")
         finite(self.tip_rake_deg, "Tip rake angle", -60, 60)
+        finite(self.twist_axis_fraction, "Section twist axis / chord", 0, 1)
+        finite(self.root_offset_mm, "Blade root offset", 0, 1000)
+        finite(self.precone_deg, "Precone", -30, 30)
+        finite(self.azimuth_deg, "Azimuth", -360, 360)
         stations = tuple(self.stations)
         if not 2 <= len(stations) <= 64 or not all(isinstance(s,Station) for s in stations):
             raise ValueError("Use 2 to 64 blade stations.")
@@ -218,9 +226,9 @@ class Project:
             raise ValueError("Project airfoil is invalid.")
         if self.airfoil.kind == "legacy-ellipse" and not self.airfoil_sections and self.tip_rake_deg != 0:
             raise ValueError("Import a coordinate airfoil before adding tip rake to a legacy ellipse.")
-        if not isinstance(self.airfoil,Airfoil):
-            raise ValueError("Project airfoil is invalid.")
         if self.family == "fpv-tri-blade":
+            if self.root_offset_mm or self.precone_deg:
+                raise ValueError("Root offset and precone currently apply to helicopter blade assemblies only.")
             if self.blade_count < 2:
                 raise ValueError("A propeller assembly requires at least two blades.")
             if self.bore_diameter_mm >= 2*self.hub_radius_mm:
@@ -232,8 +240,8 @@ class Project:
             if abs(stations[0].dihedral_mm) >= self.hub_thickness_mm/2:
                 raise ValueError("The blade root must overlap the hub thickness.")
         else:
-            if self.blade_count != 1:
-                raise ValueError("The helicopter preset represents a single blade; use a propeller assembly for rotor analysis.")
+            if self.blade_count > 1 and self.root_offset_mm < self.hub_radius_mm:
+                raise ValueError("Repeated helicopter blades need a root offset at least equal to the hub reference radius.")
             if stations[0].radius_fraction != 0:
                 raise ValueError("A helicopter blade must start at r/R = 0.")
             if self.root_bore_offset_mm + self.bore_diameter_mm/2 >= self.span_mm:
@@ -288,6 +296,9 @@ class Project:
         data.pop("display_units")
         data.pop("name")
         data["airfoil"].pop("name")
+        for key, default in (("twist_axis_fraction", .25), ("root_offset_mm", 0), ("precone_deg", 0), ("azimuth_deg", 0)):
+            if data[key] == default:
+                data.pop(key)
         if not self.airfoil_sections:
             data.pop("airfoil_sections")
         else:

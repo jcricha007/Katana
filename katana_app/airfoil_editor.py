@@ -57,6 +57,8 @@ class AirfoilEditor(tk.Toplevel):
         self.table.delete(*self.table.get_children())
         for i, frame in enumerate(self.project.airfoil_sections):
             self.table.insert("", "end", iid=str(i), values=(f"{frame.radius_fraction:g}", frame.airfoil.name))
+        if self.project.airfoil_sections:
+            self.table.selection_set("0")
         self.draw()
 
     def select(self, _event=None):

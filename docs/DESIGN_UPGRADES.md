@@ -22,9 +22,23 @@ Schema 5 embeds all keyframe coordinates and migrates schemas 1–4. Existing pr
 
 Validation includes keyframe insertion, consistent topology, independent camber/thickness behavior, winding invariance, save/reopen and undo, and smooth/raked/blended STEP round-trip checks.
 
+## Helicopter blade assemblies and axes
+
+The Blade tab now supports 1–8 helicopter blades, assembly root offset, precone, rotor azimuth and a section twist-axis chord fraction. The untwisted quarter-chord sweep datum stays fixed when changing the twist axis; a station rotates about its selected local chord fraction. This is a section construction axis, not a modeled mechanical feathering joint.
+
+Placement order is section twist, precone about local +X at the blade root, radial root-offset translation, then azimuth and equal blade spacing about +Z. For helicopter blades, span remains the local blade span; root offset adds to the rotor's radial envelope. Precone is positive toward +Z. Root bores move with each blade. Root offset and precone are currently restricted to helicopter geometry; fused propellers support azimuth and section twist-axis changes.
+
+Helicopter STEP files contain one closed solid per blade, with no implied hub/grip hardware or assembly mates. Fused propeller STEP files still contain one solid including the hub. Native overlap checks reject intersecting helicopter blades. Export independently reimports the STEP and verifies every body's closure, volume and bounds, as well as the aggregate values. The solid preview uses the same placements.
+
+Schema 6 migrates schemas 1–5 with unchanged default geometry hashes. CFD handoff/result schema 2 uses the generalized coordinate frame and verifies the expected body count; older CFD bundles/results must be re-exported/revalidated and are not silently relabeled. Multi-body CFD reception and meshing still need downstream acceptance. Helicopter assemblies remain CAD-only for BEMT until blade-root and rotor-radius mapping is implemented. Nonzero analysis collective must still be transferred into station twist before CFD export.
+
+Open `samples/swept-tip-rotor.katana` for a two-blade study combining curved sweep, an angled tip, blended camber and precone. It is a generic editable example, not a dimensionally reconstructed or aerodynamically validated version of the reference image.
+
+Validation includes axis invariants, placement order, native desktop controls in inches, three-body STEP readback and volume conservation, collision rejection, and a two-body CFD handoff with a synthetic result used only to test matching.
+
 ## Remaining design roadmap
 
-- Rotor assembly placement, construction/feather axes and precone.
+- Mechanical feathering axes, root grips and a modeled rotor hub.
 - Scaled/rotated image references, draggable curves and independent per-transition continuity.
 - Rounded/custom tip caps, root grips, bolt patterns and fillets.
 - Collective pose carried through every CAD and CFD export.

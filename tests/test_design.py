@@ -47,6 +47,8 @@ class PlanformTests(unittest.TestCase):
         record = Document().to_dict()
         original = Document.from_dict(record).project.geometry_hash()
         record["project"].pop("airfoil_sections")
+        for key in ("twist_axis_fraction", "root_offset_mm", "precone_deg", "azimuth_deg"):
+            record["project"].pop(key)
         record["schema_version"] = 3
         for key in ("planform_interpolation", "curve_subdivisions", "tip_rake_deg"):
             record["project"].pop(key)

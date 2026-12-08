@@ -173,7 +173,7 @@ def configure_style(root):
 class KatanaWindow(ttk.Frame):
     """Native desktop editor with an explicit accepted-model/draft boundary."""
 
-    LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm", "root_bore_offset_mm")
+    LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm", "root_bore_offset_mm", "root_offset_mm")
     STATION_LENGTHS = ("chord_mm", "sweep_mm", "dihedral_mm")
     STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
     PRESETS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-blade"}
@@ -367,13 +367,15 @@ class KatanaWindow(ttk.Frame):
         for key, label in (("name", "Project name"), ("span_mm", "Tip station radius / span"),
                            ("blade_count", "Blade count"), ("hub_radius_mm", "Hub radius"),
                            ("hub_thickness_mm", "Hub thickness"), ("bore_diameter_mm", "Bore diameter"),
-                           ("root_bore_offset_mm", "Root bore offset")):
+                           ("root_bore_offset_mm", "Root bore offset"), ("root_offset_mm", "Assembly root offset"),
+                           ("precone_deg", "Precone (degrees)"), ("azimuth_deg", "Rotor azimuth (degrees)"),
+                           ("twist_axis_fraction", "Section twist axis / chord")):
             self._field(page, key, label)
         self.airfoil_label = tk.StringVar()
         ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
         ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
         ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil).pack(fill="x", pady=10)
-        ttk.Label(page, text="Lengths use the selected display unit. Twist is in degrees. "
+        ttk.Label(page, text="Helicopter assemblies contain separate blades; hub and grips are not included. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
                   "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
@@ -414,7 +416,7 @@ class KatanaWindow(ttk.Frame):
         for key, label in (("rpm", "Rotor speed (RPM)"), ("collective_deg", "Collective pitch (degrees)"),
                            ("density_kg_m3", "Air density (kg/m³)"), ("axial_velocity_m_s", "Axial velocity (m/s)")):
             self._field(page, key, label, self.operating_vars)
-        ttk.Label(page, text="Hover BEMT supports propeller assemblies with zero axial velocity. The single helicopter blade is a CAD model. Review assumptions with each result.",
+        ttk.Label(page, text="Hover BEMT supports propeller assemblies with zero axial velocity. Detached helicopter assemblies are CAD models; no hub or grip design is implied. Review assumptions with each result.",
                   wraplength=315, style="Muted.TLabel").pack(fill="x", pady=14)
         self._button(page, "Run BEMT", self.run_bemt, "bemt", side="top", fill="x", pady=4)
         ttk.Button(page, text="Import CFD result…", command=self.import_cfd).pack(fill="x", pady=4)
@@ -473,7 +475,7 @@ class KatanaWindow(ttk.Frame):
                 variable.set(self._display(getattr(self.document.operating_point, key)))
             self.unit_var.set(project.display_units)
             self.preset_var.set(next((k for k, v in self.PRESETS.items() if v == project.family), "Helicopter blade"))
-            self.airfoil_label.set(f"{project.airfoil.name} · {len(project.airfoil.coordinates)} coordinates")
+            self.airfoil_label.set(f"{len(project.airfoil_sections)} spanwise airfoil keyframes" if project.airfoil_sections else f"{project.airfoil.name} - {len(project.airfoil.coordinates)} coordinates")
             self._selected_station = min(self._selected_station, len(project.stations) - 1)
             self._refresh_station_table()
             self._sync_station_fields()
@@ -787,7 +789,7 @@ class KatanaWindow(ttk.Frame):
     def run_bemt(self):
         self.show_page("operating")
         if self.document.project.family != "fpv-tri-blade":
-            self.status.set("Choose a propeller assembly for BEMT. The helicopter preset represents one blade.")
+            self.status.set("Choose a propeller assembly for BEMT. Detached helicopter blade assemblies are CAD-only.")
             return False
         return self._submit("bemt")
 
@@ -856,7 +858,7 @@ class KatanaWindow(ttk.Frame):
                         source = self._job_sources.get(event.get("id"))
                         if source == self.document.project.geometry_hash() and not self._draft_dirty:
                             self.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
-                            self.geometry_note.set("Solid boundary preview · hub joins and mounting bores included")
+                            self.geometry_note.set("Solid boundary preview - mounting bores included; helicopter hub/grips not modeled" if self.document.project.family == "rc-heli-blade" else "Solid boundary preview - hub joins and mounting bores included")
                             self.status.set("Solid preview ready")
                         else:
                             self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")

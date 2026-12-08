@@ -1,7 +1,7 @@
 """Shared blade sections, inspection previews and verified STEP exchange.
 
 Coordinates are millimetres: +Y is the first blade's radial direction, +X is
-chordwise, +Z is the rotor axis. Section twist is about the quarter-chord Y axis.
+chordwise, +Z is the rotor axis. Section twist uses a configurable local chord-fraction axis before assembly placement.
 The inexpensive preview uses the *same* section samples as the CAD loft. Its
 hub and bore outlines are inspection aids; only the kernel performs booleans.
 """
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .model import Project
 
 _KERNEL_LOCK = threading.Lock()
-FRAME = "+Y first-blade radial; +X chordwise; +Z rotor axis; quarter-chord twist"
+FRAME = "+Y reference-blade radial before placement; +X chordwise; +Z rotor axis; millimeters"
 PREVIEW_NOTE = ("Sampled section preview; hub and bore outlines show intent. "
                 "STEP export performs solid booleans and independent readback.")
 
@@ -70,9 +70,10 @@ def sample_sections(project: Project):
         cs, sn = math.cos(theta), math.sin(theta)
         points = []
         for px, pz in profile:
-            x = (px - 0.25) * station.chord_mm
+            axis = (project.twist_axis_fraction - .25) * station.chord_mm
+            x = (px - project.twist_axis_fraction) * station.chord_mm
             z = pz * station.chord_mm * station.thickness_ratio / profile_height
-            points.append((x * cs + z * sn + station.sweep_mm,
+            points.append((x * cs + z * sn + station.sweep_mm + axis,
                            station.radius_fraction * project.span_mm + tip_radial_offset(project, station.radius_fraction, px),
                            -x * sn + z * cs + station.dihedral_mm))
         sections.append(tuple(points))
@@ -90,6 +91,56 @@ def _bounds(vertices):
         max(p[i] for p in vertices) for i in range(3))
 
 
+def expected_solid_count(project):
+    return project.blade_count if project.family == "rc-heli-blade" else 1
+
+
+def place_blade_point(project, point, blade_index=0):
+    x, y, z = point
+    if project.family == "rc-heli-blade":
+        angle = math.radians(project.precone_deg)
+        y, z = y*math.cos(angle)-z*math.sin(angle), y*math.sin(angle)+z*math.cos(angle)
+        y += project.root_offset_mm
+    return _rotate((x, y, z), math.radians(project.azimuth_deg)+2*math.pi*blade_index/project.blade_count)
+
+
+def _build_bodies(gmsh, project):
+    """Place a checked blade or fused propeller; detached blades remain bodies."""
+    occ = gmsh.model.occ
+    base = _build_solid(gmsh, project)
+    solids = [base]
+    if project.family == "rc-heli-blade":
+        if project.precone_deg:
+            occ.rotate(solids, 0, 0, 0, 1, 0, 0, math.radians(project.precone_deg))
+        if project.root_offset_mm:
+            occ.translate(solids, 0, project.root_offset_mm, 0)
+        for i in range(1, project.blade_count):
+            copied = occ.copy([base])
+            occ.rotate(copied, 0, 0, 0, 0, 0, 1, 2*math.pi*i/project.blade_count)
+            solids.extend(copied)
+    if project.azimuth_deg:
+        occ.rotate(solids, 0, 0, 0, 0, 0, 1, math.radians(project.azimuth_deg))
+    for i, first in enumerate(solids):
+        for second in solids[i+1:]:
+            overlap, _ = occ.intersect(occ.copy([first]), occ.copy([second]))
+            if overlap:
+                occ.remove(overlap, recursive=True)
+                raise ValueError("Placed helicopter blades intersect. Increase root offset or revise the planform.")
+    occ.synchronize()
+    if sorted(gmsh.model.getEntities(3)) != sorted(solids):
+        raise RuntimeError("Unexpected bodies remain after assembly placement.")
+    return solids
+
+
+def _measure_bodies(gmsh, solids):
+    measurements = [_measure(gmsh, solid) for solid in solids]
+    bounds = tuple(min(m[1][i] for m in measurements) for i in range(3)) + tuple(
+        max(m[1][i] for m in measurements) for i in range(3, 6))
+    bodies = [{"volume_mm3": volume, "bounds_mm": list(body_bounds), "face_count": faces}
+              for volume, body_bounds, faces in measurements]
+    return sum(m[0] for m in measurements), bounds, sum(m[2] for m in measurements), bodies
+
+
 def preview_geometry(project: Project) -> PreviewMesh:
     """Fast sampled preview, independent of Gmsh and suitable for UI edits.
 
@@ -98,13 +149,12 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
 """
     sections = sample_sections(project)
     vertices, edges, faces = [], [], []
-    blade_count = project.blade_count if project.family == "fpv-tri-blade" else 1
+    blade_count = project.blade_count
     n = len(sections[0])
     for blade in range(blade_count):
         offset = len(vertices)
-        angle = 2 * math.pi * blade / blade_count
         for ring in sections:
-            vertices.extend(_rotate(p, angle) for p in ring)
+            vertices.extend(place_blade_point(project, p, blade) for p in ring)
         for row in range(len(sections)):
             base = offset + row * n
             edges.extend((base + i, base + (i + 1) % n) for i in range(n))
@@ -118,11 +168,13 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         faces.append(tuple(offset + i for i in reversed(range(n))))
         faces.append(tuple(offset + (len(sections) - 1) * n + i for i in range(n)))
 
-    def ring(radius, z, cy=0.0, segments=48):
+    def ring(radius, z, cy=0.0, segments=48, blade_index=None):
         start = len(vertices)
         vertices.extend((radius * math.cos(2 * math.pi * i / segments),
                          cy + radius * math.sin(2 * math.pi * i / segments), z)
                         for i in range(segments))
+        if blade_index is not None:
+            vertices[start:] = [place_blade_point(project, p, blade_index) for p in vertices[start:]]
         edges.extend((start + i, start + (i + 1) % segments) for i in range(segments))
         return start
 
@@ -146,8 +198,9 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         # calculated by the CAD boolean and visible in cad_preview_geometry.
         root = project.stations[0]
         half = root.chord_mm * root.thickness_ratio / 2
-        ring(bore, root.dihedral_mm - half, project.root_bore_offset_mm)
-        ring(bore, root.dihedral_mm + half, project.root_bore_offset_mm)
+        for blade_index in range(blade_count):
+            ring(bore, root.dihedral_mm - half, project.root_bore_offset_mm, blade_index=blade_index)
+            ring(bore, root.dihedral_mm + half, project.root_bore_offset_mm, blade_index=blade_index)
     return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
         "representation": "sampled_sections", "blade_count": blade_count,
         "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
@@ -179,9 +232,9 @@ def _build_solid(gmsh, project):
             # curves with interpolated samples changes the loft and volume, so
             # migrations retain the original construction exactly.
             angle = math.radians(station.twist_deg)
-            cx = .25 * station.chord_mm * math.cos(angle) + station.sweep_mm
+            cx = (.5-project.twist_axis_fraction) * station.chord_mm * math.cos(angle) + station.sweep_mm + (project.twist_axis_fraction-.25)*station.chord_mm
             cy = station.radius_fraction * project.span_mm
-            cz = -.25 * station.chord_mm * math.sin(angle) + station.dihedral_mm
+            cz = -(.5-project.twist_axis_fraction) * station.chord_mm * math.sin(angle) + station.dihedral_mm
             ellipse = occ.addEllipse(cx, cy, cz, station.chord_mm / 2,
                                      station.chord_mm * station.thickness_ratio / 2,
                                      zAxis=[0, -1, 0], xAxis=[1, 0, 0])
@@ -288,30 +341,38 @@ not change geometry or STEP units.
         _initialize(gmsh)
         try:
             gmsh.model.add("katana-source")
-            solid = _build_solid(gmsh, project)
-            source_volume, source_bounds, _ = _measure(gmsh, solid)
+            solids = _build_bodies(gmsh, project)
+            source_volume, source_bounds, _, source_bodies = _measure_bodies(gmsh, solids)
             gmsh.write(str(staged))
             # A fresh CAD model reads the exchange file, never the source tags.
             gmsh.model.add("katana-readback")
             gmsh.model.occ.importShapes(str(staged), highestDimOnly=True)
             gmsh.model.occ.synchronize()
             volumes = gmsh.model.getEntities(3)
-            if len(volumes) != 1:
-                raise RuntimeError("STEP readback did not contain exactly one solid.")
-            volume, bounds, face_count = _measure(gmsh, volumes[0])
+            if len(volumes) != expected_solid_count(project):
+                raise RuntimeError("STEP readback changed the expected body count.")
+            volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes)
             if not math.isclose(volume, source_volume, rel_tol=1e-7, abs_tol=1e-6):
                 raise RuntimeError("STEP readback changed the solid volume.")
             tolerance = max(1e-5, project.span_mm * 1e-7)
             if any(abs(a - b) > tolerance for a, b in zip(bounds, source_bounds)):
                 raise RuntimeError("STEP readback changed the solid bounds.")
+            unmatched = list(bodies)
+            for original in source_bodies:
+                match = next((body for body in unmatched if math.isclose(body["volume_mm3"], original["volume_mm3"], rel_tol=1e-7, abs_tol=1e-6)
+                              and all(abs(a-b) <= tolerance for a,b in zip(body["bounds_mm"], original["bounds_mm"]))), None)
+                if match is None:
+                    raise RuntimeError("STEP readback changed an individual body.")
+                unmatched.remove(match)
             report = {
                 "schema_version": 1, "geometry_hash": project.geometry_hash(),
                 "units": "mm", "coordinate_frame": FRAME,
                 "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
-                "solid_count": 1, "face_count": face_count,
+                "solid_count": len(solids), "face_count": face_count, "bodies": bodies,
                 "bounds_mm": list(bounds), "volume_mm3": volume,
                 "source_volume_mm3": source_volume, "source_bounds_mm": list(source_bounds),
-                "validation": "STEP reimport: one closed solid; matching bounds and volume",
+                "validation": "STEP reimport: expected closed bodies; matching individual and aggregate bounds and volume",
+                "body_layout": "detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade" else "fused propeller and hub",
                 "preview_note": PREVIEW_NOTE,
             }
         finally:
@@ -346,8 +407,8 @@ does not replace STEP readback or receiving-CAD acceptance.
         _initialize(gmsh)
         try:
             gmsh.model.add("katana-preview")
-            solid = _build_solid(gmsh, project)
-            volume, bounds, face_count = _measure(gmsh, solid)
+            solids = _build_bodies(gmsh, project)
+            volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
             gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.05, project.span_mm / 180))
             gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.2, project.span_mm / 45))
             gmsh.model.mesh.generate(2)
@@ -372,6 +433,7 @@ does not replace STEP readback or receiving-CAD acceptance.
                         edge_set.add(tuple(sorted((lookup[int(nodes[i])], lookup[int(nodes[i + 1])]))))
             return PreviewMesh(vertices, tuple(sorted(edge_set)), tuple(faces), bounds, {
                 "representation": "cad_boundary", "units": "mm", "volume_mm3": volume,
+                "solid_count": len(solids), "bodies": bodies,
                 "face_count": face_count, "geometry_hash": project.geometry_hash(),
                 "note": "CAD boundary preview with hub joins and mounting bores; STEP readback pending.",
             })

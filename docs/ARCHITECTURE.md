@@ -19,7 +19,7 @@ The UI does not define a second geometry model. CAD and analysis code do not imp
 
 ## Coordinate and unit contract
 
-Canonical CAD lengths use millimeters. The first blade extends in +Y, chord is along +X, and the rotor axis is +Z. Section twist rotates around the quarter-chord radial axis. Airfoil coordinates are dimensionless fractions of chord; station thickness determines their dimensional scaling. Station offsets describe sweep and dihedral in the project frame.
+Canonical CAD lengths use millimeters. The first blade extends in +Y, chord is along +X, and the rotor axis is +Z. Section twist rotates around a configurable chord-fraction axis (quarter chord by default), followed by precone/root-offset/azimuth assembly placement. Airfoil coordinates are dimensionless fractions of chord; station thickness determines their dimensional scaling. Station offsets describe sweep and dihedral in the project frame.
 
 The mm/in choice belongs to presentation. Save/load and unit changes preserve the canonical physical geometry. Analysis converts lengths to meters and uses SI density, angular velocity, force, torque, and power. Numeric results include their operating-point inputs so that cases can be compared deliberately.
 

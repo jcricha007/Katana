@@ -72,3 +72,7 @@ and shaft power; it does not claim experimental accuracy or mesh independence.
 The automated CFD exchange tests use mocked STEP generation and explicitly
 synthetic scalar loads to exercise the file and identity contracts. They are
 not evidence of a flow solve, native WHISPER intake, or CFD validation.
+
+## Assembly handoff revision
+
+Handoff/result schema 2 supports separate helicopter blade solids and a generalized assembly coordinate frame. The CAD evidence records expected body count and per-body bounds/volume. Helicopter hub/grips are not included. Earlier CFD result contracts require re-export and revalidation; existing result records remain stored but are not accepted under the new contract. SolidWorks/WHISPER multi-body import and meshing remain downstream acceptance tasks.
