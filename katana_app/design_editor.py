@@ -1,4 +1,5 @@
 """Transactional planform editor: draft changes become one undoable operation."""
+from .theme import palette_for
 from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk, filedialog
@@ -9,6 +10,7 @@ from .planform import edge_positions, effective_stations, tip_radial_offset, wit
 class PlanformEditor(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
+        self.configure(background=palette_for(self)["panel"])
         self.app = app
         self.project = app.document.project
         self.original = self.project
@@ -21,7 +23,7 @@ class PlanformEditor(tk.Toplevel):
         self.grab_set()
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
-        self.canvas = tk.Canvas(self, background="#091219", highlightthickness=0)
+        self.canvas = tk.Canvas(self, background=palette_for(self)["canvas"], highlightthickness=0)
         self.canvas.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         panel = ttk.Frame(self, padding=12)
         panel.grid(row=0, column=1, sticky="nsew")
@@ -65,7 +67,7 @@ class PlanformEditor(tk.Toplevel):
             ttk.Entry(row, textvariable=var, width=14).pack(side="right")
         ttk.Button(panel, text="Import custom tip CSV...", command=self.import_tip).pack(fill="x", pady=4)
         self.error = tk.StringVar()
-        ttk.Label(panel, textvariable=self.error, foreground="#ed9e78", wraplength=330).pack(fill="x")
+        ttk.Label(panel, textvariable=self.error, style="Warning.TLabel", wraplength=330).pack(fill="x")
         actions = ttk.Frame(self, padding=10)
         actions.grid(row=1, column=0, columnspan=2, sticky="ew")
         ttk.Label(actions, text="Smooth distributions are sampled into ruled CAD surfaces. Add stations in the Stations tab.").pack(side="left")
@@ -167,12 +169,12 @@ class PlanformEditor(tk.Toplevel):
                 self.canvas.create_image(*screen((reference.radial_center_mm, reference.chord_center_mm)), image=self._reference_photo)
             except ValueError as exc:
                 self.error.set(str(exc))
-        self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="" if reference and reference.visible else "#152c31", outline="#9cddd1", width=2)
+        self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="" if reference and reference.visible else palette_for(self)["profile"], outline=palette_for(self)["accent"], width=2)
         from .tips import apply_tip
         control_stations=apply_tip(project,project.stations)[:len(project.stations)]
         for station in control_stations:
             endpoints = [(station.radius_fraction*project.span_mm+tip_radial_offset(project, station.radius_fraction, i), x)
                          for i, x in enumerate(edge_positions(station))]
-            self.canvas.create_line(*[v for p in endpoints for v in screen(p)], fill="#4a7278", dash=(3, 4))
-        self.canvas.create_text(20, 20, anchor="nw", text="ROOT → TIP  |  UNTWiSTED PLANFORM".upper(), fill="#a9b9c5")
-        self.canvas.create_text(20, height-25, anchor="w", text=f"Span {project.span_mm/self.factor:.5g} {project.display_units}  ·  {len(effective_stations(project))} loft sections", fill="#a9b9c5")
+            self.canvas.create_line(*[v for p in endpoints for v in screen(p)], fill=palette_for(self)["line"], dash=(3, 4))
+        self.canvas.create_text(20, 20, anchor="nw", text="ROOT → TIP  |  UNTWiSTED PLANFORM".upper(), fill=palette_for(self)["muted"])
+        self.canvas.create_text(20, height-25, anchor="w", text=f"Span {project.span_mm/self.factor:.5g} {project.display_units}  ·  {len(effective_stations(project))} loft sections", fill=palette_for(self)["muted"])

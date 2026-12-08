@@ -1,3 +1,4 @@
+from .theme import palette_for
 from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk, filedialog
@@ -7,6 +8,7 @@ from .reference import import_reference
 class ReferenceEditor(tk.Toplevel):
     def __init__(self, owner):
         super().__init__(owner)
+        self.configure(background=palette_for(self)["panel"])
         self.owner = owner
         self.reference = owner.project.reference_image
         self.factor = owner.factor
@@ -28,7 +30,7 @@ class ReferenceEditor(tk.Toplevel):
         self.visible = tk.BooleanVar(value=True)
         ttk.Checkbutton(body, text="Show reference", variable=self.visible).pack(anchor="w", pady=6)
         self.error = tk.StringVar()
-        ttk.Label(body, textvariable=self.error, foreground="#ed9e78", wraplength=500).pack(fill="x")
+        ttk.Label(body, textvariable=self.error, style="Warning.TLabel", wraplength=500).pack(fill="x")
         ttk.Button(body, text="Apply reference to draft", command=self.apply).pack(fill="x", pady=6)
         ttk.Button(body, text="Remove reference from draft", command=self.remove).pack(fill="x", pady=4)
         self.protocol("WM_DELETE_WINDOW", self.close)

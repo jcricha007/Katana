@@ -1,3 +1,4 @@
+from .theme import palette_for
 from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk
@@ -7,6 +8,7 @@ from .hardware import RotorHardware
 class HardwareEditor(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
+        self.configure(background=palette_for(self)["panel"])
         self.app=app
         self.original=app.document.project
         self.factor=25.4 if self.original.display_units=="in" else 1
@@ -26,7 +28,7 @@ class HardwareEditor(tk.Toplevel):
             self.values[key]=tk.StringVar(value=repr(getattr(hardware,key)/self.factor))
             ttk.Entry(row,textvariable=self.values[key],width=15).pack(side="right")
         self.error=tk.StringVar()
-        ttk.Label(body,textvariable=self.error,foreground="#ed9e78",wraplength=520).pack(fill="x",pady=8)
+        ttk.Label(body,textvariable=self.error,style="Warning.TLabel",wraplength=520).pack(fill="x",pady=8)
         ttk.Button(body,text="Apply hardware",command=self.apply).pack(fill="x")
         ttk.Button(body,text="Cancel",command=self.destroy).pack(fill="x",pady=5)
 

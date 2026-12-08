@@ -1,3 +1,4 @@
+from .theme import palette_for
 from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk, filedialog
@@ -7,6 +8,7 @@ from .polars import import_polars
 class PolarEditor(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
+        self.configure(background=palette_for(self)["panel"])
         self.app=app;self.original=app.document.project;self.table=self.original.polar_data
         self.title("Katana | Aerodynamic polar data")
         self.geometry("760x620");self.minsize(700,580)
@@ -23,9 +25,9 @@ class PolarEditor(tk.Toplevel):
             ttk.Label(row,text=label).pack(side="left");ttk.Entry(row,textvariable=var,width=20).pack(side="right")
         self.clamp=tk.BooleanVar(value=self.table.allow_re_mach_clamp if self.table else False)
         ttk.Checkbutton(body,text="Allow Reynolds/Mach boundary clamping with a result warning (angle extrapolation stays disabled)",variable=self.clamp).pack(anchor="w",pady=8)
-        self.canvas=tk.Canvas(body,height=190,background="#091219",highlightthickness=0);self.canvas.pack(fill="both",expand=True)
+        self.canvas=tk.Canvas(body,height=190,background=palette_for(self)["canvas"],highlightthickness=0);self.canvas.pack(fill="both",expand=True)
         self.canvas.bind("<Configure>",lambda event:self.draw())
-        self.error=tk.StringVar();ttk.Label(body,textvariable=self.error,foreground="#ed9e78",wraplength=710).pack(fill="x",pady=6)
+        self.error=tk.StringVar();ttk.Label(body,textvariable=self.error,style="Warning.TLabel",wraplength=710).pack(fill="x",pady=6)
         ttk.Button(body,text="Apply polar data",command=self.apply).pack(fill="x",pady=3)
         ttk.Button(body,text="Remove data and use assumed linear lift",command=self.remove).pack(fill="x",pady=3)
         self.refresh()
@@ -67,11 +69,11 @@ class PolarEditor(tk.Toplevel):
         axes=self.table.interpolator.axes
         rows=[row for row in self.table.rows if row[:3]==tuple(axis[0] for axis in axes[:3])]
         width=max(300,self.canvas.winfo_width());height=max(140,self.canvas.winfo_height())
-        for index,label,color in ((4,"CL","#8edccd"),(5,"CD","#eab777")):
+        for index,label,color in ((4,"CL",palette_for(self)["accent"]),(5,"CD",palette_for(self)["chart_secondary"])):
             left=(index-4)*width/2+35;right=left+width/2-60
             low=min(0,min(row[index] for row in rows));high=max(row[index] for row in rows)
             span=max(.001,high-low)
             points=[(left+(row[3]-axes[3][0])/(axes[3][-1]-axes[3][0])*(right-left),height-25-(row[index]-low)/span*(height-65)) for row in rows]
             self.canvas.create_line(*[v for point in points for v in point],fill=color,width=2)
             self.canvas.create_text(left,15,text=f"{label}: {low:g}…{high:g}",fill=color,anchor="w")
-        self.canvas.create_text(width/2,height-8,text=f"alpha {axes[3][0]:g}…{axes[3][-1]:g}° | first r/Re/Mach grid slice",fill="#a9b9c5")
+        self.canvas.create_text(width/2,height-8,text=f"alpha {axes[3][0]:g}…{axes[3][-1]:g}° | first r/Re/Mach grid slice",fill=palette_for(self)["muted"])

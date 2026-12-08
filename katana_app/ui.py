@@ -13,11 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 
-PALETTE = {
-    "background": "#171b21", "panel": "#20262e", "raised": "#2a323d",
-    "canvas": "#10161d", "foreground": "#e9edf1", "muted": "#9caebf",
-    "accent": "#76d8c0", "line": "#3c4d5c", "warning": "#f4bc73",
-}
+from .theme import palette_for, configure_style, apply_theme, load_theme, save_theme
 
 
 class ModelViewport(tk.Canvas):
@@ -27,7 +23,7 @@ class ModelViewport(tk.Canvas):
              "Front": (0.0, 0.0), "Side": (math.pi / 2, 0.0)}
 
     def __init__(self, master, **kwargs):
-        super().__init__(master, background=PALETTE["canvas"], highlightthickness=0,
+        super().__init__(master, background=palette_for(master)["canvas"], highlightthickness=0,
                          takefocus=True, **kwargs)
         self.vertices = []
         self.edges = []
@@ -131,44 +127,14 @@ class ModelViewport(tk.Canvas):
             ordered = sorted(self.faces, key=lambda face: sum(projected[i][2] for i in face) / len(face))
             for face in ordered:
                 coordinates = [coordinate for i in face for coordinate in projected[i][:2]]
-                self.create_polygon(*coordinates, fill="#536a76", outline="#344651", width=1, tags=("model",))
+                self.create_polygon(*coordinates, fill=palette_for(self)["solid"], outline=palette_for(self)["solid_outline"], width=1, tags=("model",))
         for start, end in self.edges:
             self.create_line(*projected[start][:2], *projected[end][:2],
-                             fill=PALETTE["accent"] if not self.shaded else "#93b5bd", width=1, tags=("model",))
-        self.create_text(16, height - 18, anchor="w", fill=PALETTE["muted"],
+                             fill=palette_for(self)["accent"] if not self.shaded else palette_for(self)["solid_edge"], width=1, tags=("model",))
+        self.create_text(16, height - 18, anchor="w", fill=palette_for(self)["muted"],
                          text="Left drag: pan    Right drag: orbit    Scroll: zoom    F: fit")
 
 
-def configure_style(root):
-    style = ttk.Style(root)
-    if "clam" in style.theme_names():
-        style.theme_use("clam")
-    root.configure(background=PALETTE["background"])
-    style.configure(".", font=("Segoe UI", 10), background=PALETTE["panel"],
-                    foreground=PALETTE["foreground"], bordercolor=PALETTE["raised"])
-    style.configure("TFrame", background=PALETTE["panel"])
-    style.configure("TLabel", background=PALETTE["panel"], foreground=PALETTE["foreground"])
-    style.configure("Muted.TLabel", foreground=PALETTE["muted"])
-    style.configure("Title.TLabel", font=("Segoe UI", 18, "bold"))
-    style.configure("Section.TLabel", font=("Segoe UI", 11, "bold"))
-    style.configure("TButton", padding=(10, 6), background=PALETTE["raised"])
-    style.map("TButton", background=[("active", "#3c4d5c"), ("disabled", "#252b33")],
-              foreground=[("disabled", "#697887")])
-    style.configure("TEntry", fieldbackground="#151c24", foreground=PALETTE["foreground"], padding=5)
-    style.configure("TCombobox", fieldbackground="#151c24", foreground=PALETTE["foreground"], padding=4)
-    style.map("TCombobox", fieldbackground=[("readonly", "#151c24")],
-              foreground=[("readonly", PALETTE["foreground"])])
-    style.configure("Treeview", background="#151c24", fieldbackground="#151c24",
-                    foreground=PALETTE["foreground"], rowheight=25, borderwidth=0)
-    style.configure("Treeview.Heading", background=PALETTE["raised"], padding=5)
-    style.map("Treeview", background=[("selected", "#34594f")])
-    style.configure("TLabelframe", background=PALETTE["panel"])
-    style.configure("TLabelframe.Label", background=PALETTE["panel"], foreground=PALETTE["foreground"])
-    style.configure("TNotebook", background=PALETTE["panel"], borderwidth=0)
-    style.configure("TNotebook.Tab", background=PALETTE["raised"], foreground=PALETTE["muted"], padding=(12, 7))
-    style.map("TNotebook.Tab", background=[("selected", "#34594f"), ("active", "#3c4d5c")],
-              foreground=[("selected", PALETTE["foreground"]), ("active", PALETTE["foreground"])])
-    return style
 
 
 class KatanaWindow(ttk.Frame):
@@ -179,13 +145,15 @@ class KatanaWindow(ttk.Frame):
     STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
     PRESETS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-blade"}
 
-    def __init__(self, master, document=None):
+    def __init__(self, master, document=None, *, preferences_path=None):
         from .session import Document
         from .jobs import BackgroundJobs
         self.document = document or Document()
         self.jobs = BackgroundJobs()
         self.root = master
-        configure_style(master)
+        self.preferences_path = preferences_path
+        self.theme_var = tk.StringVar(master, value=load_theme(preferences_path).title())
+        configure_style(master, self.theme_var.get().lower())
         super().__init__(master, padding=0)
         self.pack(fill="both", expand=True)
         self.root.title("KATANA | Rotor Design")
@@ -213,6 +181,7 @@ class KatanaWindow(ttk.Frame):
                                                  if v == self.document.project.family), "Helicopter blade"))
         self._build_menu()
         self._build_layout()
+        apply_theme(master, self.theme_var.get().lower())
         self._bind_shortcuts()
         self._sync_fields()
         self.refresh_preview(fit=True)
@@ -220,6 +189,17 @@ class KatanaWindow(ttk.Frame):
         self.root.protocol("WM_DELETE_WINDOW", self.request_close)
         self._poll_timer = self.after(100, self._poll_jobs)
         self._autosave_timer = self.after(30000, self._autosave)
+
+    def change_theme(self):
+        mode = self.theme_var.get().lower()
+        apply_theme(self.root, mode)
+        self._draw_loading()
+        try:
+            save_theme(mode, self.preferences_path)
+        except OSError as exc:
+            self.status.set(f"{mode.title()} mode applied for this session; preference could not be saved: {exc}")
+        else:
+            self.status.set(f"{mode.title()} mode")
 
     def _build_menu(self):
         menu = tk.Menu(self.root)
@@ -244,6 +224,9 @@ class KatanaWindow(ttk.Frame):
         view.add_command(label="Fit model", command=lambda: self.viewport.fit())
         for name in ModelViewport.VIEWS:
             view.add_command(label=name, command=lambda value=name: self.viewport.set_view(value))
+        view.add_separator()
+        for mode in ("Dark", "Light"):
+            view.add_radiobutton(label=mode + " mode", variable=self.theme_var, value=mode, command=self.change_theme)
         menu.add_cascade(label="View", menu=view)
         export = tk.Menu(menu, tearoff=False)
         export.add_command(label="STEP solid…", command=self.export_step)
@@ -269,6 +252,10 @@ class KatanaWindow(ttk.Frame):
         self._button(header, "Undo", self.undo, "undo")
         self._button(header, "Redo", self.redo, "redo")
         self._button(header, "Export STEP", self.export_step, "step", side="right")
+        theme = ttk.Combobox(header, textvariable=self.theme_var, values=("Dark", "Light"), state="readonly", width=6)
+        theme.pack(side="right", padx=8)
+        theme.bind("<<ComboboxSelected>>", lambda _event: self.change_theme())
+        ttk.Label(header, text="Theme", style="Muted.TLabel").pack(side="right")
         body = ttk.Panedwindow(self, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8)
         rail = ttk.Frame(body, padding=12, width=200)
@@ -308,7 +295,7 @@ class KatanaWindow(ttk.Frame):
         self.viewport.pack(fill="both", expand=True)
         self.geometry_note = tk.StringVar(value="Section preview · mounting bores shown as outlines")
         ttk.Label(center, textvariable=self.geometry_note, style="Muted.TLabel", padding=(8, 4)).pack(fill="x")
-        ttk.Label(center, textvariable=self.warning, foreground=PALETTE["warning"], padding=8, wraplength=600).pack(fill="x")
+        ttk.Label(center, textvariable=self.warning, style="Warning.TLabel", padding=8, wraplength=600).pack(fill="x")
         self.results_frame = ttk.Frame(center, padding=8)
         self.results_frame.pack(fill="x")
         self.result_summary = tk.StringVar(value="No analysis yet. Set an operating point, then run BEMT.")
@@ -319,7 +306,7 @@ class KatanaWindow(ttk.Frame):
             self.result_table.heading(key, text=label)
             self.result_table.column(key, width=width, stretch=True)
         self.result_table.bind("<<TreeviewSelect>>", self._result_selected)
-        self.loading_plot = tk.Canvas(self.results_frame, background=PALETTE["canvas"],
+        self.loading_plot = tk.Canvas(self.results_frame, background=palette_for(self)["canvas"],
                                       height=100, highlightthickness=0)
         self.loading_plot.bind("<Configure>", lambda _event: self._draw_loading())
         self._plot_result = None
@@ -329,7 +316,8 @@ class KatanaWindow(ttk.Frame):
         for name, label in (("blade", "Blade"), ("stations", "Stations"), ("operating", "Analysis"), ("exports", "Export")):
             outer = ttk.Frame(self.notebook)
             self.notebook.add(outer, text=label)
-            canvas = tk.Canvas(outer, background=PALETTE["panel"], highlightthickness=0, width=365)
+            canvas = tk.Canvas(outer, background=palette_for(self)["panel"], highlightthickness=0, width=365)
+            canvas.theme_role = "panel"
             scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
             canvas.configure(yscrollcommand=scrollbar.set)
             scrollbar.pack(side="right", fill="y")
@@ -435,8 +423,8 @@ class KatanaWindow(ttk.Frame):
         ttk.Button(page, text="Import CFD result…", command=self.import_cfd).pack(fill="x", pady=4)
         ttk.Button(page, text="Compare latest BEMT / CFD", command=self.compare_results).pack(fill="x", pady=4)
         self._button(page, "Cancel running job", self.cancel_job, "cancel", side="top", fill="x", pady=4)
-        self.analysis_details = tk.Text(page, height=14, width=38, wrap="word", background="#151c24",
-                                        foreground=PALETTE["foreground"], relief="flat", padx=8, pady=8)
+        self.analysis_details = tk.Text(page, height=14, width=38, wrap="word", background=palette_for(self)["field"],
+                                        foreground=palette_for(self)["foreground"], relief="flat", padx=8, pady=8)
         self.analysis_details.pack(fill="both", expand=True, pady=12)
         self.analysis_details.configure(state="disabled")
 
@@ -987,16 +975,16 @@ class KatanaWindow(ttk.Frame):
         points = [(row.get("radius_fraction"), row.get("dthrust_n")) for row in stations]
         points = [(x, y) for x, y in points if isinstance(x, (float, int)) and isinstance(y, (float, int))]
         if len(points) < 2:
-            canvas.create_text(12, 20, anchor="w", fill=PALETTE["muted"], text="Spanwise thrust loading appears after a BEMT run.")
+            canvas.create_text(12, 20, anchor="w", fill=palette_for(self)["muted"], text="Spanwise thrust loading appears after a BEMT run.")
             return
         width, height = max(canvas.winfo_width(), 100), max(canvas.winfo_height(), 80)
         ymin, ymax = min(0, min(y for _, y in points)), max(y for _, y in points)
         scale = max(ymax - ymin, 1e-9)
-        canvas.create_line(40, 15, 40, height - 22, width - 12, height - 22, fill=PALETTE["line"])
+        canvas.create_line(40, 15, 40, height - 22, width - 12, height - 22, fill=palette_for(self)["line"])
         coordinates = [(40 + x * (width - 52), height - 22 - (y - ymin) / scale * (height - 42)) for x, y in points]
-        canvas.create_line(*[value for point in coordinates for value in point], fill=PALETTE["accent"], width=2)
-        canvas.create_text(46, 8, anchor="nw", fill=PALETTE["muted"], text="Annular thrust (N)")
-        canvas.create_text(width - 12, height - 8, anchor="e", fill=PALETTE["muted"], text="r/R   1.0")
+        canvas.create_line(*[value for point in coordinates for value in point], fill=palette_for(self)["accent"], width=2)
+        canvas.create_text(46, 8, anchor="nw", fill=palette_for(self)["muted"], text="Annular thrust (N)")
+        canvas.create_text(width - 12, height - 8, anchor="e", fill=palette_for(self)["muted"], text="r/R   1.0")
 
     def _result_selected(self, _event=None):
         selection = self.result_table.selection()

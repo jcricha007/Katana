@@ -1,4 +1,5 @@
 """Spanwise section assignment with embedded coordinates and draft acceptance."""
+from .theme import palette_for
 from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk, filedialog
@@ -10,6 +11,7 @@ from .model import AirfoilSection, import_airfoil
 class AirfoilEditor(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
+        self.configure(background=palette_for(self)["panel"])
         self.app = app
         self.original = self.project = app.document.project
         self.title("Katana | Spanwise airfoils")
@@ -41,11 +43,11 @@ class AirfoilEditor(tk.Toplevel):
         ttk.Button(row, text="Assign parametric profile", command=self.assign_parametric).pack(side="left", padx=4)
         ttk.Button(row, text="Import DAT at r/R...", command=self.import_profile).pack(side="left", padx=4)
         ttk.Button(row, text="Remove selected", command=self.remove).pack(side="left", padx=4)
-        self.canvas = tk.Canvas(body, background="#091219", height=170, highlightthickness=0)
+        self.canvas = tk.Canvas(body, background=palette_for(self)["canvas"], height=170, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True, pady=10)
         self.canvas.bind("<Configure>", lambda event: self.draw())
         self.error = tk.StringVar()
-        ttk.Label(body, textvariable=self.error, foreground="#ed9e78", wraplength=760).pack(fill="x")
+        ttk.Label(body, textvariable=self.error, style="Warning.TLabel", wraplength=760).pack(fill="x")
         ttk.Label(body, text="Parametric profiles use a parabolic camber line with a vertical 12%-class reference thickness law.\nTE thickness is scaled by station t/c. These profiles do not include aerodynamic polar data.", wraplength=760).pack(fill="x", pady=6)
         row = ttk.Frame(body)
         row.pack(fill="x")
@@ -127,7 +129,7 @@ class AirfoilEditor(tk.Toplevel):
         points = profile.coordinates
         width, height = max(200, self.canvas.winfo_width()), max(100, self.canvas.winfo_height())
         scale = min(width-70, (height-35)/max(.25, max(y for x,y in points)-min(y for x,y in points)))
-        self.canvas.create_line(30, height/2, width-30, height/2, fill="#344b57", dash=(4, 4))
+        self.canvas.create_line(30, height/2, width-30, height/2, fill=palette_for(self)["line"], dash=(4, 4))
         self.canvas.create_polygon(*[v for x,y in points for v in (width/2+(x-.5)*scale, height/2-y*scale)],
-            outline="#9cddd1", fill="#152c31", width=2)
-        self.canvas.create_text(12, 12, text="Reference profile before station t/c scaling", fill="#a9b9c5", anchor="nw")
+            outline=palette_for(self)["accent"], fill=palette_for(self)["profile"], width=2)
+        self.canvas.create_text(12, 12, text="Reference profile before station t/c scaling", fill=palette_for(self)["muted"], anchor="nw")
