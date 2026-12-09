@@ -14,6 +14,18 @@ The seven foundation milestones below record the existing work. Analysis milesto
 
 These are planned increments unless explicitly marked implemented. See [starred repository review](STARRED_REPOSITORY_REVIEW.md) for supporting projects.
 
+### Starred-repository integration increment
+
+Implemented as a reviewable PR stack, without expanding numerical analysis:
+
+- Curved swept blade as a selectable starting preset, with editable stations and the existing CAD path.
+- OpenVSP station/airfoil reconstruction package; no solver integration or claim of exact receiver loft equivalence.
+- Single-blade manufacturing package with independently checked finished and stock STEP, full-scale construction profiles, hole table, BOM and setup datums. Normal machining allowances, sacrificial supports and fixtures remain open.
+- nTop profile/section/rail CSVs and checked STEP/BREP, plus optional NVIDIA converter/validator invocation. Live receiver acceptance remains open.
+- User-supplied STL/STEP inspection with explicit units, bounded parsing and current-design envelope comparison. No asset redistribution, mesh repair or automatic registration.
+
+Each package retains source geometry and pose identity and publishes only as a new complete folder. These increments partially deliver milestones 2 and 4; they do not complete mold design, dimensioned manufacturing drawings, toolpaths or release acceptance.
+
 ## Milestones and acceptance
 
 | Milestone | Foundation implemented in 0.2 | Acceptance work that follows |

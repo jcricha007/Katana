@@ -50,6 +50,10 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stepPath -PathType Leaf)) {
         throw "The frozen STEP export failed. The bundle must not be distributed."
     }
+    $designAcceptance = Join-Path $smokePath "design-manufacturing"
+    & $Python (Join-Path $PSScriptRoot "Check-Distribution.py") --executable $executable --output $designAcceptance
+    if ($LASTEXITCODE -ne 0) { throw "Frozen design/manufacturing acceptance failed. Retain logs at $designAcceptance." }
+    Copy-Item -LiteralPath (Join-Path $designAcceptance "acceptance.json") -Destination (Join-Path $distPath "Katana\acceptance.json")
     Write-Host "Windows bundle: $distPath\Katana"
     Write-Host "Frozen CLI/CAD smoke outputs: $smokePath"
     Write-Host "Distribute the entire Katana folder, including _internal."

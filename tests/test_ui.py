@@ -48,6 +48,36 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertIn("OpenVSP blade exchange created", self.app.status.get())
         self.assertEqual(self.app.document.project, original)
 
+    def test_reference_inspection_is_read_only_and_shows_captured_units(self):
+        from tests.test_reference_geometry import binary_stl, cube_triangles
+        source = Path(self.folder.name) / "cube.stl"
+        payload = binary_stl(cube_triangles())
+        source.write_bytes(payload)
+        original = self.app.document.project
+        with patch("katana_app.reference_inspector.show_reference_report") as show:
+            self.assertTrue(self.app.inspect_reference(source, units="in"))
+            self._wait_worker()
+        report = show.call_args.args[1]
+        self.assertEqual(report["extents_mm"], [25.4] * 3)
+        self.assertEqual(report["comparison"]["geometry_hash"], original.geometry_hash())
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(source.read_bytes(), payload)
+        self.assertIn("Reference inspection complete", self.app.status.get())
+
+    def test_reference_cancel_and_changed_collective_do_not_show_wrong_comparison(self):
+        from tests.test_reference_geometry import binary_stl, cube_triangles
+        with patch("katana_app.reference_inspector.choose_reference_request", return_value=None):
+            self.assertFalse(self.app.inspect_reference())
+        self.assertFalse(self.app.jobs.busy)
+        source = Path(self.folder.name) / "cube.stl"
+        source.write_bytes(binary_stl(cube_triangles()))
+        with patch("katana_app.reference_inspector.show_reference_report") as show:
+            self.assertTrue(self.app.inspect_reference(source, units="mm"))
+            self.app.document.operating_point = replace(self.app.document.operating_point, collective_deg=6)
+            self._wait_worker()
+        show.assert_not_called()
+        self.assertIn("earlier design", self.app.status.get())
+
     def _when_manufacturing_dialog_opens(self, action):
         def interact():
             dialog = next(widget for widget in self.root.winfo_children()

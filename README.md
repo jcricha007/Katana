@@ -10,6 +10,9 @@ The editor follows the HELIX workflow: parameters beside a live model, explicit 
 - A Tk desktop with wireframe and shaded inspection, pan/orbit/zoom, standard views, project Open/Save/Save As, undo/redo, and metric/imperial input.
 - Versioned `.katana` project files. Canonical lengths remain in millimeters; display units do not rescale the saved design. Legacy version-1/2 `.katana.json` parameter files migrate on opening.
 - STEP solids produced by Gmsh/OpenCASCADE, then read back independently before the final file is published. Export checks body count, dimensions, and volume.
+- Design packages for OpenVSP reconstruction and nTop/USD BRep handoff, with explicit units, coordinate frames and source revision hashes.
+- Single-blade manufacturing preparation: checked finished and stock STEP files, full-scale SVG/DXF construction templates, setup datums, hole tables and BOM.
+- Read-only STL/STEP reference inspection with explicit STL units and envelope comparison to the current design.
 - Preliminary hover BEMT with saved inputs, convergence reporting, and geometry-linked results. The numerical scope and source provenance are recorded in [BEMT provenance](docs/BEMT_PROVENANCE.md).
 - CFD handoff bundles that identify the geometry revision and operating point. This is the foundation for downstream solves and comparison, not an embedded CFD solver.
 - Background work, dependency diagnostics, automated CAD/UI checks, and a Windows packaging script.
@@ -43,6 +46,10 @@ python -m katana_app sample --preset rc-heli-blade --output helicopter.katana
 python -m katana_app sample --preset curved-swept-blade --output curved-blade.katana
 python -m katana_app validate helicopter.katana
 python -m katana_app export helicopter.katana --step helicopter.step
+python -m katana_app openvsp curved-blade.katana --output curved-openvsp
+python -m katana_app manufacturing curved-blade.katana --output curved-manufacturing --stock-margin-mm 3
+python -m katana_app cad-handoff curved-blade.katana --output curved-cad-handoff
+python -m katana_app reference reference.stl --units mm --project curved-blade.katana --output reference-report.json
 python -m katana_app sample --preset fpv-tri-blade --output propeller.katana
 python -m katana_app analyze propeller.katana --output propeller-analysis.json
 python -m katana_app cfd propeller.katana --output propeller-cfd
@@ -73,7 +80,7 @@ Build a Windows executable bundle from a Windows Python environment:
 .\scripts\Build-Windows.ps1 -Python .\.venv\Scripts\python.exe
 ```
 
-The build includes the Gmsh DLL and runs dependency, project, and STEP-export checks against the frozen executable. Distribute the entire `dist\windows\Katana` folder. The console remains available for CLI commands and diagnostics. The GitHub Actions workflow can also build this artifact with the manual `build_windows` option. A packaging script is not evidence that a particular artifact has passed acceptance; retain its run logs when preparing a release.
+The build includes the Gmsh DLL and runs dependency, project, and STEP-export checks against the frozen executable. Distribute the entire `dist\windows\Katana` folder. The console remains available for CLI commands and diagnostics. Pull-request CI builds and checks the frozen design/manufacturing commands. The workflow can also build this artifact with the manual `build_windows` option. A packaging script is not evidence that a particular artifact has passed acceptance; retain its run logs when preparing a release.
 
 See [architecture](docs/ARCHITECTURE.md) for module boundaries and [build plan](docs/BUILD_PLAN.md) for remaining acceptance work.
 
@@ -83,6 +90,20 @@ See [architecture](docs/ARCHITECTURE.md) for module boundaries and [build plan](
 Choose **Starting geometry > Curved swept blade** for the curved outer planform and angled tip from the earlier design study. This single 325 mm blade has seven editable stations, smooth sampled sweep/chord transitions, a -25 degree tip rake, and spanwise camber. It uses illustrative dimensions, not a calibrated reconstruction of the reference photograph. The selector creates a new project and preserves the existing unsaved-design confirmation. The same preset is available as `curved-swept-blade` in the CLI and `samples/curved-swept-blade.katana`.
 
 See [starred repository review](docs/STARRED_REPOSITORY_REVIEW.md) for the design/manufacturing shortlist and scope decisions.
+
+### Design and manufacturing packages
+
+Open **CAD & manufacturing** and choose a **Design packages** entry for OpenVSP, manufacturing or nTop/USD output, or use its command in the **Export** menu. Each export captures the accepted geometry and collective pitch, runs in a cancellable worker, and creates a new folder after its checks pass. Manufacturing options use the project's display units; outputs remain in mm. Reference inspection is available from **Export > Inspect reference geometry** and does not change the current blade.
+
+| Starred project | Implemented use | Guide |
+| --- | --- | --- |
+| OpenVSP | Section DATs, station curves and an optional reconstruction script | [OpenVSP exchange](docs/OPENVSP_EXCHANGE.md) |
+| McCloud rotors and National Rotor Testbed | Separate finished/stock geometry, templates and revision-linked build records | [Manufacturing packages](docs/MANUFACTURING.md) |
+| nTopology Utilities-community | Profiles, local sections and leading/trailing rails for external construction | [CAD handoff](docs/CAD_HANDOFF.md) |
+| NVIDIA USD BRep | Checked native BREP plus an optional converter/validator launcher | [CAD handoff](docs/CAD_HANDOFF.md) |
+| Schenk rotor geometries | Source catalog and user-supplied STL/STEP inspection | [Reference inspection](docs/REFERENCE_GEOMETRY.md) |
+
+OpenVSP/nTop/NVIDIA runtimes are optional and are not launched by package export. Representative native OpenVSP geometry and nTop profile imports have been checked; direct OpenVSP Python-binding loading, full nTop blade reconstruction and live NVIDIA conversion remain unvalidated. See the [acceptance record](docs/INTEGRATION_ACCEPTANCE.md). The manufacturing package provides a rectangular stock envelope and sampled construction profiles; molds, fixtures, dimensioned drawings and CAM remain future work. No third-party rotor CAD assets are bundled.
 
 Use **Stations > Edit planform and tip** for edge coordinates, smooth distributions and angled tips. Use **Blade > Spanwise airfoils and camber** for embedded airfoil keyframes. Blade controls also provide helicopter blade count, root offset, precone, azimuth and section twist-axis placement. Open `samples/swept-tip-rotor.katana` for a combined example. Helicopter assemblies can include checked hub/fork/pin hardware; operating collective is captured in STEP and CFD exports. See [design controls and remaining roadmap](docs/DESIGN_UPGRADES.md).
 

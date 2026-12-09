@@ -2,7 +2,19 @@
 
 Reviewed December 8, 2026, from all five pages of [John's stars](https://github.com/jcricha007?tab=stars). The profile displayed 122 stars; pagination exposed 122 public repositories and one additional private entry. Public repository names are inventoried below; the private entry is intentionally unnamed in this repository document.
 
-Method: screen every visible repository title/description, then inspect the README and file listings of the geometry/manufacturing candidates. This is a relevance assessment, not a code audit or proof of manufacturing readiness. No third-party code, CAD models or dependencies were incorporated by this change.
+Method: screen every visible repository title/description, then inspect the README and file listings of the geometry/manufacturing candidates. This is a relevance assessment, not a code audit or proof of manufacturing readiness. The original review added no third-party code, CAD models or dependencies. The follow-on integrations below use original KATANA adapters and engineering workflow patterns; they do not bundle third-party CAD assets.
+
+## Implemented follow-on integrations
+
+| Source | Delivered boundary | Still outside this increment |
+| --- | --- | --- |
+| OpenVSP | [Curve/airfoil exchange and optional reconstruction script](OPENVSP_EXCHANGE.md) through desktop/CLI | Live receiver validation, exact loft equivalence and VSPAERO |
+| McCloud rotors + NRT | [Finished blade/stock STEP, physical-scale templates and build records](MANUFACTURING.md) | Normal allowances, supports, molds, fixtures, dimensioned drawings and CAM |
+| nTopology Utilities-community | [Profile, section and rail CSVs with checked CAD](CAD_HANDOFF.md) | Running native notebooks or validating a live nTop reconstruction |
+| NVIDIA USD BRep | [Checked BREP and opt-in converter/validator launcher](CAD_HANDOFF.md) | Mandatory dependency, second KATANA kernel or live USD acceptance |
+| Schenk rotor geometries | [Source catalog and user-supplied STL/STEP inspection](REFERENCE_GEOMETRY.md) | Redistributed assets, automatic alignment, section extraction or mesh-to-solid conversion |
+
+The curved swept blade is also a selectable default. These packages extend design and manufacturing preparation; the retained analysis scope is unchanged. See [build plan](BUILD_PLAN.md) for the remaining manufacturing milestones.
 
 ## Scope decision
 
@@ -12,7 +24,7 @@ Geometric validity, interference, thickness/clearance checks and export dimensio
 
 ## Highest-value candidates
 
-The proposed uses in this table are recommendations for Katana, not features already integrated.
+The proposed uses in this table record the original recommendations. The implementation table above identifies the delivered subset and its boundaries.
 
 | Repository | Verified material | Recommended Katana use | Priority and constraints |
 | --- | --- | --- | --- |
