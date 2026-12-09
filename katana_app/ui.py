@@ -825,7 +825,13 @@ class KatanaWindow(ttk.Frame):
         if not path:
             return False
         try:
-            self._change_project(replace(self.document.project, airfoil=import_airfoil(path)))
+            airfoil = import_airfoil(path)
+            if self.document.project.airfoil_sections and not messagebox.askyesno(
+                    "Replace spanwise airfoils?",
+                    "Use this imported airfoil across the whole blade? This replaces the spanwise airfoil definitions and can be undone.\n\n"
+                    "To change one section, use Spanwise airfoils and camber.", parent=self.root):
+                return False
+            self._change_project(replace(self.document.project, airfoil=airfoil, airfoil_sections=()))
         except (OSError, ValueError, RuntimeError) as exc:
             messagebox.showerror("Could not import airfoil", str(exc), parent=self.root)
             return False

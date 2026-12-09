@@ -97,7 +97,7 @@ def format_reference_report(report):
     if kind == "step_brep":
         lines.extend(("", "STEP GEOMETRY", f"Solids: {report['solid_count']:,}  |  Faces: {report['face_count']:,}"))
         volume = report.get("volume_mm3")
-        lines.append(f"Solid volume (mm³): {_number(volume)}" if volume is not None else "Solid volume: unavailable (no solids)")
+        lines.append(f"Sum of solid volumes (mm³): {_number(volume)}" if volume is not None else "Solid volume: unavailable (no solids)")
     else:
         topology = report["topology"]
         lines.extend(("", "STL MESH", f"Triangles: {report['triangle_count']:,}  |  Vertices: {report['unique_vertex_count']:,}",

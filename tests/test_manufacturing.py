@@ -3,6 +3,7 @@ from dataclasses import replace
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -11,12 +12,15 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 from katana_app.manufacturing import (
-    ManufacturingOptions, construction_templates, export_manufacturing_bundle,
+    ManufacturingOptions, construction_templates, export_manufacturing_bundle, _template_svg,
 )
-from katana_app.model import Project, OperatingPoint
+from katana_app.airfoils import parametric_airfoil
+from katana_app.geometry import sample_sections
+from katana_app.model import Airfoil, Project, OperatingPoint
 from katana_app.planform import effective_stations
 from katana_app.pose import cad_pose_hash
 from katana_app.session import Document
+from katana_app.tips import TipShape
 
 
 def _cad_available():
@@ -79,6 +83,56 @@ class ManufacturingContractTests(unittest.TestCase):
             cad.assert_not_called()
             self.assertEqual((root/"existing"/"preserved.txt").read_text(),"original")
 
+    def test_global_camber_reports_sampled_thickness_separately_from_design_height(self):
+        airfoil = parametric_airfoil(.08)
+        project = replace(Project.default(), airfoil=airfoil)
+        ordinates = {}
+        for x, z in airfoil.coordinates:
+            ordinates.setdefault(x, []).append(z)
+        ratio = max(max(z)-min(z) for z in ordinates.values()) / (
+            max(z for _, z in airfoil.coordinates)-min(z for _, z in airfoil.coordinates))
+        self.assertLess(ratio, .9)
+        for station, section in zip(effective_stations(project), construction_templates(project)["sections"]):
+            self.assertAlmostEqual(section["thickness_mm"], ratio*station.chord_mm*station.thickness_ratio)
+            self.assertAlmostEqual(section["design_thickness_mm"], station.chord_mm*station.thickness_ratio)
+            self.assertAlmostEqual(section["profile_height_mm"], section["design_thickness_mm"])
+
+    def test_templates_match_cad_samples_and_stay_inside_sheet_at_option_limits(self):
+        for base in (Project.default(), Project.default("curved-swept-blade")):
+            project = replace(base, twist_axis_fraction=.85)
+            samples = sample_sections(project)
+            for options in (ManufacturingOptions(template_spacing_mm=5, template_width_mm=50),
+                            ManufacturingOptions(template_spacing_mm=100, template_width_mm=5000)):
+                with self.subTest(preset=project.name, options=options):
+                    layout = construction_templates(project, options)
+                    self.assertEqual(layout, construction_templates(replace(project, display_units="in"), options))
+                    boxes = []
+                    for station, section, cad in zip(effective_stations(project), layout["sections"], samples):
+                        theta = math.radians(station.twist_deg)
+                        cs, sn = math.cos(theta), math.sin(theta)
+                        axis = (project.twist_axis_fraction-.25)*station.chord_mm
+                        ox, oy = section["sheet_origin_mm"]
+                        for (sx, sy), (cx, _, cz) in zip(section["points_mm"], cad):
+                            x, z = sx-ox-axis, oy-sy
+                            self.assertAlmostEqual(x*cs+z*sn+station.sweep_mm+axis, cx)
+                            self.assertAlmostEqual(-x*sn+z*cs+station.dihedral_mm, cz)
+                            self.assertTrue(0 <= sx <= layout["width_mm"])
+                            self.assertTrue(0 <= sy <= layout["height_mm"])
+                        points = section["points_mm"]
+                        boxes.append((min(x for x,_ in points), min(y for _,y in points),
+                                      max(x for x,_ in points), section["label_mm"][1]+1))
+                    for i, a in enumerate(boxes):
+                        for b in boxes[i+1:]:
+                            self.assertTrue(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
+
+    def test_svg_replaces_xml_invalid_name_characters_without_editing_source(self):
+        name = "Blade\x00\x01\ud800\ufffe <&>"
+        project = replace(Project.default(), name=name)
+        svg = ET.fromstring(_template_svg(project, construction_templates(project)))
+        self.assertEqual(svg.find("{http://www.w3.org/2000/svg}title").text,
+                         "Blade\ufffd\ufffd\ufffd\ufffd <&> - construction profiles")
+        self.assertEqual(project.name, name)
+
 
 @unittest.skipUnless(_cad_available(), "Gmsh is required for manufacturing CAD acceptance")
 class ManufacturingCADTests(unittest.TestCase):
@@ -100,6 +154,11 @@ class ManufacturingCADTests(unittest.TestCase):
         self.assertEqual(report["geometry_hash"],project.geometry_hash())
         self.assertEqual(report["cad_pose_hash"],cad_pose_hash(project,operating))
         self.assertEqual(manifest["stock"]["finished_outside_stock_mm3"],0)
+        self.assertEqual(manifest["package_revision"], 2)
+        with (output/"stations.csv").open(newline="") as stream:
+            station_rows = list(csv.DictReader(stream))
+        self.assertIn("design_thickness_mm", station_rows[0])
+        self.assertGreater(float(station_rows[0]["thickness_mm"]), 0)
         self.assertEqual(Document.open(output/"project.katana").project,project)
         self.assertEqual(Document.open(output/"project.katana").operating_point,operating)
         self.assertEqual(len(manifest["files"]),10)
@@ -131,7 +190,7 @@ class ManufacturingCADTests(unittest.TestCase):
         self.assertAlmostEqual(sum(float(holes[0][f"axis_{axis}"])**2 for axis in "xyz"),1)
         self.assertNotEqual(float(holes[0]["axis_x"]),0)
         svg=ET.parse(output/"section-templates.svg").getroot()
-        self.assertEqual(svg.find("{http://www.w3.org/2000/svg}title").text,"Blade <&> study — construction profiles")
+        self.assertEqual(svg.find("{http://www.w3.org/2000/svg}title").text,"Blade <&> study - construction profiles")
         self.assertTrue(svg.attrib["width"].endswith("mm"))
         self.assertEqual(len(svg.findall(".//{http://www.w3.org/2000/svg}polygon")),report["section_count"])
         dxf=(output/"section-templates.dxf").read_text().splitlines()
@@ -168,3 +227,40 @@ class ManufacturingCADTests(unittest.TestCase):
                 export_manufacturing_bundle(Project.default(),target)
         self.assertEqual((target/"preserved.txt").read_text(),"raced")
         self.assertEqual([p.name for p in self.root.iterdir()],["failed"])
+
+    def test_varied_accepted_sections_tips_and_extreme_poses_remain_inside_stock(self):
+        legacy = Airfoil("Legacy ellipse", tuple((.5+.5*math.cos(2*math.pi*i/80),
+                          .5*math.sin(2*math.pi*i/80)) for i in range(80)), "legacy-ellipse")
+        cases = (
+            (replace(Project.default(), airfoil=parametric_airfoil(.08), twist_axis_fraction=.9,
+                     tip_shape=TipShape(length_mm=10), precone_deg=-30, azimuth_deg=-143,
+                     root_offset_mm=1000), 60, .1),
+            (replace(Project.default("curved-swept-blade"), tip_rake_deg=0, precone_deg=30,
+                     tip_shape=TipShape(mode="custom", length_mm=8,
+                                        custom_points=((0,1,0),(.5,.6,.2),(1,.08,.5))),
+                     azimuth_deg=359, root_offset_mm=5), -60, 500),
+            (replace(Project.default(), airfoil=legacy, twist_axis_fraction=0), 0, 3),
+        )
+        for i, (project, collective, margin) in enumerate(cases):
+            with self.subTest(case=i):
+                target = self.root/f"varied-{i}"
+                original = project.to_dict()
+                export_manufacturing_bundle(project, target, OperatingPoint(collective_deg=collective),
+                                            ManufacturingOptions(stock_margin_mm=margin))
+                manifest = json.loads((target/"manifest.json").read_text())
+                self.assertEqual(manifest["stock"]["finished_outside_stock_mm3"], 0)
+                self.assertEqual(manifest["section_count"], len(effective_stations(project)))
+                self.assertEqual(project.to_dict(), original)
+                for axis in range(3):
+                    self.assertAlmostEqual(manifest["finished"]["bounds_mm"][axis]-
+                                           manifest["stock"]["bounds_mm"][axis], margin, places=5)
+                    self.assertAlmostEqual(manifest["stock"]["bounds_mm"][axis+3]-
+                                           manifest["finished"]["bounds_mm"][axis+3], margin, places=5)
+
+    def test_template_writer_failure_after_cad_removes_staged_files(self):
+        import gmsh
+        with patch("katana_app.manufacturing._template_dxf", side_effect=RuntimeError("injected drawing failure")):
+            with self.assertRaisesRegex(RuntimeError, "drawing failure"):
+                export_manufacturing_bundle(Project.default(), self.root/"failed-drawing")
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertFalse(gmsh.isInitialized())

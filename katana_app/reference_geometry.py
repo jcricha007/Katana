@@ -10,6 +10,7 @@ import hashlib
 import io
 import math
 from pathlib import Path
+import re
 import struct
 import tempfile
 
@@ -18,10 +19,20 @@ MAX_REFERENCE_BYTES = 64 * 1024 * 1024
 MAX_TRIANGLES = 300_000
 MAX_ASCII_LINE_BYTES = 512
 MAX_STEP_REFERENCES = 2_000_000
+MAX_STEP_TOKENS = 6_000_000
+MAX_STEP_NESTING = 64
+MAX_STEP_TOKEN_BYTES = 1024 * 1024
 MAX_STEP_ENTITIES = 200_000
 MAX_STEP_SOLIDS = 512
 MAX_COORDINATE_MM = 100_000_000.0
 STL_UNIT_SCALE = {"mm": 1.0, "in": 25.4, "m": 1000.0}
+_STL_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
+_STEP_TOKEN = re.compile(
+    rb"(?P<space>\s+|/\*.*?\*/)|(?P<string>'(?:''|[^'\x00])*')|"
+    rb'(?P<binary>"[0-3][0-9A-F]*")|(?P<reference>\#[0-9]+)|'
+    rb"(?P<number>[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:E[+-]?[0-9]+)?)|"
+    rb"(?P<enum>\.[A-Z_][A-Z0-9_]*\.)|(?P<name>!?[A-Z_][A-Z0-9_]*)|"
+    rb"(?P<symbol>[(),=;$*])", re.DOTALL)
 
 _SCHENK_URL = "https://github.com/byuflowlab/schenk2020-rotor-geometries"
 REFERENCE_SOURCES = tuple({
@@ -47,6 +58,8 @@ def _read_snapshot(path):
 
 
 def _finite_numbers(values, label):
+    if any(isinstance(v, str) and not _STL_NUMBER.fullmatch(v) for v in values):
+        raise ValueError(f"Invalid {label} number in STL.")
     try:
         numbers = tuple(float(v) for v in values)
     except (ValueError, OverflowError) as exc:
@@ -181,19 +194,152 @@ def _stl_report(data, units):
     }
 
 
+class _StepSyntax:
+    """Bounded Part 21 header/data syntax checks before a permissive CAD reader.
+
+    This checks record syntax and references, not an EXPRESS schema or shape
+    equivalence. External-reference/anchor sections are intentionally unsupported.
+    """
+    def __init__(self, data):
+        self.data = data
+        self.position = self.count = 0
+        self.current = None
+        self.references, self.definitions = set(), set()
+        self.length_units, self.unit_contexts = set(), []
+        self._advance()
+
+    def _advance(self):
+        while self.position < len(self.data):
+            # Bound the regex input too: a giant unterminated string/comment
+            # must not consume unbounded matcher memory before the length check.
+            end = min(len(self.data), self.position + MAX_STEP_TOKEN_BYTES + 1)
+            match = _STEP_TOKEN.match(self.data, self.position, end)
+            if match is None:
+                raise ValueError("Malformed STEP token or unsupported exchange syntax.")
+            self.position = match.end()
+            if match.end() - match.start() > MAX_STEP_TOKEN_BYTES:
+                raise ValueError("STEP token exceeds the inspection budget.")
+            if match.lastgroup == "space":
+                continue
+            self.count += 1
+            if self.count > MAX_STEP_TOKENS:
+                raise ValueError("STEP token count exceeds the inspection budget.")
+            self.current = (match.lastgroup, match.group())
+            return
+        self.current = None
+
+    def _accept(self, value):
+        if self.current is not None and self.current[1] == value:
+            self._advance()
+            return True
+        return False
+
+    def _expect(self, value):
+        if not self._accept(value):
+            raise ValueError("Malformed STEP record or unsupported exchange section.")
+
+    def _reference(self):
+        if self.current is None or self.current[0] != "reference":
+            raise ValueError("Expected a STEP entity reference.")
+        value = int(self.current[1][1:])
+        if value == 0:
+            raise ValueError("STEP entity references must be positive.")
+        self._advance()
+        return value
+
+    def _arguments(self, depth):
+        if depth > MAX_STEP_NESTING:
+            raise ValueError("STEP nesting exceeds the inspection budget.")
+        self._expect(b"(")
+        references = set()
+        if self._accept(b")"):
+            return references
+        while True:
+            if self.current is None:
+                raise ValueError("Incomplete STEP parameter list.")
+            kind, value = self.current
+            if kind == "reference":
+                reference = self._reference()
+                self.references.add(reference)
+                references.add(reference)
+            elif value == b"(":
+                references.update(self._arguments(depth + 1))
+            elif kind == "name":
+                _, nested = self._constructor(depth + 1)
+                references.update(nested)
+            elif kind in {"string", "binary", "number", "enum"} or value in {b"$", b"*"}:
+                self._advance()
+            else:
+                raise ValueError("Malformed STEP parameter.")
+            if self._accept(b")"):
+                return references
+            self._expect(b",")
+
+    def _constructor(self, depth=1):
+        if self.current is None or self.current[0] != "name":
+            raise ValueError("Expected a STEP entity or typed parameter.")
+        name = self.current[1]
+        self._advance()
+        return name, self._arguments(depth)
+
+    def check(self):
+        self._expect(b"HEADER")
+        self._expect(b";")
+        while not self._accept(b"ENDSEC"):
+            self._constructor()
+            self._expect(b";")
+        self._expect(b";")
+        data_sections = 0
+        while self._accept(b"DATA"):
+            data_sections += 1
+            if self.current is not None and self.current[1] == b"(":
+                self._arguments(1)
+            self._expect(b";")
+            while not self._accept(b"ENDSEC"):
+                reference = self._reference()
+                if reference in self.definitions:
+                    raise ValueError("Duplicate STEP entity definition.")
+                self.definitions.add(reference)
+                self._expect(b"=")
+                constructors = []
+                if self._accept(b"("):
+                    constructors.append(self._constructor())
+                    while not self._accept(b")"):
+                        constructors.append(self._constructor())
+                else:
+                    constructors.append(self._constructor())
+                self._expect(b";")
+                names = {name for name, _ in constructors}
+                if b"LENGTH_UNIT" in names and names.intersection({b"SI_UNIT", b"CONVERSION_BASED_UNIT"}):
+                    self.length_units.add(reference)
+                self.unit_contexts.extend(refs for name, refs in constructors if name == b"GLOBAL_UNIT_ASSIGNED_CONTEXT")
+            self._expect(b";")
+        if not data_sections or self.current is not None:
+            raise ValueError("STEP inspection requires embedded HEADER and DATA sections only.")
+        if self.references - self.definitions:
+            raise ValueError("STEP contains undefined entity references.")
+        if not self.unit_contexts or any(not refs.intersection(self.length_units) for refs in self.unit_contexts):
+            raise ValueError("STEP requires an explicit assigned length unit; implicit scale is not accepted.")
+
+
 def _step_report(data):
     if not data.lstrip().startswith(b"ISO-10303-21;") or not data.rstrip().endswith(b"END-ISO-10303-21;"):
         raise ValueError("Reference is not a complete STEP Part 21 exchange file.")
     if data.count(b"#") > MAX_STEP_REFERENCES:
         raise ValueError("STEP reference count exceeds the inspection budget.")
+    _StepSyntax(data.strip()[len(b"ISO-10303-21;"):-len(b"END-ISO-10303-21;")]).check()
     from .geometry import _KERNEL_LOCK, _initialize, _load_gmsh, _measure_bodies
     gmsh = _load_gmsh()
     # Inspect the captured bytes, not a path that might change after hashing.
     with _KERNEL_LOCK, tempfile.TemporaryDirectory(prefix="katana-reference-") as folder:
         snapshot = Path(folder) / "reference.step"
         snapshot.write_bytes(data)
-        _initialize(gmsh)
+        # An initialization failure after opening Gmsh still owns that session.
+        # Refuse a pre-existing session before entering cleanup ownership.
+        if gmsh.isInitialized():
+            raise RuntimeError("The CAD kernel is already in use. Run Katana CAD jobs in an isolated worker.")
         try:
+            _initialize(gmsh)
             gmsh.model.add("katana-reference-inspection")
             gmsh.model.occ.importShapes(str(snapshot), highestDimOnly=False)
             gmsh.model.occ.synchronize()
@@ -214,14 +360,17 @@ def _step_report(data):
                 "bounds_mm": bounds, "solid_count": len(solids),
                 "face_count": len(gmsh.model.getEntities(2)), "entity_count": len(entities),
                 "volume_mm3": volume, "bodies": bodies,
+                "volume_definition": "Sum of individual solid volumes; overlaps are not removed",
                 "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
                 "validation": "Imported entities; positive-volume and paired-boundary checks for every solid",
                 "warnings": (["No volume solids were imported; this reference is not a solid model."] if not solids else [])
                             + ["STEP units were read by OpenCASCADE and normalized to millimetres.",
+                               "Reported volume sums imported solids; overlapping bodies are not fused or subtracted.",
                                "No automatic alignment, feature recovery or manufacturing suitability test was performed."],
             }
         finally:
-            gmsh.finalize()
+            if gmsh.isInitialized():
+                gmsh.finalize()
 
 
 def inspect_reference_geometry(path, units="mm", project=None, operating_point=None):
@@ -236,7 +385,7 @@ entity budgets cannot impose a wall-clock limit on the external CAD kernel.
     extension = path.suffix.lower()
     if extension not in (".stl", ".step", ".stp"):
         raise ValueError("Reference inspection supports .stl, .step and .stp files.")
-    if units not in STL_UNIT_SCALE:
+    if not isinstance(units, str) or units not in STL_UNIT_SCALE:
         raise ValueError("Reference units must be mm, in or m.")
     if extension != ".stl" and units != "mm":
         raise ValueError("STEP uses embedded units; do not apply an STL unit override.")

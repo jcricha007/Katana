@@ -40,7 +40,8 @@ def _digest(path):
 def _csv(path, header, rows):
     with Path(path).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(header)
+        if header is not None:
+            writer.writerow(header)
         for row in rows:
             writer.writerow(format(value, ".17g") if isinstance(value, float) else value for value in row)
 
@@ -86,7 +87,7 @@ def _step_to_brep(step_path, brep_path, step_report, span_mm):
 
 # This original launcher is shipped with each handoff; it needs Python + pxr and
 # the separately built NVIDIA converter, but no Katana installation.
-USD_LAUNCHER = '''"""Explicitly convert this package's checked BREP with NVIDIA's occt_to_usd.
+USD_LAUNCHER = r'''"""Explicitly convert this package's checked BREP with NVIDIA's occt_to_usd.
 
 Requires a source-built converter, geometry validator, omniSolid schema plugin,
 and Python pxr. Receiver comparison with the source CAD is still required.
@@ -96,8 +97,18 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import tempfile
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def convert(converter, validator, output, plugin_path=None):
@@ -118,11 +129,7 @@ def convert(converter, validator, output, plugin_path=None):
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
     source = bundle / "geometry.brep"
     expected = manifest["files"]["geometry.brep"]["sha256"]
-    digest = hashlib.sha256()
-    with source.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != expected:
+    if sha256_file(source) != expected:
         raise ValueError("BREP checksum differs from the captured export.")
     env = os.environ.copy()
     if plugin_path is not None:
@@ -138,7 +145,11 @@ def convert(converter, validator, output, plugin_path=None):
         raise RuntimeError("Run with a Python environment containing OpenUSD pxr.") from exc
     with tempfile.TemporaryDirectory(prefix=".katana-usd-", dir=output.parent) as folder:
         staged = Path(folder) / ("geometry" + output.suffix.lower())
-        result = subprocess.run([str(executable), str(source), str(staged)],
+        captured_source = Path(folder) / "geometry.brep"
+        shutil.copyfile(source, captured_source)
+        if sha256_file(captured_source) != expected:
+            raise ValueError("BREP changed while capturing the conversion input.")
+        result = subprocess.run([str(executable), str(captured_source), str(staged)],
                                 cwd=bundle, env=env, check=False, timeout=300,
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
@@ -147,26 +158,36 @@ def convert(converter, validator, output, plugin_path=None):
         if not staged.is_file() or staged.stat().st_size == 0:
             raise RuntimeError("The converter did not produce a USD file.")
         stage = Usd.Stage.Open(str(staged))
-        if not stage or not any(str(prim.GetTypeName()) == "BrepArray" for prim in stage.Traverse()):
-            raise RuntimeError("Converted USD contains no BrepArray geometry.")
-        if not UsdGeom.SetStageMetersPerUnit(stage, .001) or not UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z):
-            raise RuntimeError("Could not author millimetre/Z-up USD metadata.")
-        if not stage.GetRootLayer().Save():
-            raise RuntimeError("Could not save USD stage metadata.")
-        del stage
+        try:
+            if not stage or not any(str(prim.GetTypeName()) == "BrepArray" for prim in stage.Traverse()):
+                raise RuntimeError("Converted USD contains no BrepArray geometry.")
+            if not UsdGeom.SetStageMetersPerUnit(stage, .001) or not UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z):
+                raise RuntimeError("Could not author millimetre/Z-up USD metadata.")
+            if not stage.GetRootLayer().Save():
+                raise RuntimeError("Could not save USD stage metadata.")
+        finally:
+            # USDC stages may keep the file mapped on Windows, including when
+            # metadata checks fail. Release it before validation or cleanup.
+            stage = None
         validation = subprocess.run([str(checker), str(staged), "--level", "2"],
                                     cwd=bundle, env=env, check=False, timeout=300,
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         if validation.returncode:
             raise RuntimeError("brep_geometry_validator failed: " + (validation.stderr or validation.stdout)[-3000:])
+        summaries = re.findall(r"^BREP_GEOMETRY file=.+ breps=(\d+) invalid=(\d+) checksFailed=(\d+)\s*$",
+                               validation.stdout, re.MULTILINE)
+        if len(summaries) != 1 or int(summaries[0][0]) < 1 or summaries[0][1:] != ("0", "0"):
+            raise RuntimeError("Geometry validator returned no clean, nonempty BREP_GEOMETRY summary.")
         if os.name == "nt":
             os.rename(staged, output)
         else:
             os.link(staged, output)
     return {"output": str(output), "geometry_hash": manifest["geometry_hash"],
             "cad_pose_hash": manifest["cad_pose_hash"], "meters_per_unit": .001,
+            "source_brep_sha256": expected,
             "up_axis": "Z", "validation": "NVIDIA geometry validator level 2 passed; source-CAD comparison still required",
+            "validated_brep_count": int(summaries[0][0]),
             "validator_stdout": validation.stdout[-3000:]}
 
 
@@ -196,6 +217,14 @@ def export_cad_handoff_bundle(project, output, operating_point=None):
     sections = sample_sections(project)
     stations = effective_stations(project)
     profiles = section_profiles(project)
+    # Match the CAD kernel's closure decision, which is based on the first
+    # normalized profile and shared across all loft wires. Max-X searches lose
+    # a finite seam when its endpoints differ by less than the CAD tolerance.
+    first_profile = profiles[0][0]
+    analytic_ellipse = not project.airfoil_sections and project.airfoil.kind == "legacy-ellipse"
+    finite_trailing_edge = not analytic_ellipse and abs(first_profile[0][0] - first_profile[-1][0]) < 1e-8
+    closure = "finite_trailing_edge_line" if finite_trailing_edge else (
+        "analytic_ellipse" if analytic_ellipse else "lower_spline_to_upper_trailing_edge")
     collective = collective_angle(operating)
     with tempfile.TemporaryDirectory(prefix=".katana-cad-handoff-", dir=target.parent) as folder:
         staging = Path(folder)
@@ -208,30 +237,40 @@ def export_cad_handoff_bundle(project, output, operating_point=None):
             raise RuntimeError("CAD report does not match the captured project and STEP bytes.")
         brep_report = _step_to_brep(staging / "geometry.step", staging / "geometry.brep", report, project.span_mm)
         (staging / "project.katana").write_bytes(json_bytes(Document(project, operating).to_dict()))
-        for directory in ("sections-local", "profiles-xy"):
-            (staging / directory).mkdir()
+        for directory in ("sections-local", "profiles-xy", "ntop/sections-local", "ntop/profiles-xy", "ntop/rails"):
+            (staging / directory).mkdir(parents=True, exist_ok=True)
         section_records, rails = [], []
         for index, (station, ring, (profile, profile_height)) in enumerate(zip(stations, sections, profiles)):
             section_file = f"sections-local/{index:03d}.csv"
             profile_file = f"profiles-xy/{index:03d}.csv"
+            ntop_section_file = "ntop/" + section_file
+            ntop_profile_file = "ntop/" + profile_file
             # No repeated closing vertex. Connect last to first to close the finite TE.
             _csv(staging / section_file, ("x_mm", "y_mm", "z_mm"), ring)
-            _csv(staging / profile_file, ("x_mm", "y_mm", "z_mm"),
-                 ((x*station.chord_mm, y*station.chord_mm*station.thickness_ratio/profile_height, 0)
-                  for x, y in profile))
+            physical_profile = tuple((x*station.chord_mm, y*station.chord_mm*station.thickness_ratio/profile_height, 0)
+                                     for x, y in profile)
+            _csv(staging / profile_file, ("x_mm", "y_mm", "z_mm"), physical_profile)
+            # nTop's Import Points block parses every row as a point, including
+            # line 1. Keep its headerless boundary separate from labeled CSVs.
+            _csv(staging / ntop_section_file, None, ring)
+            _csv(staging / ntop_profile_file, None, physical_profile)
             le = min(range(len(profile)), key=lambda i: profile[i][0])
-            # Explicit upper/lower TE rails preserve the finite trailing-edge seam.
-            te_upper = max(range(len(profile)), key=lambda i: (profile[i][0], profile[i][1]))
-            te_lower = max(range(len(profile)), key=lambda i: (profile[i][0], -profile[i][1]))
+            te_upper = 0
+            te_lower = len(profile) - 1 if finite_trailing_edge else 0
             rails.append((index, station.radius_fraction, *ring[le], *ring[te_upper], *ring[te_lower]))
             section_records.append({"index": index, "radius_fraction": station.radius_fraction,
                                     "point_count": len(ring), "section_file": section_file,
                                     "profile_file": profile_file,
+                                    "ntop_section_file": ntop_section_file,
+                                    "ntop_profile_file": ntop_profile_file,
+                                    "closure": closure,
                                     "leading_edge_index": le, "trailing_edge_upper_index": te_upper,
                                     "trailing_edge_lower_index": te_lower})
         _csv(staging / "rails-local.csv",
              ("section", "radius_fraction", "le_x_mm", "le_y_mm", "le_z_mm",
               "te_upper_x_mm", "te_upper_y_mm", "te_upper_z_mm", "te_lower_x_mm", "te_lower_y_mm", "te_lower_z_mm"), rails)
+        for filename, offset in (("leading-edge.csv", 2), ("trailing-edge-upper.csv", 5), ("trailing-edge-lower.csv", 8)):
+            _csv(staging / "ntop/rails" / filename, None, (row[offset:offset+3] for row in rails))
         _csv(staging / "sections-assembly.csv", ("blade", "section", "point", "x_mm", "y_mm", "z_mm"),
              ((blade, si, pi, *place_blade_point(project, point, blade, collective))
               for blade in range(project.blade_count) for si, ring in enumerate(sections) for pi, point in enumerate(ring)))
@@ -244,12 +283,14 @@ def export_cad_handoff_bundle(project, output, operating_point=None):
             "geometry.step and geometry.brep contain the checked full assembly at captured collective.\n"
             "sections-local/*.csv are authored blade sections with twist/tip shape, before collective and assembly placement.\n"
             "profiles-xy/*.csv contain physical airfoils before twist/offset/rake in XY with Z=0 and leading edge near X=0.\n"
-            "For the nTop CSV Airfoil SDF example, import one profiles-xy CSV as a point list, set mm and the origin root point.\n"
-            "For a 3D rail/section construction, use sections-local and rails-local in the same frame; do not add twist again.\n"
+            "For nTop Import Points, use ntop/profiles-xy/*.csv: headerless XYZ in mm; use the origin root point.\n"
+            "The labeled CSVs outside ntop/ are engineering tables; nTop Import Points rejects their header row.\n"
+            "For a 3D nTop construction, use ntop/sections-local and ntop/rails in the same local frame; do not add twist again.\n"
             "Tip rake can make a section non-planar; a receiving planar-profile loft may require adaptation.\n"
             "sections-assembly.csv includes collective, precone, root offset, azimuth and repeated blades exactly once.\n"
             "CSV sections describe loft inputs; bores, hub joins and hardware exist only in the checked CAD files.\n"
-            "Close each profile by joining last to first. Separate upper/lower trailing-edge rails retain the finite seam.\n"
+            "Section closure is recorded in manifest.json: finite seams connect last to first; sharp profiles wrap the lower spline to point 0.\n"
+            "The upper/lower trailing-edge rails coincide for sharp profiles and analytic legacy ellipses.\n"
             "nTop reconstruction and USD conversion have not been run by this export.\n\n"
             "Optional NVIDIA USD BRep: build occt_to_usd and omniSolid from its source repository.\n"
             "The converter reads geometry.brep, not STEP. It is not included in NVIDIA's release packages.\n"
@@ -273,6 +314,11 @@ def export_cad_handoff_bundle(project, output, operating_point=None):
                                "sections-local": "authored local blade with station twist and tip shaping; no collective or assembly placement",
                                "rails-local": "same frame as sections-local; upper/lower finite-TE rails separate",
                                "sections-assembly": "global CAD frame; collective and assembly transforms applied once"},
+            "ntop_import": {"format": "headerless XYZ CSV", "units": "mm",
+                            "profiles": "ntop/profiles-xy", "sections": "ntop/sections-local",
+                            "rails": {"leading_edge": "ntop/rails/leading-edge.csv",
+                                      "trailing_edge_upper": "ntop/rails/trailing-edge-upper.csv",
+                                      "trailing_edge_lower": "ntop/rails/trailing-edge-lower.csv"}},
             "assembly": {"blade_count": project.blade_count, "precone_deg": project.precone_deg,
                          "root_offset_mm": project.root_offset_mm, "azimuth_deg": project.azimuth_deg},
             "sections": section_records, "files": files,

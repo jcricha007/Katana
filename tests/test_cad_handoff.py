@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -28,6 +29,11 @@ def _cad_available():
 def rows(path):
     with Path(path).open(encoding="utf-8", newline="") as stream:
         return list(csv.DictReader(stream))
+
+
+def points(path):
+    with Path(path).open(encoding="utf-8", newline="") as stream:
+        return [tuple(float(value) for value in row) for row in csv.reader(stream)]
 
 
 @unittest.skipUnless(_cad_available(), "Gmsh required for actual CAD handoff")
@@ -63,6 +69,7 @@ class CADHandoffTests(unittest.TestCase):
         local_rows = rows(target / f"sections-local/{section:03d}.csv")
         for raw, expected in zip(local_rows, local[section]):
             self.assertEqual(tuple(float(raw[k]) for k in ("x_mm", "y_mm", "z_mm")), expected)
+        self.assertEqual(points(target / f"ntop/sections-local/{section:03d}.csv"), list(local[section]))
         # Rake makes the outer section non-planar in the radial coordinate.
         self.assertGreater(max(p[1] for p in local[section])-min(p[1] for p in local[section]), 1)
         rail = rows(target / "rails-local.csv")[section]
@@ -79,6 +86,11 @@ class CADHandoffTests(unittest.TestCase):
         self.assertTrue(all(float(p["z_mm"]) == 0 for p in profile))
         self.assertAlmostEqual(max(float(p["x_mm"]) for p in profile), 16)
         self.assertAlmostEqual(max(float(p["y_mm"]) for p in profile)-min(float(p["y_mm"]) for p in profile), 1.6)
+        self.assertEqual(points(target / f"ntop/profiles-xy/{section:03d}.csv"),
+                         [tuple(float(p[k]) for k in ("x_mm", "y_mm", "z_mm")) for p in profile])
+        for label, prefix in (("leading-edge", "le"), ("trailing-edge-upper", "te_upper"), ("trailing-edge-lower", "te_lower")):
+            self.assertEqual(points(target / f"ntop/rails/{label}.csv")[section],
+                             tuple(float(rail[f"{prefix}_{axis}_mm"]) for axis in "xyz"))
         import gmsh
         gmsh.initialize([], readConfigFiles=False)
         try:
@@ -115,6 +127,25 @@ class CADHandoffTests(unittest.TestCase):
         self.assertEqual(manifest["brep_validation"]["solid_count"], 1)
         self.assertEqual({row["blade"] for row in rows(target / "sections-assembly.csv")}, {"0", "1", "2"})
 
+    def test_trailing_rails_follow_kernel_closure_tolerance(self):
+        base = Project.default()
+        for delta, finite in ((1e-9, True), (.001, False)):
+            with self.subTest(endpoint_delta=delta):
+                points = list(base.airfoil.coordinates)
+                points[-1] = (points[-1][0] - delta, points[-1][1])
+                project = replace(base, airfoil=replace(base.airfoil, coordinates=tuple(points)))
+                target = self.folder / str(delta)
+                export_cad_handoff_bundle(project, target)
+                manifest = json.loads((target / "manifest.json").read_text())
+                local = sample_sections(project)
+                rail = rows(target / "rails-local.csv")[0]
+                lower_index = len(local[0]) - 1 if finite else 0
+                self.assertEqual(manifest["sections"][0]["trailing_edge_upper_index"], 0)
+                self.assertEqual(manifest["sections"][0]["trailing_edge_lower_index"], lower_index)
+                self.assertEqual(tuple(float(rail[f"te_lower_{axis}_mm"]) for axis in "xyz"), local[0][lower_index])
+                self.assertEqual(manifest["sections"][0]["closure"],
+                                 "finite_trailing_edge_line" if finite else "lower_spline_to_upper_trailing_edge")
+
 
 class USDLauncherTests(unittest.TestCase):
     def setUp(self):
@@ -148,18 +179,21 @@ class USDLauncherTests(unittest.TestCase):
             self.assertFalse(kwargs.get("shell", False))
             self.assertEqual(kwargs["timeout"], 300)
             if command[0] == str(self.converter.resolve()):
-                self.assertEqual(command[1], str(self.brep.resolve()))
+                self.assertEqual(Path(command[1]).read_bytes(), self.brep.read_bytes())
+                self.assertNotEqual(Path(command[1]), self.brep.resolve())
                 Path(command[2]).write_text("#usda 1.0\n")
             else:
                 self.assertEqual(command[0], str(self.validator.resolve()))
                 self.assertTrue(Path(command[1]).is_file())
                 self.assertEqual(command[2:], ["--level", "2"])
-            return SimpleNamespace(returncode=0, stdout="BREP_GEOMETRY breps=1 invalid=0 checksFailed=0", stderr="")
+            return SimpleNamespace(returncode=0, stdout=f"BREP_GEOMETRY file={command[1]} breps=1 invalid=0 checksFailed=0\n", stderr="")
         with patch.dict("sys.modules", {"pxr": self.pxr}), patch("subprocess.run", side_effect=simulate) as run:
             report = self.convert(self.converter, self.validator, output, self.folder / "plugin")
         self.assertEqual(run.call_count, 2)
         self.assertTrue(output.exists())
         self.assertEqual(report["meters_per_unit"], .001)
+        self.assertEqual(report["validated_brep_count"], 1)
+        self.assertEqual(report["source_brep_sha256"], hashlib.sha256(self.brep.read_bytes()).hexdigest())
         self.usd_geom.SetStageMetersPerUnit.assert_called_once_with(self.stage, .001)
         self.usd_geom.SetStageUpAxis.assert_called_once_with(self.stage, "Z")
         self.stage.GetRootLayer().Save.assert_called_once()
@@ -193,6 +227,82 @@ class USDLauncherTests(unittest.TestCase):
                 self.convert(self.converter, self.validator, output, self.folder / "plugin")
         self.assertFalse(output.exists())
         self.assertFalse(any(p.name.startswith(".katana-usd-") for p in self.folder.iterdir()))
+
+    def test_zero_exit_without_clean_geometry_summary_never_publishes(self):
+        for summary in ("", "BREP_GEOMETRY file=x breps=0 invalid=0 checksFailed=0\n",
+                        "BREP_GEOMETRY file=x breps=1 invalid=1 checksFailed=2\n"):
+            with self.subTest(summary=summary):
+                output = self.folder / "unchecked.usda"
+                def simulate(command, **kwargs):
+                    if command[0] == str(self.converter.resolve()):
+                        Path(command[2]).write_text("#usda 1.0\n")
+                    return SimpleNamespace(returncode=0, stdout=summary, stderr="")
+                with patch.dict("sys.modules", {"pxr": self.pxr}), patch("subprocess.run", side_effect=simulate):
+                    with self.assertRaisesRegex(RuntimeError, "nonempty BREP_GEOMETRY"):
+                        self.convert(self.converter, self.validator, output, self.folder / "plugin")
+                self.assertFalse(output.exists())
+
+    def test_stage_released_before_failed_metadata_cleanup(self):
+        output = self.folder / "failed-metadata.usdc"
+        released = []
+        class Stage:
+            def Traverse(self):
+                return [SimpleNamespace(GetTypeName=lambda: "BrepArray")]
+            def __del__(self):
+                released.append(True)
+        real_directory = tempfile.TemporaryDirectory
+        owner = self
+        class StagingDirectory:
+            def __init__(self, **kwargs):
+                self.directory = real_directory(**kwargs)
+            def __enter__(self):
+                return self.directory.__enter__()
+            def __exit__(self, *args):
+                owner.assertTrue(released, "USD stage must release its mapping before directory cleanup")
+                return self.directory.__exit__(*args)
+        pxr = SimpleNamespace(Usd=SimpleNamespace(Stage=SimpleNamespace(Open=lambda path: Stage())),
+                              UsdGeom=SimpleNamespace(SetStageMetersPerUnit=lambda stage, units: False))
+        def simulate(command, **kwargs):
+            Path(command[2]).write_text("mock USDC")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        with patch.dict("sys.modules", {"pxr": pxr}), patch("subprocess.run", side_effect=simulate), \
+                patch("tempfile.TemporaryDirectory", StagingDirectory):
+            with self.assertRaisesRegex(RuntimeError, "millimetre/Z-up"):
+                self.convert(self.converter, self.validator, output, self.folder / "plugin")
+        self.assertFalse(output.exists())
+
+    def test_timeout_and_output_creation_race_preserve_files(self):
+        output = self.folder / "timeout.usda"
+        with patch.dict("sys.modules", {"pxr": self.pxr}), \
+                patch("subprocess.run", side_effect=subprocess.TimeoutExpired("converter", 300)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.convert(self.converter, self.validator, output, self.folder / "plugin")
+        self.assertFalse(output.exists())
+        def simulate(command, **kwargs):
+            if command[0] == str(self.converter.resolve()):
+                Path(command[2]).write_text("#usda 1.0\n")
+            else:
+                output.write_text("created concurrently")
+            return SimpleNamespace(returncode=0, stdout=f"BREP_GEOMETRY file={command[1]} breps=1 invalid=0 checksFailed=0\n", stderr="")
+        with patch.dict("sys.modules", {"pxr": self.pxr}), patch("subprocess.run", side_effect=simulate):
+            with self.assertRaises(FileExistsError):
+                self.convert(self.converter, self.validator, output, self.folder / "plugin")
+        self.assertEqual(output.read_text(), "created concurrently")
+        self.assertFalse(any(p.name.startswith(".katana-usd-") for p in self.folder.iterdir()))
+
+    def test_conversion_uses_captured_brep_if_source_is_edited(self):
+        output = self.folder / "snapshot.usda"
+        expected = self.brep.read_bytes()
+        def simulate(command, **kwargs):
+            if command[0] == str(self.converter.resolve()):
+                self.brep.write_bytes(b"source edited while converter starts")
+                self.assertEqual(Path(command[1]).read_bytes(), expected)
+                Path(command[2]).write_text("#usda 1.0\n")
+            return SimpleNamespace(returncode=0, stdout=f"BREP_GEOMETRY file={command[1]} breps=1 invalid=0 checksFailed=0\n", stderr="")
+        with patch.dict("sys.modules", {"pxr": self.pxr}), patch("subprocess.run", side_effect=simulate):
+            report = self.convert(self.converter, self.validator, output, self.folder / "plugin")
+        self.assertEqual(report["source_brep_sha256"], hashlib.sha256(expected).hexdigest())
+        self.assertTrue(output.exists())
 
 
 if __name__ == "__main__":

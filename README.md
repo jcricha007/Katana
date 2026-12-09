@@ -80,7 +80,7 @@ Build a Windows executable bundle from a Windows Python environment:
 .\scripts\Build-Windows.ps1 -Python .\.venv\Scripts\python.exe
 ```
 
-The build includes the Gmsh DLL and runs dependency, project, and STEP-export checks against the frozen executable. Distribute the entire `dist\windows\Katana` folder. The console remains available for CLI commands and diagnostics. The GitHub Actions workflow can also build this artifact with the manual `build_windows` option. A packaging script is not evidence that a particular artifact has passed acceptance; retain its run logs when preparing a release.
+The build includes the Gmsh DLL and runs dependency, project, and STEP-export checks against the frozen executable. Distribute the entire `dist\windows\Katana` folder. The console remains available for CLI commands and diagnostics. Pull-request CI builds and checks the frozen design/manufacturing commands. The workflow can also build this artifact with the manual `build_windows` option. A packaging script is not evidence that a particular artifact has passed acceptance; retain its run logs when preparing a release.
 
 See [architecture](docs/ARCHITECTURE.md) for module boundaries and [build plan](docs/BUILD_PLAN.md) for remaining acceptance work.
 
@@ -103,7 +103,7 @@ Open **CAD & manufacturing** and choose a **Design packages** entry for OpenVSP,
 | NVIDIA USD BRep | Checked native BREP plus an optional converter/validator launcher | [CAD handoff](docs/CAD_HANDOFF.md) |
 | Schenk rotor geometries | Source catalog and user-supplied STL/STEP inspection | [Reference inspection](docs/REFERENCE_GEOMETRY.md) |
 
-OpenVSP/nTop/NVIDIA runtimes are optional and are not launched by package export. Live receiving-tool acceptance remains to be done. The manufacturing package provides a rectangular stock envelope and sampled construction profiles; molds, fixtures, dimensioned drawings and CAM remain future work. No third-party rotor CAD assets are bundled.
+OpenVSP/nTop/NVIDIA runtimes are optional and are not launched by package export. Representative native OpenVSP geometry and nTop profile imports have been checked; direct OpenVSP Python-binding loading, full nTop blade reconstruction and live NVIDIA conversion remain unvalidated. See the [acceptance record](docs/INTEGRATION_ACCEPTANCE.md). The manufacturing package provides a rectangular stock envelope and sampled construction profiles; molds, fixtures, dimensioned drawings and CAM remain future work. No third-party rotor CAD assets are bundled.
 
 Use **Stations > Edit planform and tip** for edge coordinates, smooth distributions and angled tips. Use **Blade > Spanwise airfoils and camber** for embedded airfoil keyframes. Blade controls also provide helicopter blade count, root offset, precone, azimuth and section twist-axis placement. Open `samples/swept-tip-rotor.katana` for a combined example. Helicopter assemblies can include checked hub/fork/pin hardware; operating collective is captured in STEP and CFD exports. See [design controls and remaining roadmap](docs/DESIGN_UPGRADES.md).
 

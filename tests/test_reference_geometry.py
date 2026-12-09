@@ -3,11 +3,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from katana_app import reference_geometry
 from katana_app.geometry import preview_geometry
 from katana_app.model import OperatingPoint, Project
 from katana_app.reference_geometry import inspect_reference_geometry, REFERENCE_SOURCES
@@ -119,6 +121,31 @@ class ReferenceMeshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.inspect(ascii_stl(cube_triangles()).replace(b"normal 0 0 1", b"normal nan 0 1"))
 
+    def test_ascii_numeric_grammar_rejects_python_only_number_spellings(self):
+        payload = ascii_stl(cube_triangles())
+        for replacement in (b"1_0", b"0x1", b"1e", b"--1", b"1.2.3"):
+            with self.subTest(number=replacement), self.assertRaises(ValueError):
+                self.inspect(payload.replace(b"vertex 0 0 0", b"vertex " + replacement + b" 0 0"))
+        scientific = self.inspect(payload.replace(b"vertex 0 0 0", b"vertex +.0 -0.0e3 0E-3"))
+        self.assertEqual(scientific["extents_mm"], [1, 1, 1])
+
+    def test_hash_and_measurement_use_one_captured_source_even_if_path_changes(self):
+        original = binary_stl(cube_triangles())
+        self.path.write_bytes(original)
+        read_snapshot = reference_geometry._read_snapshot
+
+        def change_after_read(path):
+            captured = read_snapshot(path)
+            path.write_bytes(b"changed after capture")
+            return captured
+
+        with patch("katana_app.reference_geometry._read_snapshot", side_effect=change_after_read):
+            report = inspect_reference_geometry(self.path)
+        self.assertEqual(report["source_sha256"], hashlib.sha256(original).hexdigest())
+        self.assertEqual(report["source_bytes"], len(original))
+        self.assertEqual(report["extents_mm"], [1, 1, 1])
+        self.assertEqual(self.path.read_bytes(), b"changed after capture")
+
     def test_byte_triangle_and_line_budgets(self):
         payload = binary_stl(cube_triangles())
         with patch("katana_app.reference_geometry.MAX_REFERENCE_BYTES", len(payload) - 1), self.assertRaises(ValueError):
@@ -155,6 +182,8 @@ class ReferenceMeshTests(unittest.TestCase):
             inspect_reference_geometry(self.path, project={})
         with self.assertRaises(ValueError):
             inspect_reference_geometry(self.path.with_suffix(".x_t"))
+        with self.assertRaisesRegex(ValueError, "units must"):
+            inspect_reference_geometry(self.path, units=[])
         self.assertTrue(all(source["redistributed"] is False for source in REFERENCE_SOURCES))
         self.assertTrue(all(source["units"] is None for source in REFERENCE_SOURCES))
 
@@ -214,12 +243,54 @@ class ReferenceSTEPTests(unittest.TestCase):
         for measured, expected in zip(metres["extents_mm"], (2000, 3000, 4000)):
             self.assertAlmostEqual(measured, expected, places=5)
 
+    def test_step_conversion_based_inches_remain_supported(self):
+        self.write_shape()
+        data = self.path.read_bytes()
+        pattern = rb"(#\d+) = \( LENGTH_UNIT\(\) NAMED_UNIT\(\*\) SI_UNIT\(\.MILLI\.,\.METRE\.\) \);"
+        self.assertIsNotNone(re.search(pattern, data))
+        data = re.sub(pattern, rb"\1 = ( CONVERSION_BASED_UNIT('INCH',#9998) LENGTH_UNIT() NAMED_UNIT(#9997) );", data)
+        records = (b"#9997 = DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n"
+                   b"#9998 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9999);\n"
+                   b"#9999 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n")
+        self.path.write_bytes(data.replace(b"ENDSEC;\nEND-ISO", records + b"ENDSEC;\nEND-ISO"))
+        report = inspect_reference_geometry(self.path)
+        self.assertAlmostEqual(report["volume_mm3"], 24 * 25.4 ** 3, places=5)
+        for measured, expected in zip(report["extents_mm"], (50.8, 76.2, 101.6)):
+            self.assertAlmostEqual(measured, expected, places=5)
+
     def test_surface_only_step_is_not_reported_as_a_solid(self):
         self.write_shape(solid=False)
         report = inspect_reference_geometry(self.path)
         self.assertEqual(report["solid_count"], 0)
         self.assertIsNone(report["volume_mm3"])
         self.assertTrue(any("No volume solids" in value for value in report["warnings"]))
+
+    def test_step_uses_captured_bytes_and_labels_overlapping_volume_as_a_sum(self):
+        import gmsh
+        gmsh.initialize([], readConfigFiles=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.model.occ.addBox(0, 0, 0, 2, 3, 4)
+            gmsh.model.occ.addBox(1, 0, 0, 2, 3, 4)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(self.path))
+        finally:
+            gmsh.finalize()
+        original = self.path.read_bytes()
+        read_snapshot = reference_geometry._read_snapshot
+
+        def change_after_read(path):
+            captured = read_snapshot(path)
+            path.write_bytes(b"changed after capture")
+            return captured
+
+        with patch("katana_app.reference_geometry._read_snapshot", side_effect=change_after_read):
+            report = inspect_reference_geometry(self.path)
+        self.assertEqual(report["source_sha256"], hashlib.sha256(original).hexdigest())
+        self.assertEqual(report["solid_count"], 2)
+        self.assertAlmostEqual(report["volume_mm3"], 48)
+        self.assertIn("overlaps are not removed", report["volume_definition"])
+        self.assertEqual(self.path.read_bytes(), b"changed after capture")
 
     def test_kernel_is_finalized_on_failure_and_existing_session_is_preserved(self):
         import gmsh
@@ -235,6 +306,62 @@ class ReferenceSTEPTests(unittest.TestCase):
             self.assertTrue(gmsh.isInitialized())
         finally:
             gmsh.finalize()
+
+    def test_kernel_is_finalized_when_configuration_fails_after_initialization(self):
+        import gmsh
+        self.write_shape()
+        with patch.object(gmsh.option, "setNumber", side_effect=RuntimeError("configuration failed")):
+            with self.assertRaisesRegex(RuntimeError, "configuration failed"):
+                inspect_reference_geometry(self.path)
+        self.assertFalse(gmsh.isInitialized())
+
+    def test_step_rejects_syntax_errors_missing_units_and_broken_references_before_import(self):
+        self.write_shape()
+        original = self.path.read_bytes()
+        marker = b"ENDSEC;\nEND-ISO-10303-21;"
+        self.assertIn(marker, original)
+        malformed = [
+            original.replace(marker, b"#9999=BAD_ENTRY(!!!!!);\n" + marker),
+            original.replace(marker, b"#9999=CARTESIAN_POINT('',(1.2.3,0.,0.));\n" + marker),
+            original.replace(marker, b"#9999=CARTESIAN_POINT('',(1. 0. 0.));\n" + marker),
+            original.replace(marker, b"#9999=CARTESIAN_POINT('',(1.,0.,0.);\n" + marker),
+            original.replace(marker, b"#9999=AXIS2_PLACEMENT_3D('',#9998,$,$);\n" + marker),
+            original.replace(marker, b"#1=CARTESIAN_POINT('',(0.,0.,0.));\n" + marker),
+            original.replace(b"GLOBAL_UNIT_ASSIGNED_CONTEXT", b"BAD_UNIT_ASSIGNED_CONTEXT"),
+            original.replace(b"LENGTH_UNIT()", b"BAD_LENGTH_UNIT()"),
+        ]
+        for data in malformed:
+            with self.subTest(payload=data[-120:]), patch("katana_app.geometry._load_gmsh") as load:
+                self.path.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    inspect_reference_geometry(self.path)
+                load.assert_not_called()
+                self.assertEqual(self.path.read_bytes(), data)
+
+    def test_step_lexical_budgets_and_comments_do_not_supply_missing_units(self):
+        self.write_shape()
+        original = self.path.read_bytes()
+        for setting, maximum in (("MAX_STEP_TOKENS", 20), ("MAX_STEP_NESTING", 1), ("MAX_STEP_TOKEN_BYTES", 5)):
+            with self.subTest(setting=setting), patch("katana_app.reference_geometry." + setting, maximum), \
+                    patch("katana_app.geometry._load_gmsh") as load:
+                with self.assertRaisesRegex(ValueError, "inspection budget"):
+                    inspect_reference_geometry(self.path)
+                load.assert_not_called()
+        nested = b"#9999=NESTED(" + b"(" * 70 + b"1." + b")" * 70 + b");\n"
+        self.path.write_bytes(original.replace(b"ENDSEC;\nEND-ISO", nested + b"ENDSEC;\nEND-ISO"))
+        with self.assertRaisesRegex(ValueError, "nesting exceeds"):
+            inspect_reference_geometry(self.path)
+        for oversized in (b"'" + b"x" * 1024 + b"'", b"/*" + b"x" * 1024 + b"*/"):
+            self.path.write_bytes(original.replace(b"HEADER;", b"HEADER;" + oversized))
+            with patch("katana_app.reference_geometry.MAX_STEP_TOKEN_BYTES", 256), \
+                    patch("katana_app.geometry._load_gmsh") as load:
+                with self.assertRaisesRegex(ValueError, "token"):
+                    inspect_reference_geometry(self.path)
+                load.assert_not_called()
+        self.path.write_bytes(original.replace(b"GLOBAL_UNIT_ASSIGNED_CONTEXT", b"BAD_UNIT_ASSIGNED_CONTEXT")
+                              .replace(b"HEADER;", b"/* GLOBAL_UNIT_ASSIGNED_CONTEXT((#346)); */\nHEADER;"))
+        with self.assertRaisesRegex(ValueError, "assigned length unit"):
+            inspect_reference_geometry(self.path)
 
     def test_step_budget_and_incomplete_envelope(self):
         self.write_shape()

@@ -1,0 +1,116 @@
+"""Exercise an installed wheel or frozen application without importing the checkout."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def verify_bundle(folder, geometry_hash):
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    require(manifest["geometry_hash"] == geometry_hash, "Bundle geometry revision changed")
+    entries = manifest.get("files")
+    if entries is None:
+        entries = {item["file"]: item for item in manifest["artifacts"]}
+    require(bool(entries), "Bundle has no file evidence")
+    for name, evidence in entries.items():
+        path = (folder / name).resolve()
+        require(path.is_relative_to(folder.resolve()), "Bundle file escapes output")
+        data = path.read_bytes()
+        require(len(data) == evidence["bytes"], f"Wrong byte count: {name}")
+        require(hashlib.sha256(data).hexdigest() == evidence["sha256"], f"Wrong hash: {name}")
+    return len(entries)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    runner = parser.add_mutually_exclusive_group(required=True)
+    runner.add_argument("--executable", type=Path)
+    runner.add_argument("--python", type=Path)
+    parser.add_argument("--package-root", type=Path, help="Isolated pip --target installation, for Python runs only")
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    command = ([str(args.executable.resolve())] if args.executable else
+               [str(args.python.resolve()), "-m", "katana_app"])
+    report = {"schema_version": 1, "command": command, "status": "running", "checks": []}
+    # Avoid a developer PYTHONPATH making the source checkout mask missing wheel modules.
+    environment = os.environ.copy()
+    environment.pop("PYTHONPATH", None)
+    if args.package_root:
+        if not args.python or not (args.package_root / "katana_app" / "__init__.py").is_file():
+            parser.error("--package-root requires --python and an installed katana_app package")
+        environment["PYTHONPATH"] = str(args.package_root.resolve())
+    environment["KATANA_STATE_DIR"] = str(output / "state")
+
+    def run(name, arguments, expected=0):
+        result = subprocess.run(command + [str(value) for value in arguments], cwd=output,
+                                env=environment, stdin=subprocess.DEVNULL, capture_output=True,
+                                timeout=120, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        (output / (name + ".stdout.log")).write_bytes(result.stdout)
+        (output / (name + ".stderr.log")).write_bytes(result.stderr)
+        require(result.returncode == expected, f"{name} exited {result.returncode}; see retained logs")
+        report["checks"].append(name)
+        return result.stdout.decode("utf-8", errors="replace")
+
+    try:
+        doctor = json.loads(run("doctor", ["doctor"]))
+        require(doctor["cad"]["available"], "CAD dependency missing from distribution")
+        source = output / "curved.katana"
+        run("sample", ["sample", "--preset", "curved-swept-blade", "--output", source])
+        document = json.loads(source.read_text(encoding="utf-8"))
+        original = source.read_bytes()
+        geometry_hash = json.loads(run("validate", ["validate", source]))["geometry_hash"]
+        report["geometry_hash"] = geometry_hash
+        for kind in ("openvsp", "manufacturing", "cad-handoff"):
+            destination = output / (kind + "-cli")
+            run(kind + "-cli", [kind, source, "--output", destination])
+            verify_bundle(destination, geometry_hash)
+            before = (destination / "manifest.json").read_bytes()
+            run(kind + "-preserve", [kind, source, "--output", destination], expected=1)
+            require((destination / "manifest.json").read_bytes() == before, "Existing bundle changed")
+            worker_output = output / (kind + "-worker")
+            request = {"kind": kind, "project": document["project"],
+                       "operating_point": document["operating_point"], "output": str(worker_output)}
+            if kind == "manufacturing":
+                request["options"] = {"stock_margin_mm": 3, "template_spacing_mm": 10, "template_width_mm": 210}
+            request_path, response_path = output / (kind + "-request.json"), output / (kind + "-response.json")
+            request_path.write_text(json.dumps(request), encoding="utf-8")
+            run(kind + "-worker", ["worker", request_path, response_path])
+            require(json.loads(response_path.read_text())["status"] == "completed", "Worker did not complete")
+            verify_bundle(worker_output, geometry_hash)
+        reference = output / "manufacturing-cli" / "finished-blade.step"
+        reference_report = output / "reference.json"
+        run("reference", ["reference", reference, "--project", source, "--output", reference_report])
+        inspected = json.loads(reference_report.read_text(encoding="utf-8"))
+        require(inspected["solid_count"] == 1, "Reference STEP solid missing")
+        require(inspected["comparison"]["geometry_hash"] == geometry_hash, "Reference compared wrong revision")
+        request_path, response_path = output / "reference-request.json", output / "reference-response.json"
+        request_path.write_text(json.dumps({"kind": "reference", "source": str(reference), "units": "mm",
+                                          "project": document["project"], "operating_point": document["operating_point"]}), encoding="utf-8")
+        run("reference-worker", ["worker", request_path, response_path])
+        require(json.loads(response_path.read_text())["result"] == inspected, "Reference worker and CLI differ")
+        require(source.read_bytes() == original, "Distribution commands modified the source design")
+        report["status"] = "passed"
+        print(f"Distribution acceptance passed: {len(report['checks'])} commands; {output}")
+        return 0
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        report.update(status="failed", error=str(exc))
+        print(f"Distribution acceptance failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        (output / "acceptance.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

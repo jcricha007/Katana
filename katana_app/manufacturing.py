@@ -23,6 +23,8 @@ from .planform import effective_stations
 from .pose import cad_pose_hash, collective_angle
 from .session import Document, json_bytes
 
+PACKAGE_REVISION = 2
+
 
 @dataclass(frozen=True)
 class ManufacturingOptions:
@@ -45,6 +47,37 @@ def _csv_text(header, rows):
     return stream.getvalue()
 
 
+def _profile_thickness(profile):
+    """Maximum vertical thickness of the sampled closed contour.
+
+    Upper/lower surface extrema need not have the same X, particularly for a
+    cambered global airfoil. Evaluate both sides at every contour breakpoint;
+    a piecewise-linear thickness reaches its maximum at one of those points.
+    """
+    edges = tuple(zip(profile, profile[1:]+profile[:1]))
+    maximum = 0.0
+    for x in {point[0] for point in profile}:
+        ordinates = []
+        for (ax, az), (bx, bz) in edges:
+            if ax == bx:
+                if x == ax:
+                    ordinates.extend((az, bz))
+            elif min(ax, bx) <= x <= max(ax, bx):
+                ordinates.append(az+(bz-az)*(x-ax)/(bx-ax))
+        if ordinates:
+            maximum = max(maximum, max(ordinates)-min(ordinates))
+    return maximum
+
+
+def _xml_text(value):
+    # Accepted project names may contain characters forbidden by XML 1.0.
+    # Keep the original name in the project/manifest; replace only its SVG label.
+    def valid(c):
+        return (c in "\t\n\r" or 0x20 <= ord(c) <= 0xD7FF
+                or 0xE000 <= ord(c) <= 0xFFFD or 0x10000 <= ord(c) <= 0x10FFFF)
+    return escape("".join(c if valid(c) else "\uFFFD" for c in value))
+
+
 def construction_templates(project, options=None):
     """Lay out true-size sampled section profiles, without twist or placement.
 
@@ -59,7 +92,10 @@ reference line. Layout translation is recorded separately from those datums.
     gap = options.template_spacing_mm
     x_cursor, y_cursor, row_height = gap, 35.0, 0.0
     sheet_width = max(options.template_width_mm, 120 + 2*gap)
+    thicknesses = {}
     for index, (station, (profile, height)) in enumerate(zip(effective_stations(project), section_profiles(project))):
+        if profile not in thicknesses:
+            thicknesses[profile] = _profile_thickness(profile)
         points = [((x-.25)*station.chord_mm, z*station.chord_mm*station.thickness_ratio/height)
                   for x, z in profile]
         xmin, xmax = min(x for x, _ in points), max(x for x, _ in points)
@@ -73,7 +109,8 @@ reference line. Layout translation is recorded separately from those datums.
         rows.append({"id": f"S{index:03d}", "radius_fraction": station.radius_fraction,
                      "radius_mm": station.radius_fraction*project.span_mm,
                      "chord_mm": station.chord_mm, "twist_deg": station.twist_deg,
-                     "thickness_mm": station.chord_mm*station.thickness_ratio,
+                     "thickness_mm": thicknesses[profile]*station.chord_mm*station.thickness_ratio/height,
+                     "design_thickness_mm": station.chord_mm*station.thickness_ratio,
                      "profile_height_mm": depth, "sweep_mm": station.sweep_mm,
                      "height_mm": station.dihedral_mm,
                      "sheet_origin_mm": list(origin),
@@ -89,7 +126,7 @@ reference line. Layout translation is recorded separately from those datums.
 def _template_svg(project, layout):
     width, height = layout["width_mm"], layout["height_mm"]
     lines = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.9g}mm" height="{height:.9g}mm" viewBox="0 0 {width:.9g} {height:.9g}">',
-             f'<title>{escape(project.name)} — construction profiles</title>',
+             f'<title>{_xml_text(project.name)} - construction profiles</title>',
              '<g fill="none" stroke="black" stroke-width="0.15">',
              '<path id="scale-100mm" d="M 10 20 H 110 M 10 18 V 22 M 110 18 V 22"/>']
     for section in layout["sections"]:
@@ -185,7 +222,7 @@ def export_manufacturing_bundle(project, output, operating_point=None, options=N
     geometry_hash = project.geometry_hash()
     pose_hash = cad_pose_hash(project, operating)
     package_hash = fingerprint({"geometry_hash": geometry_hash, "pose_hash": pose_hash,
-                                "options": asdict(options), "revision": 1})
+                                "options": asdict(options), "revision": PACKAGE_REVISION})
     with tempfile.TemporaryDirectory(prefix=".katana-mfg-", dir=target.parent) as folder:
         stage = Path(folder)
         finished = export_step(project, stage/"finished-blade.step", operating_point=operating)
@@ -199,7 +236,7 @@ def export_manufacturing_bundle(project, output, operating_point=None, options=N
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         (stage/"section-templates.svg").write_text(_template_svg(project,layout), encoding="utf-8")
         (stage/"section-templates.dxf").write_text(_template_dxf(layout), encoding="ascii")
-        columns = ("id", "radius_fraction", "radius_mm", "chord_mm", "twist_deg", "thickness_mm", "profile_height_mm", "sweep_mm", "height_mm")
+        columns = ("id", "radius_fraction", "radius_mm", "chord_mm", "twist_deg", "thickness_mm", "design_thickness_mm", "profile_height_mm", "sweep_mm", "height_mm")
         (stage/"stations.csv").write_text(_csv_text(columns+ ("sheet_origin_x_mm", "sheet_origin_y_mm"),
             [tuple(section[k] for k in columns)+tuple(section["sheet_origin_mm"]) for section in layout["sections"]]), encoding="utf-8")
         center = place_blade_point(project,(0,project.root_bore_offset_mm,0),collective_deg=collective_angle(operating))
@@ -229,12 +266,14 @@ def export_manufacturing_bundle(project, output, operating_point=None, options=N
             "This margin is NOT a normal surface allowance. No mold, fixture, supports, toolpaths or feeds are generated.\n"
             "Section templates are full-scale sampled untwisted construction profiles. They omit bore cuts and tip-rake shear,\n"
             "and are not physical BRep slices or finished-part inspection gauges. See stations.csv for twist and offsets.\n"
+            "stations.csv distinguishes sampled thickness, chord-times-ratio design thickness, and total profile height.\n"
             "SVG: print at 100% and verify the 100 mm bar. DXF: use millimetres; LABELS and SCALE_CHECK are not cutting paths.\n"
             "Materials, tolerances, manufacturing process and inspection acceptance must be specified before making parts.\n"
             "The BOM lists successive stock/finished stages, not two assembled components.\n", encoding="utf-8")
         files = {p.name:{"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"bytes":p.stat().st_size}
                  for p in sorted(stage.iterdir()) if p.is_file()}
         manifest = {"type":"katana.manufacturing-package","schema_version":1,"katana_version":__version__,
+                    "package_revision":PACKAGE_REVISION,
                     "project_name":project.name,"geometry_hash":geometry_hash,"cad_pose_hash":pose_hash,
                     "package_hash":package_hash,"options":asdict(options),"units":"mm",
                     "finished":finished,"stock":stock,"templates":{

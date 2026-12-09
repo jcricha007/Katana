@@ -57,7 +57,7 @@ class ReferenceInspectorTests(unittest.TestCase):
         rendered = format_reference_report(report)
         self.assertIn("Source units: embedded STEP units", rendered)
         self.assertIn("Solids: 1  |  Faces: 6", rendered)
-        self.assertIn("Solid volume (mm³): 24", rendered)
+        self.assertIn("Sum of solid volumes (mm³): 24", rendered)
         self.assertNotIn("STL MESH", rendered)
         self.assertIn("No current-design comparison", rendered)
         report.update(solid_count=0, volume_mm3=None)
