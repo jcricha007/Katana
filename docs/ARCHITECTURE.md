@@ -11,11 +11,19 @@ Katana is a standalone Python application. The desktop, command line, CAD worker
 | `geometry.py` | Shared section coordinates, lightweight inspection geometry, native solid construction, CAD inspection, and checked STEP publication. |
 | `analysis.py` | Headless hover BEMT, bounded iteration, physical outputs, assumptions, and result provenance. |
 | `cfd.py` | Downstream exchange bundle and results-comparison contracts tied to geometry and operating conditions. |
+| `design_exports.py` | Fixed registry shared by CLI, desktop and worker design-package exports; optional tools are never executed implicitly. |
+| `openvsp_exchange.py` | Section/curve interchange and an opt-in OpenVSP reconstruction script. |
+| `manufacturing.py` | Checked finished/stock solids, physical-scale construction templates and revision-linked build records. |
+| `cad_handoff.py` | Checked STEP/BREP, nTop construction CSVs and an opt-in USD converter/validator script. |
+| `reference_geometry.py` | Bounded read-only STL/STEP inspection, explicit units and pose-linked envelope comparison. |
+| `reference_inspector.py` | Desktop file/unit selection and read-only inspection-report presentation. |
 | `jobs.py` | Background request/response lifecycle, cancellation, and isolation of native CAD work. |
 | `ui.py` | Tk widgets, parameter editing, viewport interaction, file dialogs, status, and presentation of accepted results. |
 | `cli.py` | Public CLI commands and the internal worker dispatch used by the same job implementation. |
 
 The UI does not define a second geometry model. CAD and analysis code do not import Tk or manipulate widgets.
+
+Design packages use the same model and captured operating point. Export options do not mutate blade geometry or require a file-schema migration. The desktop stages packages in private worker storage and publishes complete new directories without replacing existing destinations. External converter/reconstruction scripts are delivered as files for deliberate use in a separately installed tool environment. Reference inspection uses the same isolated worker lifecycle; it reports source-byte hashes and compares against the captured project, without importing a reference as editable CAD.
 
 ## Coordinate and unit contract
 

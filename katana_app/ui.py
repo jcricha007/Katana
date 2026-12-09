@@ -287,6 +287,8 @@ class KatanaWindow(ttk.Frame):
         export.add_separator()
         for kind, spec in BUNDLE_EXPORTS.items():
             export.add_command(label=spec["label"] + "...", command=lambda value=kind: self.export_design_package(value))
+        export.add_separator()
+        export.add_command(label="Inspect reference geometry...", command=self.inspect_reference)
 
     def _button(self, parent, text, command, key=None, **pack):
         button = ttk.Button(parent, text=text, command=command)
@@ -327,7 +329,7 @@ class KatanaWindow(ttk.Frame):
         ttk.Label(rail, text="WORKSPACE", style="Section.TLabel").pack(anchor="w", pady=(24, 8))
         for text, target in (("Blade & hub", "blade"), ("Blade stations", "stations"),
                              ("Operating point", "operating"), ("Analysis results", "results"),
-                             ("CAD & CFD exports", "exports")):
+                             ("CAD & manufacturing", "exports")):
             ttk.Button(rail, text=text, command=lambda page=target: self.show_page(page)).pack(fill="x", pady=3)
         ttk.Label(rail, text="DISPLAY UNITS", style="Section.TLabel").pack(anchor="w", pady=(24, 8))
         self.unit_selector = ttk.Combobox(rail, textvariable=self.unit_var, values=("mm", "in"), state="readonly", width=10)
@@ -496,6 +498,8 @@ class KatanaWindow(ttk.Frame):
                      values=tuple(spec["label"] for spec in BUNDLE_EXPORTS.values())).pack(fill="x", pady=6)
         self._button(page, "Create selected package...", self.export_selected_design_package,
                      "design_package", side="top", fill="x", pady=4)
+        self._button(page, "Inspect reference geometry...", self.inspect_reference,
+                     "reference", side="top", fill="x", pady=4)
         ttk.Separator(page).pack(fill="x", pady=12)
         ttk.Label(page, text="CFD handoff", style="Section.TLabel").pack(anchor="w")
         ttk.Label(page, text="Capture the geometry, operating point and revision for an external CFD workflow. A handoff is not a completed CFD solve.",
@@ -633,7 +637,7 @@ class KatanaWindow(ttk.Frame):
     def _update_state(self):
         valid = not self._draft_dirty and not self._draft_error
         available = valid and not self.jobs.busy
-        for key in ("step", "step_page", "bemt", "cfd", "csv", "preview", "design_package"):
+        for key in ("step", "step_page", "bemt", "cfd", "csv", "preview", "design_package", "reference"):
             self.action_buttons[key].configure(state="normal" if available else "disabled")
         if self.document.project.family != "fpv-tri-blade":
             self.action_buttons["bemt"].configure(state="disabled")
@@ -834,19 +838,22 @@ class KatanaWindow(ttk.Frame):
         reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
         return f"katana_{name}" if name.upper() in reserved else name
 
-    def _submit(self, kind, output=None, overwrite=False, options=None):
+    def _submit(self, kind, output=None, overwrite=False, options=None, source=None, units=None):
         if not self.apply_inputs() or self.jobs.busy:
             return False
         try:
             identifier = self.jobs.submit(kind, self.document.project, operating_point=self.document.operating_point,
-                                          output=output, overwrite=overwrite, options=options)
-            self._job_sources[identifier] = cad_pose_hash(self.document.project,self.document.operating_point) if kind=="preview" else self.document.project.geometry_hash()
+                                          output=output, overwrite=overwrite, options=options,
+                                          source=source, units=units)
+            self._job_sources[identifier] = cad_pose_hash(self.document.project,self.document.operating_point) if kind in ("preview", "reference") else self.document.project.geometry_hash()
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror("Job could not start", str(exc), parent=self.root)
             return False
         self.status.set({"step": "Building and checking STEP…", "bemt": "Running BEMT…",
                          "cfd": "Preparing CFD handoff…", "preview": "Building solid preview…"}.get(kind, "Preparing design package..."))
         self.progress.start(12)
+        if kind == "reference":
+            self.status.set("Inspecting reference geometry...")
         self._update_state()
         return True
 
@@ -934,6 +941,17 @@ class KatanaWindow(ttk.Frame):
             self._manufacturing_options = options
         return submitted
 
+    def inspect_reference(self, source=None, units=None):
+        if not self.apply_inputs() or self.jobs.busy:
+            return False
+        if source is None:
+            from .reference_inspector import choose_reference_request
+            request = choose_reference_request(self.root, self.document.project)
+            if request is None:
+                return False
+            source, units = request["source"], request["units"]
+        return self._submit("reference", source=source, units=units)
+
     def _poll_jobs(self):
         if self._closed:
             return
@@ -950,6 +968,14 @@ class KatanaWindow(ttk.Frame):
                             self.status.set("Solid preview ready")
                         else:
                             self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")
+                    elif event.get("kind") == "reference":
+                        source = self._job_sources.get(event.get("id"))
+                        if source == cad_pose_hash(self.document.project,self.document.operating_point) and not self._draft_dirty:
+                            from .reference_inspector import show_reference_report
+                            show_reference_report(self.root, result)
+                            self.status.set("Reference inspection complete - source geometry unchanged")
+                        else:
+                            self.status.set("Reference inspection finished for an earlier design; inspect again to compare the current design.")
                     elif event.get("kind") == "bemt":
                         self.document.add_result(result)
                         self._show_result_detail(result)

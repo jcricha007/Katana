@@ -18,7 +18,7 @@ from .design_exports import (BUNDLE_EXPORTS, export_design_bundle,
                              capture_export_options, restore_export_options)
 
 BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
-KINDS = {"step","preview","bemt"} | BUNDLE_KINDS
+KINDS = {"step","preview","bemt","reference"} | BUNDLE_KINDS
 
 
 def perform(request):
@@ -29,6 +29,10 @@ def perform(request):
     operating=OperatingPoint(**request["operating_point"])
     kind=request["kind"]
     options=restore_export_options(kind,request.get("options"))
+    if kind=="reference":
+        from .reference_geometry import inspect_reference_geometry
+        return inspect_reference_geometry(request["source"], units=request["units"],
+                                          project=project, operating_point=operating)
     if kind=="bemt":
         from .analysis import solve_hover
         return solve_hover(project,operating).to_dict()
@@ -71,7 +75,8 @@ class BackgroundJobs:
     def busy(self):
         return self._active is not None
 
-    def submit(self,kind,project,operating_point=None,output=None,overwrite=False,options=None):
+    def submit(self,kind,project,operating_point=None,output=None,overwrite=False,options=None,
+               source=None,units=None):
         if self.busy:
             raise RuntimeError("A job is already running. Wait or cancel it first.")
         if kind not in KINDS:
@@ -82,6 +87,18 @@ class BackgroundJobs:
         if not isinstance(operating,OperatingPoint):
             raise ValueError("Use an accepted OperatingPoint.")
         captured_options=capture_export_options(kind,options)
+        if kind=="reference":
+            if source is None or units not in ("mm","in","m"):
+                raise ValueError("Choose a reference file and its units.")
+            source=Path(source).resolve()
+            if not source.is_file() or source.suffix.lower() not in (".stl",".step",".stp"):
+                raise ValueError("Choose an existing STL or STEP reference.")
+            if source.suffix.lower()!=".stl" and units!="mm":
+                raise ValueError("STEP uses embedded units; do not apply an STL unit override.")
+            if output is not None or overwrite:
+                raise ValueError("Reference inspection returns a report; save it after inspection.")
+        elif source is not None or units is not None:
+            raise ValueError("Reference inputs are only valid for reference inspection.")
         if kind in ({"step"} | BUNDLE_KINDS) and output is None:
             raise ValueError("Choose an output destination.")
         target=Path(output).resolve() if output is not None else None
@@ -99,6 +116,8 @@ class BackgroundJobs:
                  "output":str(staged) if target is not None else None}
         if captured_options is not None:
             request["options"]=captured_options
+        if kind=="reference":
+            request.update(source=str(source),units=units)
         request_path=folder/"request.json"
         atomic_write(request_path,json_bytes(request))
         command=([sys.executable,"worker"] if getattr(sys,"frozen",False) else

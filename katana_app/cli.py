@@ -45,6 +45,11 @@ def main(argv=None):
     cfd=sub.add_parser("cfd",help="Export a geometry and operating-point handoff bundle")
     cfd.add_argument("project",type=Path)
     cfd.add_argument("--output",required=True,type=Path)
+    reference=sub.add_parser("reference",help="Inspect user-supplied STL/STEP and optional project envelopes")
+    reference.add_argument("source",type=Path)
+    reference.add_argument("--units",choices=("mm","in","m"),help="Required for STL; STEP uses embedded units")
+    reference.add_argument("--project",type=Path,help="Optional saved project for posed envelope comparison")
+    reference.add_argument("--output",type=Path,help="Save the report to a new JSON file")
     for name, spec in BUNDLE_EXPORTS.items():
         command = sub.add_parser(name, help=spec["help"])
         command.add_argument("project", type=Path)
@@ -78,6 +83,18 @@ def main(argv=None):
             doc=Document(replace(Project.default(args.preset),display_units=args.units))
             doc.save(args.output,overwrite=False)
             print(f"Saved {args.output}")
+            return 0
+        if args.command=="reference":
+            from .reference_geometry import inspect_reference_geometry
+            if args.source.suffix.lower()==".stl" and args.units is None:
+                raise ValueError("STL has no units: select --units mm, in or m.")
+            doc=Document.open(args.project) if args.project else None
+            report=inspect_reference_geometry(args.source,units=args.units or "mm",
+                                              project=doc.project if doc else None,
+                                              operating_point=doc.operating_point if doc else None)
+            if args.output:
+                atomic_write(args.output,json_bytes(report),overwrite=False)
+            print(json.dumps(report,indent=2))
             return 0
         doc=Document.open(args.project)
         if args.command=="validate":
