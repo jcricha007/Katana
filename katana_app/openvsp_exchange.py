@@ -51,6 +51,25 @@ def main(output=None):
     if not target.parent.is_dir():
         raise FileNotFoundError("The output parent folder does not exist")
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != 1 or manifest.get("result_type") != "katana.openvsp-design-bundle":
+        raise ValueError("Unsupported KATANA OpenVSP bundle")
+
+    def canonical(item):
+        if isinstance(item, dict):
+            return {key: canonical(value) for key, value in item.items()}
+        if isinstance(item, list):
+            return [canonical(value) for value in item]
+        if type(item) in (int, float):
+            if not math.isfinite(item):
+                raise ValueError("Nonfinite bundle metadata")
+            return float(item) if item else 0.0
+        return item
+
+    identity = canonical({key: value for key, value in manifest.items() if key != "bundle_hash"})
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":"),
+                                      allow_nan=False).encode()).hexdigest()
+    if digest != manifest.get("bundle_hash"):
+        raise ValueError("Bundle manifest changed; export a new bundle from KATANA")
     for item in manifest["artifacts"]:
         path = (folder / item["file"]).resolve()
         if not path.is_relative_to(folder):
@@ -135,8 +154,10 @@ def main(output=None):
     t = [float(row["radius_fraction"]) for row in rows]
     thick_t = list(vsp.PCurveGetTVec(geom, vsp.PROP_THICK))
     thick_v = list(vsp.PCurveGetValVec(geom, vsp.PROP_THICK))
-    if len(thick_t) != len(t):
+    if len(thick_t) != len(t) or len(thick_v) != len(t):
         raise RuntimeError("OpenVSP thickness section count changed")
+    if any(not math.isfinite(value) or value <= 0 for value in thick_v):
+        raise RuntimeError("OpenVSP read invalid airfoil thickness")
     for actual, expected in zip(thick_t, t):
         close(actual, expected, "thickness radius")
     curves = {name: [float(row[column]) for row in rows]
@@ -158,6 +179,9 @@ def main(output=None):
                 close(a, b, name)
     for parm, value, name in parameter_ids:
         close(vsp.GetParmVal(parm), value, name)
+    for index, expected in enumerate(t):
+        parm = vsp.GetXSecParm(vsp.GetXSec(surf, index), "RadiusFrac")
+        close(vsp.GetParmVal(parm), expected, "final section radius")
     # Same-filesystem, no-replace publication. Failed API calls never publish
     # a partial destination; a file created concurrently is preserved.
     with tempfile.TemporaryDirectory(prefix=".katana-vsp-", dir=target.parent) as temp:
@@ -251,7 +275,8 @@ def export_openvsp_bundle(project: Project, output, operating_point: OperatingPo
                        "Feather": 0, "Precone": 0, "Rotate": 0, "ReverseFlag": 0,
                        "CylindricalSectionsFlag": 0, "ConstructXoC": project.twist_axis_fraction,
                        "FeatherAxisXoC": project.twist_axis_fraction, "FeatherOffsetXoC": 0},
-            "XForm": {"Y_Rel_Rotation": 90}},
+            "XForm": {"Y_Rel_Rotation": 90},
+            "EndCap": {"CapUMinOption": 1, "CapUMaxOption": 1}},  # FLAT_END_CAP
         "excluded_assembly": {"blade_count": project.blade_count, "root_offset_mm": project.root_offset_mm,
                               "precone_deg": project.precone_deg, "azimuth_deg": project.azimuth_deg,
                               "hardware_present": project.hardware is not None},

@@ -38,8 +38,9 @@ python new-openvsp-folder/build_openvsp.py
 python new-openvsp-folder/build_openvsp.py another-new-file.vsp3
 ```
 
-The first command creates `blade.vsp3` inside the bundle. The script checks artifact
-hashes, reads parameter and curve values back from OpenVSP, checks its error queue,
+The first command creates `blade.vsp3` inside the bundle. The script checks manifest
+and artifact hashes, reads parameter, section-radius and curve values back from
+OpenVSP, checks its error queue and rejects missing/nonfinite/nonpositive thickness,
 and publishes the complete file without replacing an existing destination. It
 clears the OpenVSP model in that dedicated Python process before reconstruction.
 No VSPAERO, CFD, meshing, or optimization command is called.
@@ -71,6 +72,7 @@ rotate each swept section about a separate collective axis.
 | Already scaled profile thickness/camber | `ResetPropellerThicknessCurve`, then LINEAR thickness curve |
 | No additional geometric offsets | `PROP_RAKE`, `PROP_SKEW`, `PROP_SWEEP`, `PROP_CLI` all zero |
 | Single unplaced reference blade | `NumBlade = 1`, `Precone = 0`, `Rotate = 0` |
+| Flat root and tip closure | `EndCap.CapUMinOption = FLAT_END_CAP`, `CapUMaxOption = FLAT_END_CAP` |
 
 KATANA's sweep is a length and maps to **Tangential**. OpenVSP's **Sweep** is an
 angle and is deliberately zero. The construction-center correction preserves
@@ -117,10 +119,41 @@ or KATANA's section-axis convention.
 The local test suite numerically reconstructs KATANA station points from exported
 DATs and mapped parameters, covering cambered/keyed sections, axis changes, signed
 sweep/dihedral, and rigid collective. It also checks all presets, millimeter
-invariance, source/artifact identity, atomic publication, a strict receiver API
-test double, and a receiver that clamps curve values. These are mapping and API
-contract tests; **OpenVSP is not installed in the development test environment,
-so a live `.vsp3` reconstruction has not been validated here**.
+invariance, source/artifact identity, manifest corruption, invalid receiver
+thickness, atomic publication, a strict receiver API test double, and a receiver
+that clamps curve values. These are mapping and Python API contract tests.
+
+Live native reconstruction and saved `.vsp3` readback also passed with the installed
+**OpenVSP 3.53.1**, through its native AngelScript API. Five cases cover a straight
+datum blade, all three presets, and a curved blade with a changed twist axis,
+cambered/keyed sections and nonzero collective. Readback checks geometry/section
+counts, file-airfoil types, section radii, dimensions, offsets and blade curves.
+The straight blade's physical bounds agree within 0.02 mm; other cases require
+finite, nondegenerate bounds. Native acceptance exposed OpenVSP's default rounded
+tip extension, so the exporter now requests flat root and tip caps explicitly.
+
+**Direct execution of the generated Python script against the native bindings
+remains unverified on this host:** the installed OpenVSP bindings require CPython
+3.11, while KATANA runs on 3.12. The native AngelScript check verifies the geometry
+API and saved-model mappings, not Python-binding installation compatibility. The
+manifest does not claim that each exported bundle has been run through OpenVSP.
+
+The optional acceptance runner is repeatable and writes model files, logs and
+`acceptance.json` into a new directory. It never invokes a solver:
+
+```text
+# Python version must match the installed OpenVSP bindings:
+python scripts/openvsp_acceptance.py --bindings /path/to/python/openvsp --dll-dir /path/to/OpenVSP --output new-native-check
+
+# Native executable fallback; recorded distinctly in acceptance.json:
+python scripts/openvsp_acceptance.py --vspscript /path/to/vspscript --output new-native-check
+```
+
+On Windows use the `vspscript.exe` path. `--dll-dir` is only necessary when the
+native Python extension needs DLLs from the installed OpenVSP directory. The
+runner disables optional OpenVSP analysis-helper imports and uses only geometry
+API operations. Keep native acceptance evidence separate from manufacturing
+validation and from Python contract-test evidence.
 
 The implementation was checked against these primary sources. The inspected source
 revision is OpenVSP 3.57.1, commit
