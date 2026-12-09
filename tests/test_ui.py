@@ -190,6 +190,27 @@ class DesktopWorkflowTests(unittest.TestCase):
         dialog.assert_called_once()
         self.assertEqual(self.app.document.project, project)
 
+    def test_curved_preset_airfoil_import_replaces_only_confirmed_spanwise_shapes(self):
+        from katana_app.geometry import sample_sections
+        from katana_app.model import Airfoil
+        original = Project.default("curved-swept-blade")
+        self.app._change_project(original)
+        before = sample_sections(original)
+        foil = Airfoil.symmetric()
+        path = Path(self.folder.name) / "uniform.dat"
+        path.write_text(foil.name + "\n" + "\n".join(f"{x:.17g} {y:.17g}" for x, y in foil.coordinates), encoding="utf-8")
+        with patch("katana_app.ui.messagebox.askyesno", return_value=False) as confirm:
+            self.assertFalse(self.app.import_airfoil(path))
+        confirm.assert_called_once()
+        self.assertEqual(self.app.document.project, original)
+        with patch("katana_app.ui.messagebox.askyesno", return_value=True):
+            self.assertTrue(self.app.import_airfoil(path))
+        self.assertEqual(self.app.document.project.airfoil_sections, ())
+        self.assertNotEqual(sample_sections(self.app.document.project), before)
+        self.app.undo()
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(sample_sections(self.app.document.project), before)
+
     def test_station_csv_contains_canonical_units_in_imperial_ui(self):
         import csv
         self.app.unit_var.set("in")

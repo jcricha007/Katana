@@ -242,6 +242,8 @@ class OpenVSPExchangeTests(unittest.TestCase):
         self.assertEqual(len(vsp.loaded), report["section_count"])
         self.assertEqual(vsp.params["Design.ConstructXoC"], .25)
         self.assertEqual(vsp.params["XForm.Y_Rel_Rotation"], 90)
+        self.assertEqual(vsp.params["EndCap.CapUMinOption"], 1)
+        self.assertEqual(vsp.params["EndCap.CapUMaxOption"], 1)
         self.assertTrue(all(v == 0 for v in vsp.curves[vsp.PROP_SWEEP][1]))
         self.assertTrue(any(v != 0 for v in vsp.curves[vsp.PROP_TANGENTIAL][1]))
         self.assertEqual(vsp.curves[vsp.PROP_THICK][1], [.123]*report["section_count"])
@@ -268,6 +270,32 @@ class OpenVSPExchangeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "OpenVSP changed PROP_CHORD"):
                 self.script().main()
         self.assertFalse((self.folder / "blade.vsp3").exists())
+
+    def test_script_rejects_modified_manifest_before_using_parameters(self):
+        self.bundle()
+        path = self.folder / "manifest.json"
+        record = json.loads(path.read_text())
+        record["openvsp_parameters"]["Design"]["Diameter"] *= 1000
+        path.write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Bundle manifest changed"):
+            self.script().main()
+        self.assertFalse((self.folder / "blade.vsp3").exists())
+
+    def test_script_rejects_missing_or_invalid_receiver_thickness(self):
+        self.bundle()
+        for invalid in ([], [float("nan")], [0], [-.1]):
+            with self.subTest(values=invalid):
+                vsp = FakeOpenVSP()
+                reset = vsp.ResetPropellerThicknessCurve
+                def bad_thickness(geom):
+                    reset(geom)
+                    t, _values = vsp.curves[vsp.PROP_THICK]
+                    vsp.curves[vsp.PROP_THICK] = (t, invalid*len(t))
+                vsp.ResetPropellerThicknessCurve = bad_thickness
+                with patch.dict("sys.modules", openvsp=vsp):
+                    with self.assertRaisesRegex(RuntimeError, "thickness"):
+                        self.script().main()
+                self.assertFalse((self.folder / "blade.vsp3").exists())
 
 
 if __name__ == "__main__":
