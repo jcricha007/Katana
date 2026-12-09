@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from .pose import cad_pose_hash
 from .model import PRESET_LABELS
+from .design_exports import BUNDLE_EXPORTS
 import math
 from pathlib import Path
 import tkinter as tk
@@ -234,6 +235,9 @@ class KatanaWindow(ttk.Frame):
         export.add_command(label="CFD handoff…", command=self.export_cfd)
         export.add_command(label="Station CSV…", command=self.export_stations)
         menu.add_cascade(label="Export", menu=export)
+        export.add_separator()
+        for kind, spec in BUNDLE_EXPORTS.items():
+            export.add_command(label=spec["label"] + "...", command=lambda value=kind: self.export_design_package(value))
 
     def _button(self, parent, text, command, key=None, **pack):
         button = ttk.Button(parent, text=text, command=command)
@@ -431,12 +435,19 @@ class KatanaWindow(ttk.Frame):
 
     def _build_export_page(self):
         page = self.pages["exports"]
-        ttk.Label(page, text="Geometry & analysis handoff", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
+        ttk.Label(page, text="CAD & manufacturing exports", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
         ttk.Label(page, text="STEP solid", style="Section.TLabel").pack(anchor="w")
         ttk.Label(page, text="Build and reimport the solid before publishing the STEP file. Coordinates are in millimeters.",
                   wraplength=315, style="Muted.TLabel").pack(fill="x", pady=8)
         self._button(page, "Export STEP…", self.export_step, "step_page", side="top", fill="x", pady=4)
         ttk.Separator(page).pack(fill="x", pady=16)
+        ttk.Label(page, text="Design packages", style="Section.TLabel").pack(anchor="w")
+        self.design_package_var = tk.StringVar(value=next(iter(BUNDLE_EXPORTS.values()))["label"])
+        ttk.Combobox(page, textvariable=self.design_package_var, state="readonly",
+                     values=tuple(spec["label"] for spec in BUNDLE_EXPORTS.values())).pack(fill="x", pady=6)
+        self._button(page, "Create selected package...", self.export_selected_design_package,
+                     "design_package", side="top", fill="x", pady=4)
+        ttk.Separator(page).pack(fill="x", pady=12)
         ttk.Label(page, text="CFD handoff", style="Section.TLabel").pack(anchor="w")
         ttk.Label(page, text="Capture the geometry, operating point and revision for an external CFD workflow. A handoff is not a completed CFD solve.",
                   wraplength=315, style="Muted.TLabel").pack(fill="x", pady=8)
@@ -573,7 +584,7 @@ class KatanaWindow(ttk.Frame):
     def _update_state(self):
         valid = not self._draft_dirty and not self._draft_error
         available = valid and not self.jobs.busy
-        for key in ("step", "step_page", "bemt", "cfd", "csv", "preview"):
+        for key in ("step", "step_page", "bemt", "cfd", "csv", "preview", "design_package"):
             self.action_buttons[key].configure(state="normal" if available else "disabled")
         if self.document.project.family != "fpv-tri-blade":
             self.action_buttons["bemt"].configure(state="disabled")
@@ -791,7 +802,7 @@ class KatanaWindow(ttk.Frame):
             messagebox.showerror("Job could not start", str(exc), parent=self.root)
             return False
         self.status.set({"step": "Building and checking STEP…", "bemt": "Running BEMT…",
-                         "cfd": "Preparing CFD handoff…", "preview": "Building solid preview…"}[kind])
+                         "cfd": "Preparing CFD handoff…", "preview": "Building solid preview…"}.get(kind, "Preparing design package..."))
         self.progress.start(12)
         self._update_state()
         return True
@@ -857,6 +868,21 @@ class KatanaWindow(ttk.Frame):
         self.jobs.cancel()
         self.status.set("Cancellation requested")
 
+    def export_selected_design_package(self):
+        kind = next(name for name, spec in BUNDLE_EXPORTS.items() if spec["label"] == self.design_package_var.get())
+        return self.export_design_package(kind)
+
+    def export_design_package(self, kind, directory=None):
+        from datetime import datetime
+        if not self.apply_inputs() or self.jobs.busy:
+            return False
+        if directory is None:
+            parent = filedialog.askdirectory(parent=self.root, title="Choose " + BUNDLE_EXPORTS[kind]["label"] + " destination")
+            if not parent:
+                return False
+            directory = Path(parent) / f"{self._safe_name()}_{kind}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
+        return self._submit(kind, output=str(directory))
+
     def _poll_jobs(self):
         if self._closed:
             return
@@ -880,7 +906,10 @@ class KatanaWindow(ttk.Frame):
                     else:
                         destination = result.get("output") or result.get("path") or result.get("directory") or "Selected destination"
                         self.export_details.set(f"Export complete\n{destination}\nGeometry revision: {self._job_sources.get(event.get('id'), '')[:12]}")
-                        self.status.set("STEP export complete" if event.get("kind") == "step" else "CFD handoff created")
+                        kind = event.get("kind")
+                        self.status.set("STEP export complete" if kind == "step" else
+                                        BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else
+                                        "CFD handoff created")
                     self._job_sources.pop(event.get("id"), None)
                 elif status in ("failed", "cancelled"):
                     error = event.get("error") or "Job cancelled"

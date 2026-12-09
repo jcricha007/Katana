@@ -8,6 +8,7 @@ from pathlib import Path
 from . import __version__
 from .model import PRESETS, Project
 from .session import Document, atomic_write, json_bytes, SCHEMA_VERSION
+from .design_exports import BUNDLE_EXPORTS, export_design_bundle
 
 
 def doctor():
@@ -44,6 +45,10 @@ def main(argv=None):
     cfd=sub.add_parser("cfd",help="Export a geometry and operating-point handoff bundle")
     cfd.add_argument("project",type=Path)
     cfd.add_argument("--output",required=True,type=Path)
+    for name, spec in BUNDLE_EXPORTS.items():
+        command = sub.add_parser(name, help=spec["help"])
+        command.add_argument("project", type=Path)
+        command.add_argument("--output", required=True, type=Path)
     worker=sub.add_parser("worker",help=argparse.SUPPRESS)
     worker.add_argument("request",type=Path)
     worker.add_argument("response",type=Path)
@@ -82,6 +87,9 @@ def main(argv=None):
         elif args.command=="cfd":
             from .cfd import export_cfd_bundle
             print(json.dumps(export_cfd_bundle(doc.project,doc.operating_point,args.output),indent=2))
+        elif args.command in BUNDLE_EXPORTS:
+            print(json.dumps(export_design_bundle(args.command, doc.project, args.output,
+                                                 doc.operating_point), indent=2))
         return 0
     except (ValueError,OSError,RuntimeError,KeyError) as exc:
         print(f"Katana: {exc}",file=sys.stderr)
