@@ -44,7 +44,7 @@ class DesignExportTests(unittest.TestCase):
                 event = wait(jobs)
                 self.assertEqual(event["status"], "completed", event)
                 self.assertTrue(any(target.iterdir()))
-                self.assertEqual(Path(event["result"]["output"]), target)
+                self.assertTrue(Path(event["result"]["output"]).samefile(target))
                 before = {str(p.relative_to(target)): p.read_bytes() for p in target.rglob("*") if p.is_file()}
                 with self.assertRaises(FileExistsError):
                     jobs.submit("openvsp", Project.default(), output=target, overwrite=True)
