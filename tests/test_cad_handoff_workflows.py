@@ -32,7 +32,7 @@ class CADHandoffWorkflowTests(unittest.TestCase):
                 jobs.submit("cad-handoff", project, output=target)
                 event = wait(jobs)
                 self.assertEqual(event["status"], "completed", event)
-                self.assertEqual(Path(event["result"]["output"]), target)
+                self.assertTrue(Path(event["result"]["output"]).samefile(target))
                 manifest = json.loads((target / "manifest.json").read_text())
                 self.assertEqual(manifest["geometry_hash"], project.geometry_hash())
                 self.assertTrue((target / "geometry.step").is_file())
