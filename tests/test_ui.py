@@ -39,6 +39,29 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.app.station_table.get_children()), len(self.app.document.project.stations))
         self.assertIn("Section preview", self.app.geometry_note.get())
 
+    def test_curved_preset_selection_edit_undo_and_cancel(self):
+        self.app.preset_var.set("Curved swept blade")
+        with patch("katana_app.ui.messagebox.askyesnocancel", return_value=False):
+            self.app._preset_changed()
+        project = self.app.document.project
+        self.assertEqual(project, Project.default("curved-swept-blade"))
+        self.assertEqual(project.family, "rc-heli-blade")
+        self.assertIn("Curved swept blade", self.app.project_summary.get())
+        self.app.unit_var.set("in")
+        self.app._units_changed()
+        self.assertEqual(project.geometry_hash(), self.app.document.project.geometry_hash())
+        self.app.vars["span_mm"].set("14")
+        self.assertTrue(self.app.apply_inputs())
+        self.assertAlmostEqual(self.app.document.project.span_mm, 355.6)
+        self.app.undo()
+        self.assertEqual(self.app.document.project.span_mm, 325)
+        accepted = self.app.document.project
+        with patch("katana_app.ui.messagebox.askyesnocancel", return_value=None):
+            self.app.preset_var.set("FPV tri-blade")
+            self.app._preset_changed()
+        self.assertEqual(self.app.document.project, accepted)
+        self.assertEqual(self.app.preset_var.get(), self.app.PRESET_PROMPT)
+
     def test_fit_uses_projected_bounds_and_keeps_model_inside_canvas(self):
         viewport = self.app.viewport
         for view in ("Isometric", "Top", "Front", "Side"):

@@ -1,6 +1,7 @@
 # Editable workflow examples
 
 - `helicopter-blade.katana`: original single-blade example, migrated on open.
+- `curved-swept-blade.katana`: selectable curved swept single blade; same local blade geometry as the swept-tip rotor study. Generic dimensions, not a calibrated photo reconstruction.
 - `fpv-tri-blade.katana`: original fused propeller example, migrated on open.
 - `swept-tip-rotor.katana`: swept/raked two-blade study with spanwise airfoils.
 - `hardware-rotor.katana`: two rounded-tip blades, hub/fork/pin hardware, precone and 8-degree collective. Expected STEP body count: five.

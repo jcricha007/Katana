@@ -1,12 +1,12 @@
 # Katana
 
-Katana is a standalone desktop workbench for parametric rotor and propeller CAD. Version 0.2 provides the shared project, geometry, analysis, and exchange foundation for the seven-stage [build plan](docs/BUILD_PLAN.md).
+Katana is a standalone desktop workbench for rotor-blade design and manufacturing preparation. Its focus is editable blade geometry, root/hub hardware, dependable CAD exchange, and the tooling and drawings needed to make parts. The existing preliminary analysis and handoff features remain available; new solver development belongs in a separate application. See the [build plan](docs/BUILD_PLAN.md).
 
 The editor follows the HELIX workflow: parameters beside a live model, explicit units, inspection views, project history, and export from the accepted design. Katana runs independently of SKYFALL.
 
 ## What is included
 
-- Editable helicopter-blade and FPV propeller reference projects, with span stations, chord, twist, thickness, sweep, dihedral, root/hub dimensions, and airfoil-coordinate import.
+- Editable helicopter-blade, curved swept-blade and FPV propeller starting projects, with span stations, chord, twist, thickness, sweep, dihedral, root/hub dimensions, and airfoil-coordinate import.
 - A Tk desktop with wireframe and shaded inspection, pan/orbit/zoom, standard views, project Open/Save/Save As, undo/redo, and metric/imperial input.
 - Versioned `.katana` project files. Canonical lengths remain in millimeters; display units do not rescale the saved design. Legacy version-1/2 `.katana.json` parameter files migrate on opening.
 - STEP solids produced by Gmsh/OpenCASCADE, then read back independently before the final file is published. Export checks body count, dimensions, and volume.
@@ -40,6 +40,7 @@ python -m katana_app
 ```powershell
 python -m katana_app doctor
 python -m katana_app sample --preset rc-heli-blade --output helicopter.katana
+python -m katana_app sample --preset curved-swept-blade --output curved-blade.katana
 python -m katana_app validate helicopter.katana
 python -m katana_app export helicopter.katana --step helicopter.step
 python -m katana_app sample --preset fpv-tri-blade --output propeller.katana
@@ -47,7 +48,7 @@ python -m katana_app analyze propeller.katana --output propeller-analysis.json
 python -m katana_app cfd propeller.katana --output propeller-cfd
 ```
 
-The helicopter preset is a single CAD blade; hover BEMT requires a rotor assembly, so use the propeller example for analysis. Both samples are also included in `samples/`. Export destinations should be new paths unless the relevant command explicitly supports replacement. Run `python -m katana_app --help` for the available commands.
+The helicopter presets are single CAD blades; hover BEMT requires a supported rotor assembly, so use the propeller example for analysis. The samples are also included in `samples/`. Export destinations should be new paths unless the relevant command explicitly supports replacement. Run `python -m katana_app --help` for the available commands.
 
 STEP is an exchange solid. Native SolidWorks import, CFD meshing, and flow-solver validation are separate acceptance steps. A valid solid does not establish aerodynamic or structural performance.
 
@@ -78,6 +79,10 @@ See [architecture](docs/ARCHITECTURE.md) for module boundaries and [build plan](
 
 
 ## Design fidelity upgrades
+
+Choose **Starting geometry > Curved swept blade** for the curved outer planform and angled tip from the earlier design study. This single 325 mm blade has seven editable stations, smooth sampled sweep/chord transitions, a -25 degree tip rake, and spanwise camber. It uses illustrative dimensions, not a calibrated reconstruction of the reference photograph. The selector creates a new project and preserves the existing unsaved-design confirmation. The same preset is available as `curved-swept-blade` in the CLI and `samples/curved-swept-blade.katana`.
+
+See [starred repository review](docs/STARRED_REPOSITORY_REVIEW.md) for the design/manufacturing shortlist and scope decisions.
 
 Use **Stations > Edit planform and tip** for edge coordinates, smooth distributions and angled tips. Use **Blade > Spanwise airfoils and camber** for embedded airfoil keyframes. Blade controls also provide helicopter blade count, root offset, precone, azimuth and section twist-axis placement. Open `samples/swept-tip-rotor.katana` for a combined example. Helicopter assemblies can include checked hub/fork/pin hardware; operating collective is captured in STEP and CFD exports. See [design controls and remaining roadmap](docs/DESIGN_UPGRADES.md).
 

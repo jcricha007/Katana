@@ -11,7 +11,7 @@ from unittest.mock import patch
 from katana_app.geometry import (
     cad_preview_geometry, export_step, preview_geometry, sample_sections,
 )
-from katana_app.model import Airfoil, PRESETS, Project
+from katana_app.model import Airfoil, FAMILIES, PRESETS, Project
 
 
 def _cad_available():
@@ -90,7 +90,7 @@ class CADGeometryTests(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.output = Path(self.folder.name) / "blade.step"
 
-    def test_both_presets_read_back_independently_with_through_bores(self):
+    def test_all_presets_read_back_independently_with_through_bores(self):
         import gmsh
         for preset in PRESETS:
             with self.subTest(preset=preset):
@@ -118,9 +118,9 @@ class CADGeometryTests(unittest.TestCase):
                     self.assertAlmostEqual(bounds[4], project.span_mm, delta=1e-4)
                     measured = gmsh.model.occ.getMass(*solids[0])
                     self.assertAlmostEqual(measured, report["volume_mm3"], delta=measured * 1e-7)
-                    hole_y = project.root_bore_offset_mm if preset == "rc-heli-blade" else 0
+                    hole_y = project.root_bore_offset_mm if project.family == "rc-heli-blade" else 0
                     self.assertEqual(gmsh.model.isInside(*solids[0], [0, hole_y, 0]), 0)
-                    material_x = 3 if preset == "rc-heli-blade" else 6
+                    material_x = 3 if project.family == "rc-heli-blade" else 6
                     self.assertEqual(gmsh.model.isInside(*solids[0], [material_x, hole_y, 0]), 1)
                 finally:
                     gmsh.finalize()
@@ -137,7 +137,7 @@ class CADGeometryTests(unittest.TestCase):
     def test_legacy_files_reproduce_original_analytic_ellipse_solids(self):
         import gmsh
         import katana_cad
-        for preset in PRESETS:
+        for preset in FAMILIES:
             with self.subTest(preset=preset):
                 legacy = katana_cad.Project.default(preset)
                 record = {"schema_version": 2, "units": "mm", "preset": preset,

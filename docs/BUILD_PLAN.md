@@ -1,6 +1,18 @@
 # Katana build plan
 
-The 0.2 foundation spans all seven milestones. It establishes one editable project model and working paths through the desktop, CAD, preliminary hover analysis, and CFD handoff. It does not close every acceptance gate in the long-term roadmap.
+Scope revised December 8, 2026: Katana focuses on rotor-blade design and manufacturing preparation. Keep the existing hover BEMT, polar import and CFD handoff working, but do not expand numerical analysis. New solvers, helicopter analysis mapping, aeroelasticity, acoustic prediction, optimization and CFD campaigns belong in a separate tool.
+
+The seven foundation milestones below record the existing work. Analysis milestones describe retained capabilities, not future scope commitments. Geometric checks (closed solids, interference, dimensions, tolerances and export fidelity) remain part of CAD acceptance.
+
+## Next design and manufacturing milestones
+
+1. **Blade authoring:** selectable curved swept blade (implemented), draggable planform handles, controlled transition continuity and improved root/tip surfaces. Check preview/STEP agreement and repeatable dimensions.
+2. **Manufacturing geometry:** distinguish finished blade, machining blank and stock; add machining allowance, sacrificial supports and fixture datums. Preserve the finished blade when changing manufacturing allowances.
+3. **Molds and fixtures:** split molds, parting surfaces, flange/alignment features, drill jigs and inspection stations. Verify clearances, mating faces and removable-part geometry.
+4. **Build documentation:** dimensioned orthographic/section drawings, full-scale DXF/SVG templates, hole tables, BOM and revision-linked manufacturing packages. Verify units, scale and correspondence to the exported solid.
+5. **Release acceptance:** SolidWorks round trips, clean Windows package tests and manufacturing-package checks for conventional, swept and propeller examples. Keep exported geometry and revision metadata suitable for the separate analysis application.
+
+These are planned increments unless explicitly marked implemented. See [starred repository review](STARRED_REPOSITORY_REVIEW.md) for supporting projects.
 
 ## Milestones and acceptance
 
@@ -11,16 +23,16 @@ The 0.2 foundation spans all seven milestones. It establishes one editable proje
 | 3. Parametric blade model | Canonical span stations, imported airfoil coordinates, chord/twist/thickness/offset controls, and root or hub/assembly dimensions. The same sections drive preview and STEP generation. | Broaden shape and root options only with representative regression cases. Add smoother section/loft strategies when their fidelity and robustness are demonstrated. |
 | 4. Dependable CAD export | Isolated Gmsh/OpenCASCADE solid generation, STEP readback, body/bounds/volume checks, and publication after validation. | Native SolidWorks import, independent downstream geometry intake, and large parameter-range checks remain explicit acceptance gates. |
 | 5. Usable CAD release | Python wheel metadata, Windows launcher, sample generation, file recovery infrastructure, and a native packaging script with frozen CLI/CAD smoke checks. | Produce and test the actual Windows bundle on a clean device; validate GUI behavior in that bundle; establish release/signing/distribution practices. |
-| 6. Numerical analysis | Headless hover BEMT derived from the inspected BEMT-Solver routines; operating conditions, spanwise outputs, convergence information, and result provenance. | Complete broader reference-data validation, validate user-supplied polar data against measured rotor cases, and expand beyond the implemented hover assumptions before treating other operating regimes as supported. |
-| 7. CFD comparison and design studies | Geometry/operating-point manifests and a reproducible CFD export handoff, with comparison identity checks. | Run a real downstream solver, document mesh/time convergence, and compare matching cases against BEMT and measurements. Automated sweeps and optimization follow validated cases. |
+| 6. Numerical analysis (maintenance only) | Headless hover BEMT, static polar grids, convergence information and provenance. | Preserve existing behavior and limitations; further models and benchmark campaigns belong in the separate analysis tool. |
+| 7. External-analysis handoff | Geometry/operating-point manifests and CFD export with comparison identity checks. | Maintain export compatibility and revision identity; downstream solves and optimization remain external. |
 
 ## Release sequence
 
 1. **Foundation PR:** review the architecture and run the automated model, session, geometry, analysis, UI, and exchange checks. Keep the original calibration block as a regression fixture.
 2. **CAD acceptance:** on Windows, load both examples, edit stations in mm and inches, save/reopen, undo/redo, and export. Import the STEP files into SolidWorks; verify expected solid count, envelope, bore dimensions, and absence of repair requests.
 3. **Desktop release:** run the frozen-bundle workflow, smoke-test the executable and graphical editor, then publish a versioned artifact with its validation record.
-4. **Numerical validation:** verify hover cases with documented inputs and independent benchmark calculations. Preserve model assumptions and convergence failures alongside successful results.
-5. **CFD validation:** consume the exact exported geometry and operating point in the selected CFD workflow. Record solver version, mesh, boundary conditions, convergence evidence, and integrated loads before comparison.
+4. **Manufacturing release:** produce revision-linked blanks, tooling and drawing packages as those milestones land. Keep existing numerical regression checks, without adding analysis features.
+5. **External handoff:** verify exported geometry identity and units at the separate tool boundary. Solver validation and performance claims are that tool's responsibility.
 
 ## Data rules
 
@@ -35,7 +47,7 @@ The 0.2 foundation spans all seven milestones. It establishes one editable proje
 
 The first example is a single conventional hobby helicopter main blade. The second repeats a blade around a hub to form a three-blade FPV propeller. Public commercial dimensions establish approximate classes; section definitions and editable features are modeled assumptions. See [civilian benchmarks](CIVILIAN_BENCHMARKS.md).
 
-Additional blade families, toroidal geometry, structural sizing, manufacturing tools, and automated optimization belong after this foundation and its validation work.
+Additional blade families and toroidal geometry may follow representative CAD acceptance. Manufacturing tools are a core priority. Structural sizing and automated aerodynamic optimization are outside Katana's development scope.
 
 
 ## Follow-on design PRs
@@ -48,6 +60,6 @@ See [DESIGN_UPGRADES.md](DESIGN_UPGRADES.md) for implemented planform controls, 
 | --- | --- | --- |
 | #6 | Embedded calibrated image overlays with unit-aware alignment and undo | Reference scale/proportion review on actual drawings |
 | #7 | Rounded/custom sampled tip terminations | Broader cap parameter sweeps; exact curvature-continuous surfaces |
-| #8 | Parametric hub/fork/pin bodies and interference checks | Bearings/threads, materials, structural sizing and manufacturing details |
+| #8 | Parametric hub/fork/pin bodies and interference checks | Bearings/threads, material records and manufacturing details; structural sizing stays external |
 | #9 | Collective pose in preview, STEP and CFD with pose identity | Downstream SolidWorks/CFD acceptance across the pitch envelope |
-| #10 | Static polar grids in hover BEMT, bounded interpolation, provenance and stale-data rejection | Measured benchmarks, helicopter root/radius analysis mapping, non-hover and unsteady models |
+| #10 | Static polar grids in hover BEMT, bounded interpolation, provenance and stale-data rejection | Maintenance only; measured campaigns and new operating regimes stay external |

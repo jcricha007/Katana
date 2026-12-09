@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .pose import cad_pose_hash
+from .model import PRESET_LABELS
 import math
 from pathlib import Path
 import tkinter as tk
@@ -143,7 +144,8 @@ class KatanaWindow(ttk.Frame):
     LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm", "root_bore_offset_mm", "root_offset_mm")
     STATION_LENGTHS = ("chord_mm", "sweep_mm", "dihedral_mm")
     STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
-    PRESETS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-blade"}
+    PRESETS = PRESET_LABELS
+    PRESET_PROMPT = "Choose a preset..."
 
     def __init__(self, master, document=None, *, preferences_path=None):
         from .session import Document
@@ -177,8 +179,7 @@ class KatanaWindow(ttk.Frame):
         self.warning = tk.StringVar()
         self.project_summary = tk.StringVar()
         self.unit_var = tk.StringVar(value=self.document.project.display_units)
-        self.preset_var = tk.StringVar(value=next((k for k, v in self.PRESETS.items()
-                                                 if v == self.document.project.family), "Helicopter blade"))
+        self.preset_var = tk.StringVar(value=self.PRESET_PROMPT)
         self._build_menu()
         self._build_layout()
         apply_theme(master, self.theme_var.get().lower())
@@ -475,7 +476,8 @@ class KatanaWindow(ttk.Frame):
             for key, variable in self.operating_vars.items():
                 variable.set(self._display(getattr(self.document.operating_point, key)))
             self.unit_var.set(project.display_units)
-            self.preset_var.set(next((k for k, v in self.PRESETS.items() if v == project.family), "Helicopter blade"))
+            # This is a new-project action, not a persistent geometry-family field.
+            self.preset_var.set(self.PRESET_PROMPT)
             self.airfoil_label.set(f"{len(project.airfoil_sections)} spanwise airfoil keyframes" if project.airfoil_sections else f"{project.airfoil.name} - {len(project.airfoil.coordinates)} coordinates")
             self._selected_station = min(self._selected_station, len(project.stations) - 1)
             self._refresh_station_table()
@@ -698,9 +700,10 @@ class KatanaWindow(ttk.Frame):
         from .session import Document
         if self.jobs.busy:
             self.status.set("Wait for the current job or cancel it before opening a different project.")
+            self.preset_var.set(self.PRESET_PROMPT)
             return False
         if not self._confirm_discard():
-            self.preset_var.set(next(k for k, v in self.PRESETS.items() if v == self.document.project.family))
+            self.preset_var.set(self.PRESET_PROMPT)
             return False
         self.document = Document(Project.default(preset))
         self._selected_station = 0
