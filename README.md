@@ -93,7 +93,7 @@ See [starred repository review](docs/STARRED_REPOSITORY_REVIEW.md) for the desig
 
 ### Design and manufacturing packages
 
-Use **Export > Design packages** to select OpenVSP, manufacturing or nTop/USD output. Each export captures the accepted geometry and collective pitch, runs in a cancellable worker, and creates a new folder after its checks pass. Manufacturing options use the project's display units; outputs remain in mm. Reference inspection is available from **Export > Inspect reference geometry** and does not change the current blade.
+Open **CAD & manufacturing** and choose a **Design packages** entry for OpenVSP, manufacturing or nTop/USD output, or use its command in the **Export** menu. Each export captures the accepted geometry and collective pitch, runs in a cancellable worker, and creates a new folder after its checks pass. Manufacturing options use the project's display units; outputs remain in mm. Reference inspection is available from **Export > Inspect reference geometry** and does not change the current blade.
 
 | Starred project | Implemented use | Guide |
 | --- | --- | --- |
