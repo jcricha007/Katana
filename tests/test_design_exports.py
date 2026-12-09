@@ -57,7 +57,7 @@ class DesignExportTests(unittest.TestCase):
                 event = wait(jobs)
                 self.assertEqual(event["status"], "completed", event)
                 self.assertTrue(any(target.iterdir()))
-                self.assertEqual(Path(event["result"]["output"]), target)
+                self.assertTrue(Path(event["result"]["output"]).samefile(target))
                 before = {str(p.relative_to(target)): p.read_bytes() for p in target.rglob("*") if p.is_file()}
                 with self.assertRaises(FileExistsError):
                     jobs.submit("openvsp", Project.default(), output=target, overwrite=True)
@@ -168,7 +168,7 @@ class ManufacturingIntegrationTests(unittest.TestCase):
                 self.assertFalse(target.exists(), "Only poll may publish a completed worker export")
                 event = wait(jobs)
                 self.assertEqual(event["status"], "completed", event)
-                self.assertEqual(Path(event["result"]["output"]), target)
+                self.assertTrue(Path(event["result"]["output"]).samefile(target))
                 manifest = json.loads((target / "manifest.json").read_text())
                 self.assertEqual(manifest["options"], captured)
                 self.assertNotEqual(manifest["options"]["stock_margin_mm"], options.stock_margin_mm)
