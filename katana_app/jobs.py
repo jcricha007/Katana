@@ -14,8 +14,10 @@ import uuid
 
 from .model import Project, OperatingPoint
 from .session import atomic_write, json_bytes, read_record
+from .design_exports import BUNDLE_EXPORTS, export_design_bundle
 
-KINDS = {"step","preview","bemt","cfd"}
+BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
+KINDS = {"step","preview","bemt"} | BUNDLE_KINDS
 
 
 def perform(request):
@@ -34,6 +36,8 @@ def perform(request):
     if kind=="step":
         from .geometry import export_step
         return export_step(project,request["output"],overwrite=False,operating_point=operating)
+    if kind in BUNDLE_EXPORTS:
+        return export_design_bundle(kind, project, request["output"], operating)
     from .cfd import export_cfd_bundle
     return export_cfd_bundle(project,operating,request["output"])
 
@@ -73,7 +77,7 @@ class BackgroundJobs:
         if not isinstance(project,Project):
             raise ValueError("Job needs an accepted Katana project.")
         operating=operating_point if operating_point is not None else OperatingPoint()
-        if kind in ("step","cfd") and output is None:
+        if kind in ({"step"} | BUNDLE_KINDS) and output is None:
             raise ValueError("Choose an output destination.")
         target=Path(output).resolve() if output is not None else None
         if kind=="step" and target.suffix.lower() not in (".step", ".stp"):
@@ -81,11 +85,11 @@ class BackgroundJobs:
         if target is not None:
             if not target.parent.is_dir():
                 raise ValueError("The output parent folder does not exist.")
-            if target.exists() and (not overwrite or kind=="cfd"):
+            if target.exists() and (not overwrite or kind in BUNDLE_KINDS):
                 raise FileExistsError(f"Choose a new output: {target}")
         folder=Path(tempfile.mkdtemp(prefix="katana-job-"))
         job_id=uuid.uuid4().hex
-        staged=folder/("geometry.step" if kind=="step" else "cfd-bundle")
+        staged=folder/("geometry.step" if kind=="step" else "export-bundle")
         request={"kind":kind,"project":project.to_dict(),"operating_point":operating.to_dict(),
                  "output":str(staged) if target is not None else None}
         request_path=folder/"request.json"
@@ -139,10 +143,10 @@ class BackgroundJobs:
                 result["output"]=str(job["target"])
                 if "path" in result:
                     result["path"]=str(job["target"])
-            elif job["kind"]=="cfd":
+            elif job["kind"] in BUNDLE_KINDS:
                 from .cfd import _publish_directory
                 if job["target"].exists():
-                    raise FileExistsError(f"CFD destination already exists: {job['target']}")
+                    raise FileExistsError(f"Export destination already exists: {job['target']}")
                 # Move across volumes through a hidden sibling; publish only the complete bundle.
                 with tempfile.TemporaryDirectory(prefix=f".{job['target'].name}.",dir=job["target"].parent) as folder:
                     sibling=Path(folder)

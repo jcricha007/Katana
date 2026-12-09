@@ -39,6 +39,15 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.app.station_table.get_children()), len(self.app.document.project.stations))
         self.assertIn("Section preview", self.app.geometry_note.get())
 
+    def test_design_package_selection_exports_captured_geometry(self):
+        target = Path(self.folder.name) / "openvsp"
+        original = self.app.document.project
+        self.assertTrue(self.app.export_design_package("openvsp", target))
+        self._wait_worker()
+        self.assertTrue(target.is_dir(), self.app.status.get())
+        self.assertIn("OpenVSP blade exchange created", self.app.status.get())
+        self.assertEqual(self.app.document.project, original)
+
     def test_curved_preset_selection_edit_undo_and_cancel(self):
         self.app.preset_var.set("Curved swept blade")
         with patch("katana_app.ui.messagebox.askyesnocancel", return_value=False):
