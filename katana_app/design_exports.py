@@ -15,6 +15,12 @@ BUNDLE_EXPORTS = {
         "module": "manufacturing",
         "function": "export_manufacturing_bundle",
     },
+    "cad-handoff": {
+        "label": "nTop / USD CAD handoff",
+        "help": "Export checked STEP/BREP and construction curves for optional nTop/USD tools",
+        "module": "cad_handoff",
+        "function": "export_cad_handoff_bundle",
+    },
 }
 
 
