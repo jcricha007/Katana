@@ -39,6 +39,29 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.app.station_table.get_children()), len(self.app.document.project.stations))
         self.assertIn("Section preview", self.app.geometry_note.get())
 
+    def test_curved_preset_selection_edit_undo_and_cancel(self):
+        self.app.preset_var.set("Curved swept blade")
+        with patch("katana_app.ui.messagebox.askyesnocancel", return_value=False):
+            self.app._preset_changed()
+        project = self.app.document.project
+        self.assertEqual(project, Project.default("curved-swept-blade"))
+        self.assertEqual(project.family, "rc-heli-blade")
+        self.assertIn("Curved swept blade", self.app.project_summary.get())
+        self.app.unit_var.set("in")
+        self.app._units_changed()
+        self.assertEqual(project.geometry_hash(), self.app.document.project.geometry_hash())
+        self.app.vars["span_mm"].set("14")
+        self.assertTrue(self.app.apply_inputs())
+        self.assertAlmostEqual(self.app.document.project.span_mm, 355.6)
+        self.app.undo()
+        self.assertEqual(self.app.document.project.span_mm, 325)
+        accepted = self.app.document.project
+        with patch("katana_app.ui.messagebox.askyesnocancel", return_value=None):
+            self.app.preset_var.set("FPV tri-blade")
+            self.app._preset_changed()
+        self.assertEqual(self.app.document.project, accepted)
+        self.assertEqual(self.app.preset_var.get(), self.app.PRESET_PROMPT)
+
     def test_fit_uses_projected_bounds_and_keeps_model_inside_canvas(self):
         viewport = self.app.viewport
         for view in ("Isometric", "Top", "Front", "Side"):
@@ -157,6 +180,27 @@ class DesktopWorkflowTests(unittest.TestCase):
             self.assertFalse(self.app.import_airfoil(path))
         dialog.assert_called_once()
         self.assertEqual(self.app.document.project, project)
+
+    def test_curved_preset_airfoil_import_replaces_only_confirmed_spanwise_shapes(self):
+        from katana_app.geometry import sample_sections
+        from katana_app.model import Airfoil
+        original = Project.default("curved-swept-blade")
+        self.app._change_project(original)
+        before = sample_sections(original)
+        foil = Airfoil.symmetric()
+        path = Path(self.folder.name) / "uniform.dat"
+        path.write_text(foil.name + "\n" + "\n".join(f"{x:.17g} {y:.17g}" for x, y in foil.coordinates), encoding="utf-8")
+        with patch("katana_app.ui.messagebox.askyesno", return_value=False) as confirm:
+            self.assertFalse(self.app.import_airfoil(path))
+        confirm.assert_called_once()
+        self.assertEqual(self.app.document.project, original)
+        with patch("katana_app.ui.messagebox.askyesno", return_value=True):
+            self.assertTrue(self.app.import_airfoil(path))
+        self.assertEqual(self.app.document.project.airfoil_sections, ())
+        self.assertNotEqual(sample_sections(self.app.document.project), before)
+        self.app.undo()
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(sample_sections(self.app.document.project), before)
 
     def test_station_csv_contains_canonical_units_in_imperial_ui(self):
         import csv

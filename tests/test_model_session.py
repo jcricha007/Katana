@@ -11,6 +11,19 @@ from katana_app.session import Document, atomic_write, json_bytes
 
 
 class ModelTests(unittest.TestCase):
+    def test_curved_preset_matches_existing_blade_study_and_roundtrips(self):
+        study = Document.open(Path(__file__).parents[1] / "samples" / "swept-tip-rotor.katana").project
+        blade = Project.default("curved-swept-blade")
+        self.assertEqual(blade, replace(study, name="Curved swept blade", blade_count=1,
+                                       root_offset_mm=0, precone_deg=0, azimuth_deg=0))
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "curved.katana"
+            doc = Document(replace(blade, display_units="in"))
+            doc.save(target)
+            loaded = Document.open(target).project
+            self.assertEqual(loaded, doc.project)
+            self.assertEqual(loaded.geometry_hash(), blade.geometry_hash())
+
     def test_display_preferences_do_not_change_geometry_identity(self):
         original=Project.default("fpv-tri-blade")
         changed=replace(original,name="Different label",display_units="in")
