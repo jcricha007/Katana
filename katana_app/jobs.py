@@ -14,7 +14,8 @@ import uuid
 
 from .model import Project, OperatingPoint
 from .session import atomic_write, json_bytes, read_record
-from .design_exports import BUNDLE_EXPORTS, export_design_bundle
+from .design_exports import (BUNDLE_EXPORTS, export_design_bundle,
+                             capture_export_options, restore_export_options)
 
 BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
 KINDS = {"step","preview","bemt"} | BUNDLE_KINDS
@@ -27,6 +28,7 @@ def perform(request):
     project=Project.from_dict(request["project"])
     operating=OperatingPoint(**request["operating_point"])
     kind=request["kind"]
+    options=restore_export_options(kind,request.get("options"))
     if kind=="bemt":
         from .analysis import solve_hover
         return solve_hover(project,operating).to_dict()
@@ -37,7 +39,7 @@ def perform(request):
         from .geometry import export_step
         return export_step(project,request["output"],overwrite=False,operating_point=operating)
     if kind in BUNDLE_EXPORTS:
-        return export_design_bundle(kind, project, request["output"], operating)
+        return export_design_bundle(kind, project, request["output"], operating, options=options)
     from .cfd import export_cfd_bundle
     return export_cfd_bundle(project,operating,request["output"])
 
@@ -69,7 +71,7 @@ class BackgroundJobs:
     def busy(self):
         return self._active is not None
 
-    def submit(self,kind,project,operating_point=None,output=None,overwrite=False):
+    def submit(self,kind,project,operating_point=None,output=None,overwrite=False,options=None):
         if self.busy:
             raise RuntimeError("A job is already running. Wait or cancel it first.")
         if kind not in KINDS:
@@ -77,6 +79,9 @@ class BackgroundJobs:
         if not isinstance(project,Project):
             raise ValueError("Job needs an accepted Katana project.")
         operating=operating_point if operating_point is not None else OperatingPoint()
+        if not isinstance(operating,OperatingPoint):
+            raise ValueError("Use an accepted OperatingPoint.")
+        captured_options=capture_export_options(kind,options)
         if kind in ({"step"} | BUNDLE_KINDS) and output is None:
             raise ValueError("Choose an output destination.")
         target=Path(output).resolve() if output is not None else None
@@ -92,6 +97,8 @@ class BackgroundJobs:
         staged=folder/("geometry.step" if kind=="step" else "export-bundle")
         request={"kind":kind,"project":project.to_dict(),"operating_point":operating.to_dict(),
                  "output":str(staged) if target is not None else None}
+        if captured_options is not None:
+            request["options"]=captured_options
         request_path=folder/"request.json"
         atomic_write(request_path,json_bytes(request))
         command=([sys.executable,"worker"] if getattr(sys,"frozen",False) else

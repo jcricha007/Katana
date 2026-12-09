@@ -12,10 +12,59 @@ from .design_exports import BUNDLE_EXPORTS
 import math
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 
 from .theme import palette_for, configure_style, apply_theme, load_theme, save_theme
+
+
+class ManufacturingOptionsDialog(simpledialog.Dialog):
+    """Per-export dimensions displayed in the project's chosen length unit."""
+
+    FIELDS = (("stock_margin_mm", "Stock margin per face", .1, 500),
+              ("template_spacing_mm", "Template spacing", 5, 100),
+              ("template_width_mm", "Nominal sheet width", 50, 5000))
+
+    def __init__(self, parent, units, options=None):
+        from .manufacturing import ManufacturingOptions
+        self.units = units
+        self.factor = 25.4 if units == "in" else 1.0
+        self.options = ManufacturingOptions() if options is None else options
+        super().__init__(parent, "Manufacturing package options")
+
+    def body(self, master):
+        self.variables = {}
+        self.original_text = {}
+        ttk.Label(master, text="Finished blade, rectangular stock and full-scale construction profiles.",
+                  wraplength=430).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 12))
+        first = None
+        for row, (key, label, low, high) in enumerate(self.FIELDS, 1):
+            text = f"{getattr(self.options, key)/self.factor:.12g}"
+            self.original_text[key] = text
+            variable = tk.StringVar(self, value=text)
+            self.variables[key] = variable
+            ttk.Label(master, text=f"{label} ({self.units})").grid(row=row, column=0, sticky="w", padx=(0, 8), pady=4)
+            entry = ttk.Entry(master, textvariable=variable, width=15)
+            entry.grid(row=row, column=1, pady=4)
+            ttk.Label(master, text=f"{low/self.factor:.4g} to {high/self.factor:.4g}",
+                      style="Muted.TLabel").grid(row=row, column=2, padx=(8, 0), sticky="w")
+            first = first or entry
+        ttk.Label(master, text="Stock margin leaves extra material around the part bounds. It is not a surface allowance. "
+                  "Sheets expand when needed to keep profiles at 1:1 scale.", wraplength=430,
+                  style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        return first
+
+    def validate(self):
+        from .manufacturing import ManufacturingOptions
+        try:
+            values = {key: (getattr(self.options, key) if variable.get() == self.original_text[key]
+                            else float(variable.get())*self.factor)
+                      for key, variable in self.variables.items()}
+            self.result = ManufacturingOptions(**values)
+        except ValueError as exc:
+            messagebox.showerror("Check manufacturing dimensions", str(exc), parent=self)
+            return False
+        return True
 
 
 class ModelViewport(tk.Canvas):
@@ -791,12 +840,12 @@ class KatanaWindow(ttk.Frame):
         reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
         return f"katana_{name}" if name.upper() in reserved else name
 
-    def _submit(self, kind, output=None, overwrite=False):
+    def _submit(self, kind, output=None, overwrite=False, options=None):
         if not self.apply_inputs() or self.jobs.busy:
             return False
         try:
             identifier = self.jobs.submit(kind, self.document.project, operating_point=self.document.operating_point,
-                                          output=output, overwrite=overwrite)
+                                          output=output, overwrite=overwrite, options=options)
             self._job_sources[identifier] = cad_pose_hash(self.document.project,self.document.operating_point) if kind=="preview" else self.document.project.geometry_hash()
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror("Job could not start", str(exc), parent=self.root)
@@ -872,16 +921,24 @@ class KatanaWindow(ttk.Frame):
         kind = next(name for name, spec in BUNDLE_EXPORTS.items() if spec["label"] == self.design_package_var.get())
         return self.export_design_package(kind)
 
-    def export_design_package(self, kind, directory=None):
+    def export_design_package(self, kind, directory=None, options=None):
         from datetime import datetime
         if not self.apply_inputs() or self.jobs.busy:
             return False
+        if kind == "manufacturing" and options is None:
+            options = ManufacturingOptionsDialog(self.root, self.document.project.display_units,
+                                                 getattr(self, "_manufacturing_options", None)).result
+            if options is None:
+                return False
         if directory is None:
             parent = filedialog.askdirectory(parent=self.root, title="Choose " + BUNDLE_EXPORTS[kind]["label"] + " destination")
             if not parent:
                 return False
             directory = Path(parent) / f"{self._safe_name()}_{kind}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
-        return self._submit(kind, output=str(directory))
+        submitted = self._submit(kind, output=str(directory), options=options)
+        if submitted and kind == "manufacturing":
+            self._manufacturing_options = options
+        return submitted
 
     def _poll_jobs(self):
         if self._closed:

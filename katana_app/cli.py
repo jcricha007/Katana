@@ -49,6 +49,13 @@ def main(argv=None):
         command = sub.add_parser(name, help=spec["help"])
         command.add_argument("project", type=Path)
         command.add_argument("--output", required=True, type=Path)
+        if name == "manufacturing":
+            command.add_argument("--stock-margin-mm", type=float, default=3.0,
+                                 help="Margin on each stock bounding face, in mm (0.1-500)")
+            command.add_argument("--template-spacing-mm", type=float, default=10.0,
+                                 help="Gap between full-scale profiles, in mm (5-100)")
+            command.add_argument("--template-width-mm", type=float, default=210.0,
+                                 help="Nominal template sheet width, in mm (50-5000)")
     worker=sub.add_parser("worker",help=argparse.SUPPRESS)
     worker.add_argument("request",type=Path)
     worker.add_argument("response",type=Path)
@@ -88,8 +95,13 @@ def main(argv=None):
             from .cfd import export_cfd_bundle
             print(json.dumps(export_cfd_bundle(doc.project,doc.operating_point,args.output),indent=2))
         elif args.command in BUNDLE_EXPORTS:
+            options = None
+            if args.command == "manufacturing":
+                from .manufacturing import ManufacturingOptions
+                options = ManufacturingOptions(args.stock_margin_mm, args.template_spacing_mm,
+                                               args.template_width_mm)
             print(json.dumps(export_design_bundle(args.command, doc.project, args.output,
-                                                 doc.operating_point), indent=2))
+                                                 doc.operating_point, options=options), indent=2))
         return 0
     except (ValueError,OSError,RuntimeError,KeyError) as exc:
         print(f"Katana: {exc}",file=sys.stderr)

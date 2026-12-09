@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from katana_app.model import Project, OperatingPoint
 from katana_app.session import Document
-from katana_app.ui import KatanaWindow
+from katana_app.ui import KatanaWindow, ManufacturingOptionsDialog
 
 
 @unittest.skipUnless(os.environ.get("KATANA_UI_TESTS") == "1", "Set KATANA_UI_TESTS=1 for native Tk checks")
@@ -47,6 +47,71 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertTrue(target.is_dir(), self.app.status.get())
         self.assertIn("OpenVSP blade exchange created", self.app.status.get())
         self.assertEqual(self.app.document.project, original)
+
+    def _when_manufacturing_dialog_opens(self, action):
+        def interact():
+            dialog = next(widget for widget in self.root.winfo_children()
+                          if isinstance(widget, ManufacturingOptionsDialog))
+            try:
+                action(dialog)
+            except Exception:
+                dialog.cancel()
+                raise
+        self.root.after(40, interact)
+
+    def test_manufacturing_dialog_converts_inches_and_rejects_invalid_values(self):
+        from katana_app.manufacturing import ManufacturingOptions
+        def enter(dialog):
+            self.assertEqual(dialog.units, "in")
+            self.assertAlmostEqual(float(dialog.variables["stock_margin_mm"].get()), 3/25.4)
+            dialog.variables["stock_margin_mm"].set("nan")
+            self.assertFalse(dialog.validate())
+            dialog.variables["stock_margin_mm"].set("0.125")
+            dialog.variables["template_spacing_mm"].set("0.5")
+            dialog.variables["template_width_mm"].set("8.5")
+            dialog.ok()
+        with patch("katana_app.ui.messagebox.showerror") as error:
+            self._when_manufacturing_dialog_opens(enter)
+            result = ManufacturingOptionsDialog(self.root, "in").result
+        error.assert_called_once()
+        self.assertIsInstance(result, ManufacturingOptions)
+        self.assertAlmostEqual(result.stock_margin_mm, 3.175)
+        self.assertAlmostEqual(result.template_spacing_mm, 12.7)
+        self.assertAlmostEqual(result.template_width_mm, 215.9)
+        self._when_manufacturing_dialog_opens(lambda dialog: dialog.ok())
+        unchanged = ManufacturingOptionsDialog(self.root, "in").result
+        self.assertEqual(unchanged, ManufacturingOptions())
+
+    def test_manufacturing_dialog_cancel_starts_no_job_or_folder_selection(self):
+        original = self.app.document.project
+        self._when_manufacturing_dialog_opens(lambda dialog: dialog.cancel())
+        with patch("katana_app.ui.filedialog.askdirectory") as directory:
+            self.assertFalse(self.app.export_design_package("manufacturing"))
+        directory.assert_not_called()
+        self.assertFalse(self.app.jobs.busy)
+        self.assertEqual(self.app.document.project, original)
+
+    def test_native_manufacturing_desktop_captures_options_without_model_edits(self):
+        import json
+        from katana_app.manufacturing import ManufacturingOptions
+        try:
+            import gmsh
+        except (ImportError, OSError) as exc:
+            self.skipTest(f"Gmsh required for manufacturing workflow: {exc}")
+        self.app.unit_var.set("in")
+        self.app._units_changed()
+        original = self.app.document.project
+        options = ManufacturingOptions(stock_margin_mm=4, template_spacing_mm=15, template_width_mm=250)
+        target = Path(self.folder.name)/"manufacturing"
+        self.assertTrue(self.app.export_design_package("manufacturing", target, options))
+        self._wait_worker()
+        self.assertTrue(target.is_dir(), self.app.status.get())
+        manifest = json.loads((target/"manifest.json").read_text())
+        self.assertEqual(manifest["options"], {"stock_margin_mm":4, "template_spacing_mm":15,
+                                              "template_width_mm":250})
+        self.assertIn("Manufacturing package created", self.app.status.get())
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(self.app._manufacturing_options, options)
 
     def test_curved_preset_selection_edit_undo_and_cancel(self):
         self.app.preset_var.set("Curved swept blade")
