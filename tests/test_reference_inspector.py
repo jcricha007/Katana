@@ -45,7 +45,7 @@ class ReferenceInspectorTests(unittest.TestCase):
         self.assertIn("Collective: 14°", rendered)
         self.assertIn("same origin and axes are assumed", rendered)
         self.assertIn("Edge checks do not establish a valid manufacturing solid", rendered)
-        self.assertIn("Every edge has two incident triangles: Yes", rendered)
+        self.assertIn("Edge-closure checks passed: Yes", rendered)
         self.assertNotIn("Solid volume", rendered)
         self.assertEqual(report, before)
 

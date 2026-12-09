@@ -102,7 +102,7 @@ def format_reference_report(report):
         topology = report["topology"]
         lines.extend(("", "STL MESH", f"Triangles: {report['triangle_count']:,}  |  Vertices: {report['unique_vertex_count']:,}",
                       f"Surface area (mm²): {_number(report['surface_area_mm2'])}",
-                      "Every edge has two incident triangles: " + ("Yes" if topology["all_edges_paired"] else "No"),
+                      "Edge-closure checks passed: " + ("Yes" if topology["all_edges_paired"] else "No"),
                       f"Boundary edges: {topology['boundary_edges']:,}  |  Nonmanifold edges: {topology['nonmanifold_edges']:,}",
                       f"Inconsistent winding edges: {topology['inconsistent_winding_edges']:,}",
                       f"Degenerate triangles: {topology['degenerate_triangles']:,}  |  Duplicate triangles: {topology['duplicate_triangles']:,}",
