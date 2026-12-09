@@ -9,19 +9,19 @@ PALETTES = {
     "dark": {
         "background": "#171b21", "panel": "#20262e", "raised": "#2a323d",
         "canvas": "#10161d", "field": "#151c24", "foreground": "#e9edf1",
-        "muted": "#9caebf", "accent": "#76d8c0", "line": "#526976",
+        "muted": "#aeb4bf", "accent": "#f36b7e", "line": "#526976",
         "warning": "#f4bc73", "active": "#3c4d5c", "disabled": "#252b33",
-        "disabled_text": "#91a0af", "selection": "#34594f", "selected_text": "#ffffff",
-        "profile": "#152c31", "solid": "#536a76", "solid_outline": "#344651",
+        "disabled_text": "#91a0af", "selection": "#8c2337", "selected_text": "#ffffff",
+        "profile": "#302029", "solid": "#536a76", "solid_outline": "#344651",
         "solid_edge": "#93b5bd", "chart_secondary": "#eab777",
     },
     "light": {
         "background": "#e3e9ed", "panel": "#f3f6f8", "raised": "#dce5eb",
         "canvas": "#ffffff", "field": "#ffffff", "foreground": "#192d3a",
-        "muted": "#4f6573", "accent": "#087466", "line": "#7a909f",
+        "muted": "#4f6573", "accent": "#b41632", "line": "#7a909f",
         "warning": "#964100", "active": "#c5d7e2", "disabled": "#e6ebef",
-        "disabled_text": "#667985", "selection": "#116b60", "selected_text": "#ffffff",
-        "profile": "#dcefe9", "solid": "#b4c8d2", "solid_outline": "#617d8b",
+        "disabled_text": "#667985", "selection": "#a5142d", "selected_text": "#ffffff",
+        "profile": "#fae8ec", "solid": "#b4c8d2", "solid_outline": "#617d8b",
         "solid_edge": "#335a69", "chart_secondary": "#905400",
     },
 }
@@ -129,3 +129,4 @@ def apply_theme(root, mode):
         if isinstance(widget, (tk.Canvas, tk.Toplevel)) and callable(getattr(widget, "draw", None)):
             widget.draw()
     visit(root)
+
