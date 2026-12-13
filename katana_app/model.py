@@ -11,7 +11,10 @@ from .tips import TipShape
 from .hardware import RotorHardware
 from .polars import PolarTable
 
-PRESETS = ("rc-heli-blade", "fpv-tri-blade")
+FAMILIES = ("rc-heli-blade", "fpv-tri-blade")
+PRESET_LABELS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-blade",
+                 "Curved swept blade": "curved-swept-blade"}
+PRESETS = tuple(PRESET_LABELS.values())
 GEOMETRY_REVISION = 1
 
 
@@ -201,7 +204,7 @@ class Project:
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
             raise ValueError("Project name must contain 1 to 160 characters.")
-        if self.family not in PRESETS:
+        if self.family not in FAMILIES:
             raise ValueError("Unknown blade family.")
         if self.display_units not in ("mm","in"):
             raise ValueError("Display units must be mm or in.")
@@ -274,6 +277,19 @@ class Project:
     def default(cls,preset="rc-heli-blade"):
         if preset == "rc-heli-blade":
             return cls()
+        if preset == "curved-swept-blade":
+            from .airfoils import parametric_airfoil
+            # The existing swept-tip study's blade, without assembly placement.
+            # Generic dimensions: the reference photograph was not calibrated.
+            return cls(name="Curved swept blade", planform_interpolation="smooth",
+                       curve_subdivisions=6, tip_rake_deg=-25,
+                       stations=(Station(0,16,.24), Station(.05,21,.2),
+                                 Station(.13,32,.15,8), Station(.7,31,.13,6),
+                                 Station(.88,29,.12,4,4), Station(.96,22,.11,3,15),
+                                 Station(1,16,.1,2,27)),
+                       airfoil_sections=(AirfoilSection(0,parametric_airfoil(0)),
+                                         AirfoilSection(.3,parametric_airfoil(.015)),
+                                         AirfoilSection(1,parametric_airfoil(0))))
         if preset != "fpv-tri-blade":
             raise ValueError("Unknown preset.")
         return cls(name="FPV tri-blade",family=preset,span_mm=64.75,blade_count=3,
@@ -348,6 +364,8 @@ class Project:
             allowed.add("display_units")
         if type(version) is not int or version not in (1,2) or set(data)!=allowed or data.get("units")!="mm":
             raise ValueError("Unsupported legacy project schema.")
+        if data["preset"] not in FAMILIES:
+            raise ValueError("Unknown legacy preset.")
         base=cls.default(data["preset"])
         span=finite(data["span_mm"],"span",10,3000)
         chord=finite(data["chord_mm"],"chord",.1,2000)

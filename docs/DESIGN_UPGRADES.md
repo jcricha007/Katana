@@ -40,11 +40,15 @@ Validation includes axis invariants, placement order, native desktop controls in
 
 ## Remaining design roadmap
 
+The design/manufacturing scope in [BUILD_PLAN.md](BUILD_PLAN.md) supersedes earlier analysis expansion plans. Existing analysis features remain supported at their present scope.
+
 - Bearing/joint detail, cyclic pitch and mechanical feathering mechanisms.
 - Draggable planform handles and independent per-transition continuity.
 - Exact curvature-continuous tip surfaces, bolt patterns, threads and fillets.
 - Downstream CAD/CFD acceptance across the collective and hardware envelope.
-- Measured-rotor and matched CFD benchmark campaigns; helicopter analysis radius mapping.
+- Machining blanks, mold splits, fixtures, dimensioned drawings and full-scale templates.
+
+The **Curved swept blade** starting preset reuses the swept-tip study's seven stations, smooth interpolation and blended sections as one blade without precone/root-offset/azimuth placement. Its CLI ID is `curved-swept-blade`; its geometry family remains `rc-heli-blade`, so existing files and CAD behavior need no schema migration. Choose it from **Starting geometry** or open `samples/curved-swept-blade.katana`.
 
 ## Embedded image overlays
 
