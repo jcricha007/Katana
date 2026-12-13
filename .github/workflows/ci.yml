@@ -55,6 +55,9 @@ jobs:
       - name: Verify installed package outside the checkout
         working-directory: ${{ runner.temp }}
         run: python -c "import os,pathlib,subprocess,sys,katana_app; root=pathlib.Path(os.environ['GITHUB_WORKSPACE']).resolve(); assert root not in pathlib.Path(katana_app.__file__).resolve().parents; subprocess.check_call([sys.executable,'-m','katana_app','doctor']); subprocess.check_call([sys.executable,'-m','katana_app','sample','--preset','rc-heli-blade','--output','installed-smoke.katana']); subprocess.check_call([sys.executable,'-m','katana_app','export','installed-smoke.katana','--step','installed-smoke.step'])"
+      - name: Exercise installed design and manufacturing commands
+        working-directory: ${{ runner.temp }}
+        run: python -c "import os,pathlib,subprocess,sys; script=pathlib.Path(os.environ['GITHUB_WORKSPACE'])/'scripts'/'Check-Distribution.py'; subprocess.check_call([sys.executable,str(script),'--python',sys.executable,'--output','installed-design-acceptance'])"
       - uses: actions/upload-artifact@v4
         with:
           name: katana-wheel-${{ runner.os }}
@@ -63,7 +66,7 @@ jobs:
 
   windows-bundle:
     name: Windows executable bundle
-    if: github.event_name == 'workflow_dispatch' && inputs.build_windows
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_windows)
     needs: test
     runs-on: windows-latest
     steps:

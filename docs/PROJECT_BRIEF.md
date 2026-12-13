@@ -2,7 +2,7 @@
 
 ## Why Katana
 
-Katana is a standalone parametric CAD workbench for civilian hobby rotor and propeller design. Its editor and exchange workflow develop independently of SKYFALL and WHISPER. HELIX is the interaction reference, not a runtime dependency.
+Katana is a standalone parametric CAD workbench for civilian hobby rotor-blade design and manufacturing preparation. Its editor and exchange workflow develop independently of SKYFALL and WHISPER. HELIX is the interaction reference, not a runtime dependency. As of December 8, 2026, the existing analysis features are retained without scope expansion; new analysis belongs in a separate tool.
 
 ## Working experience
 
@@ -18,17 +18,18 @@ Invalid input preserves the last accepted design and explains what must be corre
 
 - **First:** one main blade for a conventional RC helicopter in the Align HD320E 325 mm reference class. This is a single blade from a main-rotor assembly, not a one-bladed rotor system.
 - **Second:** a five-inch-class FPV propeller in the Gemfan Hurricane 51433 reference class. It exercises linked blade copies joined to one hub.
-- **Later:** other conventional propeller families, additional root details, and more advanced blade shapes after representative geometry and numerical cases are validated.
+- **Now:** the selectable curved swept blade, using the earlier generic swept-tip study with single-blade placement.
+- **Next:** refined surfaces and roots, machining blanks, molds/fixtures, dimensioned drawings and revision-linked manufacturing exports after representative geometry checks.
 
 The public references establish dimensional classes. Sample airfoils, station distributions, and root geometry are modeled assumptions. See [civilian benchmarks](CIVILIAN_BENCHMARKS.md).
 
 ## Current foundation
 
-Version 0.2 expands the original calibration-block prototype into a shared project model, desktop station editor, native file workflow, checked blade STEP export, headless hover BEMT, and CFD exchange foundation. Both preset families are available in the desktop and through the command line. The original block remains a regression fixture.
+The foundation expanded the original calibration-block prototype into a shared project model, desktop station editor, native file workflow, checked blade STEP export, headless hover BEMT, and CFD exchange. Three starting presets use two geometry families in the desktop and CLI. The original block remains a regression fixture.
 
 The [build plan](BUILD_PLAN.md) records all seven milestones and distinguishes implemented foundations from remaining acceptance. [Architecture](ARCHITECTURE.md) describes the module boundaries. The current validation record belongs to the PR and CI run for the revision being reviewed; historical prototype test counts do not establish coverage of later features.
 
 ## Next acceptance gates
 
-Run the complete CAD/UI checks, import both preset exports into SolidWorks, and exercise the built Windows artifact. Validate the supported numerical model against independent reference cases before expanding its operating regimes. Complete downstream CFD meshing and convergence studies before interpreting BEMT/CFD differences as physical validation.
+Run the CAD/UI checks, import all preset exports into SolidWorks, and exercise the built Windows artifact. Develop manufacturing outputs against the accepted blade revision and measured CAD dimensions. Retain existing numerical regression checks; broader numerical validation and CFD studies belong in the separate analysis tool.
 

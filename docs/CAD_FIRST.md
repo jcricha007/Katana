@@ -5,6 +5,7 @@ The first useful release is a repeatable desktop CAD workflow. The 0.2 foundatio
 ## Geometry examples
 
 - **RC helicopter main blade:** a single airfoil-based blade with an editable root bore. The Align HD320E establishes the starting envelope, not an exact section or root reproduction.
+- **Curved swept blade:** a 325 mm single blade using the existing generic swept-tip study's curved outer stations, changing chord, blended camber and angled termination. Available in Starting geometry and the CLI as `curved-swept-blade`.
 - **FPV propeller:** repeated instances of one blade joined to a bore-through hub. The Gemfan Hurricane 51433 establishes the dimensional class, not a reverse-engineered twist or pitch distribution.
 
 Each station defines radial fraction, chord, twist, thickness ratio, sweep, and dihedral. The default section uses sampled NACA 0012 coordinates; a normalized Selig-order DAT outline can replace it. These sampled outlines form closed polygon wires for the native ruled loft. This explicit approximation is reproducible and shared by the fast preview and CAD path.

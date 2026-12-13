@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from katana_app.model import Project, OperatingPoint
 from katana_app.session import Document
-from katana_app.ui import KatanaWindow
+from katana_app.ui import KatanaWindow, ManufacturingOptionsDialog
 
 
 @unittest.skipUnless(os.environ.get("KATANA_UI_TESTS") == "1", "Set KATANA_UI_TESTS=1 for native Tk checks")
@@ -38,6 +38,133 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertFalse(self.app.viewport.shaded)
         self.assertEqual(len(self.app.station_table.get_children()), len(self.app.document.project.stations))
         self.assertIn("Section preview", self.app.geometry_note.get())
+
+    def test_design_package_selection_exports_captured_geometry(self):
+        target = Path(self.folder.name) / "openvsp"
+        original = self.app.document.project
+        self.assertTrue(self.app.export_design_package("openvsp", target))
+        self._wait_worker()
+        self.assertTrue(target.is_dir(), self.app.status.get())
+        self.assertIn("OpenVSP blade exchange created", self.app.status.get())
+        self.assertEqual(self.app.document.project, original)
+
+    def test_reference_inspection_is_read_only_and_shows_captured_units(self):
+        from tests.test_reference_geometry import binary_stl, cube_triangles
+        source = Path(self.folder.name) / "cube.stl"
+        payload = binary_stl(cube_triangles())
+        source.write_bytes(payload)
+        original = self.app.document.project
+        with patch("katana_app.reference_inspector.show_reference_report") as show:
+            self.assertTrue(self.app.inspect_reference(source, units="in"))
+            self._wait_worker()
+        report = show.call_args.args[1]
+        self.assertEqual(report["extents_mm"], [25.4] * 3)
+        self.assertEqual(report["comparison"]["geometry_hash"], original.geometry_hash())
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(source.read_bytes(), payload)
+        self.assertIn("Reference inspection complete", self.app.status.get())
+
+    def test_reference_cancel_and_changed_collective_do_not_show_wrong_comparison(self):
+        from tests.test_reference_geometry import binary_stl, cube_triangles
+        with patch("katana_app.reference_inspector.choose_reference_request", return_value=None):
+            self.assertFalse(self.app.inspect_reference())
+        self.assertFalse(self.app.jobs.busy)
+        source = Path(self.folder.name) / "cube.stl"
+        source.write_bytes(binary_stl(cube_triangles()))
+        with patch("katana_app.reference_inspector.show_reference_report") as show:
+            self.assertTrue(self.app.inspect_reference(source, units="mm"))
+            self.app.document.operating_point = replace(self.app.document.operating_point, collective_deg=6)
+            self._wait_worker()
+        show.assert_not_called()
+        self.assertIn("earlier design", self.app.status.get())
+
+    def _when_manufacturing_dialog_opens(self, action):
+        def interact():
+            dialog = next(widget for widget in self.root.winfo_children()
+                          if isinstance(widget, ManufacturingOptionsDialog))
+            try:
+                action(dialog)
+            except Exception:
+                dialog.cancel()
+                raise
+        self.root.after(40, interact)
+
+    def test_manufacturing_dialog_converts_inches_and_rejects_invalid_values(self):
+        from katana_app.manufacturing import ManufacturingOptions
+        def enter(dialog):
+            self.assertEqual(dialog.units, "in")
+            self.assertAlmostEqual(float(dialog.variables["stock_margin_mm"].get()), 3/25.4)
+            dialog.variables["stock_margin_mm"].set("nan")
+            self.assertFalse(dialog.validate())
+            dialog.variables["stock_margin_mm"].set("0.125")
+            dialog.variables["template_spacing_mm"].set("0.5")
+            dialog.variables["template_width_mm"].set("8.5")
+            dialog.ok()
+        with patch("katana_app.ui.messagebox.showerror") as error:
+            self._when_manufacturing_dialog_opens(enter)
+            result = ManufacturingOptionsDialog(self.root, "in").result
+        error.assert_called_once()
+        self.assertIsInstance(result, ManufacturingOptions)
+        self.assertAlmostEqual(result.stock_margin_mm, 3.175)
+        self.assertAlmostEqual(result.template_spacing_mm, 12.7)
+        self.assertAlmostEqual(result.template_width_mm, 215.9)
+        self._when_manufacturing_dialog_opens(lambda dialog: dialog.ok())
+        unchanged = ManufacturingOptionsDialog(self.root, "in").result
+        self.assertEqual(unchanged, ManufacturingOptions())
+
+    def test_manufacturing_dialog_cancel_starts_no_job_or_folder_selection(self):
+        original = self.app.document.project
+        self._when_manufacturing_dialog_opens(lambda dialog: dialog.cancel())
+        with patch("katana_app.ui.filedialog.askdirectory") as directory:
+            self.assertFalse(self.app.export_design_package("manufacturing"))
+        directory.assert_not_called()
+        self.assertFalse(self.app.jobs.busy)
+        self.assertEqual(self.app.document.project, original)
+
+    def test_native_manufacturing_desktop_captures_options_without_model_edits(self):
+        import json
+        from katana_app.manufacturing import ManufacturingOptions
+        try:
+            import gmsh
+        except (ImportError, OSError) as exc:
+            self.skipTest(f"Gmsh required for manufacturing workflow: {exc}")
+        self.app.unit_var.set("in")
+        self.app._units_changed()
+        original = self.app.document.project
+        options = ManufacturingOptions(stock_margin_mm=4, template_spacing_mm=15, template_width_mm=250)
+        target = Path(self.folder.name)/"manufacturing"
+        self.assertTrue(self.app.export_design_package("manufacturing", target, options))
+        self._wait_worker()
+        self.assertTrue(target.is_dir(), self.app.status.get())
+        manifest = json.loads((target/"manifest.json").read_text())
+        self.assertEqual(manifest["options"], {"stock_margin_mm":4, "template_spacing_mm":15,
+                                              "template_width_mm":250})
+        self.assertIn("Manufacturing package created", self.app.status.get())
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(self.app._manufacturing_options, options)
+
+    def test_curved_preset_selection_edit_undo_and_cancel(self):
+        self.app.preset_var.set("Curved swept blade")
+        with patch("katana_app.ui.messagebox.askyesnocancel", return_value=False):
+            self.app._preset_changed()
+        project = self.app.document.project
+        self.assertEqual(project, Project.default("curved-swept-blade"))
+        self.assertEqual(project.family, "rc-heli-blade")
+        self.assertIn("Curved swept blade", self.app.project_summary.get())
+        self.app.unit_var.set("in")
+        self.app._units_changed()
+        self.assertEqual(project.geometry_hash(), self.app.document.project.geometry_hash())
+        self.app.vars["span_mm"].set("14")
+        self.assertTrue(self.app.apply_inputs())
+        self.assertAlmostEqual(self.app.document.project.span_mm, 355.6)
+        self.app.undo()
+        self.assertEqual(self.app.document.project.span_mm, 325)
+        accepted = self.app.document.project
+        with patch("katana_app.ui.messagebox.askyesnocancel", return_value=None):
+            self.app.preset_var.set("FPV tri-blade")
+            self.app._preset_changed()
+        self.assertEqual(self.app.document.project, accepted)
+        self.assertEqual(self.app.preset_var.get(), self.app.PRESET_PROMPT)
 
     def test_fit_uses_projected_bounds_and_keeps_model_inside_canvas(self):
         viewport = self.app.viewport
@@ -157,6 +284,27 @@ class DesktopWorkflowTests(unittest.TestCase):
             self.assertFalse(self.app.import_airfoil(path))
         dialog.assert_called_once()
         self.assertEqual(self.app.document.project, project)
+
+    def test_curved_preset_airfoil_import_replaces_only_confirmed_spanwise_shapes(self):
+        from katana_app.geometry import sample_sections
+        from katana_app.model import Airfoil
+        original = Project.default("curved-swept-blade")
+        self.app._change_project(original)
+        before = sample_sections(original)
+        foil = Airfoil.symmetric()
+        path = Path(self.folder.name) / "uniform.dat"
+        path.write_text(foil.name + "\n" + "\n".join(f"{x:.17g} {y:.17g}" for x, y in foil.coordinates), encoding="utf-8")
+        with patch("katana_app.ui.messagebox.askyesno", return_value=False) as confirm:
+            self.assertFalse(self.app.import_airfoil(path))
+        confirm.assert_called_once()
+        self.assertEqual(self.app.document.project, original)
+        with patch("katana_app.ui.messagebox.askyesno", return_value=True):
+            self.assertTrue(self.app.import_airfoil(path))
+        self.assertEqual(self.app.document.project.airfoil_sections, ())
+        self.assertNotEqual(sample_sections(self.app.document.project), before)
+        self.app.undo()
+        self.assertEqual(self.app.document.project, original)
+        self.assertEqual(sample_sections(self.app.document.project), before)
 
     def test_station_csv_contains_canonical_units_in_imperial_ui(self):
         import csv
