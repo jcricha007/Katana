@@ -26,6 +26,7 @@ try {
         "--noupx", "--name", "Katana", "--distpath", $distPath,
         "--workpath", $workPath, "--specpath", $workPath,
         "--paths", $repoRoot, "--collect-submodules", "katana_app",
+        "--collect-data", "katana_app",
         "--hidden-import", "gmsh", "--copy-metadata", "gmsh",
         "--add-binary", "${gmshLibrary}:.", "katana.py"
     )
@@ -57,3 +58,4 @@ try {
 finally {
     Pop-Location
 }
+

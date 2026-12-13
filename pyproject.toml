@@ -36,3 +36,7 @@ py-modules = ["katana", "katana_cad", "katana_units"]
 where = ["."]
 include = ["katana_app*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+katana_app = ["assets/*.png"]
+
