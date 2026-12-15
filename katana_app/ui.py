@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from .pose import cad_pose_hash
 from .model import PRESET_LABELS
-from .design_exports import BUNDLE_EXPORTS
+from .design_exports import BUNDLE_EXPORTS, TOOL_PACKAGES
 import math
 from pathlib import Path
 import tkinter as tk
@@ -31,12 +31,12 @@ class ManufacturingOptionsDialog(simpledialog.Dialog):
         self.units = units
         self.factor = 25.4 if units == "in" else 1.0
         self.options = ManufacturingOptions() if options is None else options
-        super().__init__(parent, "Manufacturing package options")
+        super().__init__(parent, getattr(self, "caption", "Manufacturing package options"))
 
     def body(self, master):
         self.variables = {}
         self.original_text = {}
-        ttk.Label(master, text="Finished blade, rectangular stock and full-scale construction profiles.",
+        ttk.Label(master, text=getattr(self, "caption", "Finished blade, rectangular stock and full-scale construction profiles."),
                   wraplength=430).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 12))
         first = None
         for row, (key, label, low, high) in enumerate(self.FIELDS, 1):
@@ -50,9 +50,9 @@ class ManufacturingOptionsDialog(simpledialog.Dialog):
             ttk.Label(master, text=f"{low/self.factor:.4g} to {high/self.factor:.4g}",
                       style="Muted.TLabel").grid(row=row, column=2, padx=(8, 0), sticky="w")
             first = first or entry
-        ttk.Label(master, text="Stock margin leaves extra material around the part bounds. It is not a surface allowance. "
-                  "Sheets expand when needed to keep profiles at 1:1 scale.", wraplength=430,
-                  style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        ttk.Label(master, text=getattr(self, "note", "Stock margin leaves extra material around the part bounds. It is not a surface allowance. "
+                  "Sheets expand when needed to keep profiles at 1:1 scale."), wraplength=430,
+                  style="Muted.TLabel").grid(row=len(self.FIELDS)+1, column=0, columnspan=3, sticky="w", pady=(12, 0))
         return first
 
     def validate(self):
@@ -61,11 +61,20 @@ class ManufacturingOptionsDialog(simpledialog.Dialog):
             values = {key: (getattr(self.options, key) if variable.get() == self.original_text[key]
                             else float(variable.get())*self.factor)
                       for key, variable in self.variables.items()}
-            self.result = ManufacturingOptions(**values)
+            self.result = type(self.options)(**values)
         except ValueError as exc:
             messagebox.showerror("Check manufacturing dimensions", str(exc), parent=self)
             return False
         return True
+
+
+class ToolDialog(ManufacturingOptionsDialog):
+    def __init__(self, parent, units, kind, options=None):
+        from .tooling import DIMENSIONS, ToolOptions
+        self.caption, keys = TOOL_PACKAGES[kind]
+        self.FIELDS = [(k, *DIMENSIONS[k]) for k in keys]
+        self.note = "Single blade in the current pose. Review generated solids before manufacturing."
+        super().__init__(parent, units, options or ToolOptions())
 
 
 class ModelViewport(tk.Canvas):
@@ -934,6 +943,11 @@ class KatanaWindow(ttk.Frame):
         from datetime import datetime
         if not self.apply_inputs() or self.jobs.busy:
             return False
+        if kind in TOOL_PACKAGES and options is None:
+            options = ToolDialog(self.root, self.document.project.display_units, kind,
+                                 getattr(self, "_tool_"+kind, None)).result
+            if options is None:
+                return False
         if kind == "manufacturing" and options is None:
             options = ManufacturingOptionsDialog(self.root, self.document.project.display_units,
                                                  getattr(self, "_manufacturing_options", None)).result
@@ -945,6 +959,8 @@ class KatanaWindow(ttk.Frame):
                 return False
             directory = Path(parent) / f"{self._safe_name()}_{kind}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
         submitted = self._submit(kind, output=str(directory), options=options)
+        if submitted and kind in TOOL_PACKAGES:
+            setattr(self, "_tool_"+kind, options)
         if submitted and kind == "manufacturing":
             self._manufacturing_options = options
         return submitted

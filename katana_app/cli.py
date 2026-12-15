@@ -8,7 +8,7 @@ from pathlib import Path
 from . import __version__
 from .model import PRESETS, Project
 from .session import Document, atomic_write, json_bytes, SCHEMA_VERSION
-from .design_exports import BUNDLE_EXPORTS, export_design_bundle
+from .design_exports import BUNDLE_EXPORTS, TOOL_PACKAGES, export_design_bundle
 
 
 def doctor():
@@ -54,6 +54,11 @@ def main(argv=None):
         command = sub.add_parser(name, help=spec["help"])
         command.add_argument("project", type=Path)
         command.add_argument("--output", required=True, type=Path)
+        if name in TOOL_PACKAGES:
+            from .tooling import ToolOptions, DIMENSIONS
+            for key in TOOL_PACKAGES[name][1]:
+                command.add_argument("--"+key.replace("_","-"), type=float, default=getattr(ToolOptions(),key),
+                                     help=DIMENSIONS[key][0]+" (mm)")
         if name == "manufacturing":
             command.add_argument("--stock-margin-mm", type=float, default=3.0,
                                  help="Margin on each stock bounding face, in mm (0.1-500)")
@@ -113,6 +118,9 @@ def main(argv=None):
             print(json.dumps(export_cfd_bundle(doc.project,doc.operating_point,args.output),indent=2))
         elif args.command in BUNDLE_EXPORTS:
             options = None
+            if args.command in TOOL_PACKAGES:
+                from .tooling import ToolOptions
+                options = ToolOptions(**{key:getattr(args,key) for key in TOOL_PACKAGES[args.command][1]})
             if args.command == "manufacturing":
                 from .manufacturing import ManufacturingOptions
                 options = ManufacturingOptions(args.stock_margin_mm, args.template_spacing_mm,
