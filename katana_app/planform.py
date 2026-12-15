@@ -44,8 +44,8 @@ def _slopes(x, y):
 def _planform_stations(project):
     """Sample smooth station laws. Linear mode retains the original CAD exactly.
 
-    Smooth refers to the input distributions. The CAD is a ruled loft through
-    these samples, not a claim of curvature-continuous B-rep surfaces.
+    Smooth refers to the input distributions. The CAD loft mode is selected
+    separately and uses these same sections.
     """
     if getattr(project, "planform_interpolation", "linear") == "linear":
         return project.stations

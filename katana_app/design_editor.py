@@ -31,7 +31,7 @@ class PlanformEditor(tk.Toplevel):
         ttk.Label(panel, text=f"Untwisted planform ({unit})", style="Section.TLabel").pack(anchor="w")
         ttk.Label(panel, text="Span runs left to right. LE/TE use +X chordwise.\nTwist and airfoil thickness appear in the 3D view.",
                   wraplength=330).pack(anchor="w", pady=10)
-        self.table = ttk.Treeview(panel, columns=("r", "le", "te"), show="headings", height=9, selectmode="browse")
+        self.table = ttk.Treeview(panel, columns=("r", "le", "te"), show="headings", height=6, selectmode="browse")
         for key, label in (("r", "r/R"), ("le", f"LE ({unit})"), ("te", f"TE ({unit})")):
             self.table.heading(key, text=label)
             self.table.column(key, width=95)
@@ -48,6 +48,12 @@ class PlanformEditor(tk.Toplevel):
         self.interpolation = tk.StringVar(value=self.project.planform_interpolation)
         ttk.Label(panel, text="Spanwise transitions").pack(anchor="w", pady=(8, 3))
         ttk.Combobox(panel, textvariable=self.interpolation, values=("linear", "smooth"), state="readonly").pack(fill="x")
+        self.loft = tk.StringVar(value=self.project.loft_mode)
+        loft_row = ttk.Frame(panel)
+        loft_row.pack(fill="x", pady=3)
+        ttk.Label(loft_row, text="CAD loft continuity").pack(side="left")
+        ttk.Combobox(loft_row, width=10, textvariable=self.loft,
+                     values=("ruled", "C1", "C2"), state="readonly").pack(side="right")
         self.subdivisions = tk.StringVar(value=str(self.project.curve_subdivisions))
         row = ttk.Frame(panel)
         row.pack(fill="x", pady=5)
@@ -127,7 +133,7 @@ class PlanformEditor(tk.Toplevel):
             from .tips import TipShape
             tip = None if self.tip_mode.get()=="flat" else TipShape(mode=self.tip_mode.get(), length_mm=float(self.tip_length.get())*self.factor,
                 end_scale=float(self.tip_end.get()), custom_points=self.custom_tip_points if self.tip_mode.get()=="custom" else ())
-            candidate = replace(self.project, stations=tuple(stations), tip_shape=tip,
+            candidate = replace(self.project, stations=tuple(stations), tip_shape=tip, loft_mode=self.loft.get(),
                 planform_interpolation=self.interpolation.get(), curve_subdivisions=int(self.subdivisions.get()),
                 tip_rake_deg=float(self.values["rake"].get()))
             from .geometry import preview_geometry

@@ -247,31 +247,35 @@ def _build_solid(gmsh, project, collective_deg=0):
     if leading < 2 or len(profile) - leading < 3:
         raise ValueError("Airfoil needs upper and lower surfaces in perimeter order.")
     finite_trailing_edge = abs(profile[0][0] - profile[-1][0]) < 1e-8
-    for station, section in zip(effective_stations(project), sections):
-        if not project.airfoil_sections and getattr(project.airfoil, "kind", "coordinates") == "legacy-ellipse":
-            # v1/v2 files were analytic OpenCASCADE ellipses. Replacing those
-            # curves with interpolated samples changes the loft and volume, so
-            # migrations retain the original construction exactly.
-            angle = math.radians(station.twist_deg)
-            cx = (.5-project.twist_axis_fraction) * station.chord_mm * math.cos(angle) + station.sweep_mm + (project.twist_axis_fraction-.25)*station.chord_mm
-            cy = station.radius_fraction * project.span_mm
-            cz = -(.5-project.twist_axis_fraction) * station.chord_mm * math.sin(angle) + station.dihedral_mm
-            ellipse = occ.addEllipse(cx, cy, cz, station.chord_mm / 2,
-                                     station.chord_mm * station.thickness_ratio / 2,
-                                     zAxis=[0, -1, 0], xAxis=[1, 0, 0])
-            if angle:
-                occ.rotate([(1, ellipse)], cx, cy, cz, 0, 1, 0, angle)
-            wires.append(occ.addWire([ellipse], checkClosed=True))
-            continue
-        points = [occ.addPoint(*point) for point in section]
-        upper = occ.addSpline(points[:leading + 1])
-        lower = occ.addSpline(points[leading:] if finite_trailing_edge
-                              else points[leading:] + [points[0]])
-        curves = [upper, lower]
-        if finite_trailing_edge:
-            curves.append(occ.addLine(points[-1], points[0]))
-        wires.append(occ.addWire(curves, checkClosed=True))
-    blade = occ.addThruSections(wires, makeSolid=True, makeRuled=True)
+    if project.loft_mode != "ruled":
+        from .loft import build
+        blade = build(occ, project, sections, leading, finite_trailing_edge)
+    else:
+        for station, section in zip(effective_stations(project), sections):
+            if not project.airfoil_sections and getattr(project.airfoil, "kind", "coordinates") == "legacy-ellipse":
+                # v1/v2 files were analytic OpenCASCADE ellipses. Replacing those
+                # curves with interpolated samples changes the loft and volume, so
+                # migrations retain the original construction exactly.
+                angle = math.radians(station.twist_deg)
+                cx = (.5-project.twist_axis_fraction) * station.chord_mm * math.cos(angle) + station.sweep_mm + (project.twist_axis_fraction-.25)*station.chord_mm
+                cy = station.radius_fraction * project.span_mm
+                cz = -(.5-project.twist_axis_fraction) * station.chord_mm * math.sin(angle) + station.dihedral_mm
+                ellipse = occ.addEllipse(cx, cy, cz, station.chord_mm / 2,
+                                         station.chord_mm * station.thickness_ratio / 2,
+                                         zAxis=[0, -1, 0], xAxis=[1, 0, 0])
+                if angle:
+                    occ.rotate([(1, ellipse)], cx, cy, cz, 0, 1, 0, angle)
+                wires.append(occ.addWire([ellipse], checkClosed=True))
+                continue
+            points = [occ.addPoint(*point) for point in section]
+            upper = occ.addSpline(points[:leading + 1])
+            lower = occ.addSpline(points[leading:] if finite_trailing_edge
+                                  else points[leading:] + [points[0]])
+            curves = [upper, lower]
+            if finite_trailing_edge:
+                curves.append(occ.addLine(points[-1], points[0]))
+            wires.append(occ.addWire(curves, checkClosed=True))
+        blade = occ.addThruSections(wires, makeSolid=True, makeRuled=True)
     if len(blade) != 1 or blade[0][0] != 3:
         raise RuntimeError("Blade sections did not produce one solid. Check the station geometry.")
     if project.family == "fpv-tri-blade":
@@ -389,7 +393,7 @@ not change geometry or STEP units.
             report = {
                 "schema_version": 1, "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
                 "units": "mm", "coordinate_frame": FRAME,
-                "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
+                "loft_mode": project.loft_mode, "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
                 "solid_count": len(solids), "face_count": face_count, "bodies": bodies,
                 "bounds_mm": list(bounds), "volume_mm3": volume,
                 "source_volume_mm3": source_volume, "source_bounds_mm": list(source_bounds),
