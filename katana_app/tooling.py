@@ -178,7 +178,12 @@ def make_mold(stage, part, options, record, plane, project):
         limitations="No shrinkage, draft compensation, vents or casting process allowance.")
 
 
-OPERATIONS = {"blank": make_blank, "mold": make_mold}
+def make_fixture(*args):
+    from .fixture import make_fixture as generate
+    generate(*args)
+
+
+OPERATIONS = {"blank": make_blank, "mold": make_mold, "fixture": make_fixture}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
