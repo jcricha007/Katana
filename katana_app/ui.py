@@ -337,12 +337,13 @@ class KatanaWindow(ttk.Frame):
         preset = ttk.Combobox(rail, textvariable=self.preset_var, values=tuple(self.PRESETS), state="readonly", width=21)
         preset.pack(fill="x")
         preset.bind("<<ComboboxSelected>>", self._preset_changed)
-        ttk.Label(rail, text="WORKSPACE", style="Section.TLabel").pack(anchor="w", pady=(24, 8))
+        ttk.Label(rail, text="WORKSPACE", style="Section.TLabel").pack(anchor="w", pady=(14, 6))
         for text, target in (("Blade & hub", "blade"), ("Blade stations", "stations"),
+                             ("Swashplate", "swashplate"), ("Rotor assembly", "rotor"),
                              ("Operating point", "operating"), ("Analysis results", "results"),
                              ("CAD & manufacturing", "exports")):
-            ttk.Button(rail, text=text, command=lambda page=target: self.show_page(page)).pack(fill="x", pady=3)
-        ttk.Label(rail, text="DISPLAY UNITS", style="Section.TLabel").pack(anchor="w", pady=(24, 8))
+            ttk.Button(rail, text=text, command=lambda page=target: self.show_page(page)).pack(fill="x", pady=2)
+        ttk.Label(rail, text="DISPLAY UNITS", style="Section.TLabel").pack(anchor="w", pady=(14, 6))
         self.unit_selector = ttk.Combobox(rail, textvariable=self.unit_var, values=("mm", "in"), state="readonly", width=10)
         self.unit_selector.pack(fill="x")
         self.unit_selector.bind("<<ComboboxSelected>>", self._units_changed)
@@ -659,7 +660,8 @@ class KatanaWindow(ttk.Frame):
         self.unit_selector.configure(state="readonly" if valid else "disabled")
         project = self.document.project
         self.project_summary.set(f"{project.name}\n{len(project.stations)} stations · {project.blade_count} blade(s)\n"
-                                 f"{self._display(project.span_mm, True)} {project.display_units} span / radius")
+                                 f"{self._display(project.span_mm, True)} {project.display_units} span / radius"
+                                 + (f"\nSwashplate  {project.swashplate.plate.name[:24]}" if project.swashplate else ""))
         dirty = self.document.dirty or self._draft_dirty
         self.root.title(f"{'* ' if dirty else ''}{project.name} — KATANA")
         self._refresh_results()
@@ -739,6 +741,11 @@ class KatanaWindow(ttk.Frame):
         self.viewport.draw()
 
     def show_page(self, name):
+        if name in ("swashplate", "rotor"):
+            if self.apply_inputs():
+                from .swashplate_editor import SwashplateEditor
+                return SwashplateEditor(self, rotor=name == "rotor")
+            return None
         mapping = {"blade": 0, "stations": 1, "operating": 2, "results": 2, "exports": 3}
         self.notebook.select(mapping[name])
 
@@ -862,11 +869,16 @@ class KatanaWindow(ttk.Frame):
             identifier = self.jobs.submit(kind, self.document.project, operating_point=self.document.operating_point,
                                           output=output, overwrite=overwrite, options=options,
                                           source=source, units=units)
-            self._job_sources[identifier] = cad_pose_hash(self.document.project,self.document.operating_point) if kind in ("preview", "reference") else self.document.project.geometry_hash()
+            if kind in ("preview", "reference"):
+                revision = cad_pose_hash(self.document.project, self.document.operating_point)
+            else:
+                revision = (options if kind == "plate-step" else self.document.project).geometry_hash()
+            self._job_sources[identifier] = revision
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror("Job could not start", str(exc), parent=self.root)
             return False
-        self.status.set({"step": "Building and checking STEP…", "bemt": "Running BEMT…",
+        self.status.set({"plate-step": "Building and checking swashplate STEP.",
+                         "step": "Building and checking STEP…", "bemt": "Running BEMT…",
                          "cfd": "Preparing CFD handoff…", "preview": "Building solid preview…"}.get(kind, "Preparing design package..."))
         self.progress.start(12)
         if kind == "reference":
@@ -1008,7 +1020,8 @@ class KatanaWindow(ttk.Frame):
                         destination = result.get("output") or result.get("path") or result.get("directory") or "Selected destination"
                         self.export_details.set(f"Export complete\n{destination}\nGeometry revision: {self._job_sources.get(event.get('id'), '')[:12]}")
                         kind = event.get("kind")
-                        self.status.set("STEP export complete" if kind == "step" else
+                        self.status.set("Swashplate STEP verified and saved" if kind == "plate-step" else
+                                        "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else
                                         "CFD handoff created")
                     self._job_sources.pop(event.get("id"), None)

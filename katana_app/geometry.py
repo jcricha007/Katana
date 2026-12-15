@@ -93,7 +93,10 @@ def _bounds(vertices):
 
 
 def expected_solid_count(project):
-    return (2*project.blade_count+1 if project.hardware else project.blade_count) if project.family == "rc-heli-blade" else 1
+    if project.family != "rc-heli-blade":
+        return 1
+    blades_and_hub = 2 * project.blade_count + 1 if project.hardware else project.blade_count
+    return blades_and_hub + (3 if project.swashplate else 0)
 
 
 def place_blade_point(project, point, blade_index=0, collective_deg=0):
@@ -131,6 +134,10 @@ def _build_bodies(gmsh, project, collective_deg=0):
     if project.hardware:
         from .hardware import build_hardware
         solids.extend(build_hardware(gmsh,project,collective_deg))
+    if project.swashplate:
+        from .swashplate import build_plate
+        mount = project.swashplate
+        solids.extend(build_plate(gmsh, mount.plate, mount.drop_mm, project.azimuth_deg))
     for i, first in enumerate(solids):
         for second in solids[i+1:]:
             overlap, _ = occ.intersect(occ.copy([first]), occ.copy([second]))
@@ -138,7 +145,7 @@ def _build_bodies(gmsh, project, collective_deg=0):
             if overlap:
                 occ.remove(overlap, recursive=True)
             if interfering:
-                raise ValueError("Assembly components intersect. Increase root offset, grip gap or revise the geometry.")
+                raise ValueError("Assembly components intersect. Check root offset, grip gap and swashplate drop.")
     occ.synchronize()
     if sorted(gmsh.model.getEntities(3)) != sorted(solids):
         raise RuntimeError("Unexpected bodies remain after assembly placement.")
@@ -215,13 +222,19 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         for blade_index in range(blade_count):
             ring(bore, root.dihedral_mm - half, project.root_bore_offset_mm, blade_index=blade_index)
             ring(bore, root.dihedral_mm + half, project.root_bore_offset_mm, blade_index=blade_index)
+    def append_mesh(points, lines, panels):
+        offset = len(vertices)
+        vertices.extend(points)
+        edges.extend((a + offset, b + offset) for a, b in lines)
+        faces.extend(tuple(i + offset for i in face) for face in panels)
+
     if project.hardware:
         from .hardware import preview_hardware
-        hv,he,hf=preview_hardware(project,collective)
-        offset=len(vertices)
-        vertices.extend(hv)
-        edges.extend((a+offset,b+offset) for a,b in he)
-        faces.extend(tuple(i+offset for i in face) for face in hf)
+        append_mesh(*preview_hardware(project, collective))
+    if project.swashplate:
+        from .swashplate import preview_plate
+        mount = project.swashplate
+        append_mesh(*preview_plate(mount.plate, mount.drop_mm, project.azimuth_deg))
     return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
         "representation": "sampled_sections", "blade_count": blade_count,
         "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
@@ -354,6 +367,29 @@ No file is published before the round-trip has passed. The report identifies
 the captured input revision and exact STEP bytes; unit display preference does
 not change geometry or STEP units.
 """
+    layout = ("blades, integrated hub/forks and retention pins" if project.hardware else
+              "detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade"
+              else "fused propeller and hub")
+    if project.swashplate:
+        layout += ", " + PLATE_LAYOUT
+    collective = collective_angle(operating_point)
+    metadata = {"geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project, operating_point),
+                "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout}
+    return _checked_step(path, overwrite, lambda gmsh: _build_bodies(gmsh, project, collective),
+                         expected_solid_count(project), project.span_mm, metadata)
+
+
+PLATE_LAYOUT = "rotating ring, bearing envelope and stationary ring"
+
+
+def export_swashplate_step(plate, path, *, overwrite=False):
+    from .swashplate import build_plate
+    metadata = {"geometry_hash": plate.geometry_hash(), "body_layout": PLATE_LAYOUT}
+    return _checked_step(path, overwrite, lambda gmsh: build_plate(gmsh, plate), 3,
+                         max(plate.outer_mm, plate.height_mm), metadata)
+
+
+def _checked_step(path, overwrite, build, count, size_mm, metadata):
     output = Path(path)
     if output.suffix.lower() not in {".step", ".stp"}:
         raise ValueError("Use a .step or .stp filename.")
@@ -367,7 +403,7 @@ not change geometry or STEP units.
         _initialize(gmsh)
         try:
             gmsh.model.add("katana-source")
-            solids = _build_bodies(gmsh, project, collective_angle(operating_point))
+            solids = build(gmsh)
             source_volume, source_bounds, _, source_bodies = _measure_bodies(gmsh, solids)
             gmsh.write(str(staged))
             # A fresh CAD model reads the exchange file, never the source tags.
@@ -375,12 +411,12 @@ not change geometry or STEP units.
             gmsh.model.occ.importShapes(str(staged), highestDimOnly=True)
             gmsh.model.occ.synchronize()
             volumes = gmsh.model.getEntities(3)
-            if len(volumes) != expected_solid_count(project):
+            if len(volumes) != count:
                 raise RuntimeError("STEP readback changed the expected body count.")
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes)
             if not math.isclose(volume, source_volume, rel_tol=1e-7, abs_tol=1e-6):
                 raise RuntimeError("STEP readback changed the solid volume.")
-            tolerance = max(1e-5, project.span_mm * 1e-7)
+            tolerance = max(1e-5, size_mm * 1e-7)
             if any(abs(a - b) > tolerance for a, b in zip(bounds, source_bounds)):
                 raise RuntimeError("STEP readback changed the solid bounds.")
             unmatched = list(bodies)
@@ -391,14 +427,13 @@ not change geometry or STEP units.
                     raise RuntimeError("STEP readback changed an individual body.")
                 unmatched.remove(match)
             report = {
-                "schema_version": 1, "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
+                "schema_version": 1, **metadata,
                 "units": "mm", "coordinate_frame": FRAME,
-                "loft_mode": project.loft_mode, "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
+                "kernel": "Gmsh/OpenCASCADE", "gmsh_version": gmsh.__version__,
                 "solid_count": len(solids), "face_count": face_count, "bodies": bodies,
                 "bounds_mm": list(bounds), "volume_mm3": volume,
                 "source_volume_mm3": source_volume, "source_bounds_mm": list(source_bounds),
                 "validation": "STEP reimport: expected closed bodies; matching individual and aggregate bounds and volume",
-                "body_layout": "blades, integrated hub/forks and retention pins" if project.hardware else ("detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade" else "fused propeller and hub"),
                 "preview_note": PREVIEW_NOTE,
             }
         finally:

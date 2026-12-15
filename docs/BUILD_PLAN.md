@@ -4,6 +4,12 @@ Scope revised December 8, 2026: Katana focuses on rotor-blade design and manufac
 
 The seven foundation milestones below record the existing work. Analysis milestones describe retained capabilities, not future scope commitments. Geometric checks (closed solids, interference, dimensions, tolerances and export fidelity) remain part of CAD acceptance.
 
+## Swashplates and rotor assemblies
+
+The [swashplate editor](SWASHPLATE.md) supports custom ring geometry, two pickup patterns, independent component files and placement under a helicopter rotor. The project stores the paired geometry. Both component and rotor STEP exports check the solids after reimport.
+
+The next increment is to capture the first reference geometries as named presets. Compare each against its source dimensions and add a save/reopen and STEP regression case. Identify any missing features, such as arms, bearings or link ends, before treating a preset as a match. Keep the scope on design and manufacturing.
+
 ## Design and manufacturing wave 0.5
 
 The 0.5 branch includes the following increments. See [loft controls](LOFT.md) and [tooling and acceptance](TOOLING.md) for their limits.

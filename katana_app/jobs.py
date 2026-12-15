@@ -18,7 +18,8 @@ from .design_exports import (BUNDLE_EXPORTS, export_design_bundle,
                              capture_export_options, restore_export_options)
 
 BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
-KINDS = {"step","preview","bemt","reference"} | BUNDLE_KINDS
+STEP_KINDS = {"step", "plate-step"}
+KINDS = {"preview","bemt","reference"} | STEP_KINDS | BUNDLE_KINDS
 
 
 def perform(request):
@@ -39,6 +40,9 @@ def perform(request):
     if kind=="preview":
         from .geometry import cad_preview_geometry
         return asdict(cad_preview_geometry(project,operating))
+    if kind == "plate-step":
+        from .geometry import export_swashplate_step
+        return export_swashplate_step(options, request["output"])
     if kind=="step":
         from .geometry import export_step
         return export_step(project,request["output"],overwrite=False,operating_point=operating)
@@ -99,10 +103,10 @@ class BackgroundJobs:
                 raise ValueError("Reference inspection returns a report; save it after inspection.")
         elif source is not None or units is not None:
             raise ValueError("Reference inputs are only valid for reference inspection.")
-        if kind in ({"step"} | BUNDLE_KINDS) and output is None:
+        if kind in (STEP_KINDS | BUNDLE_KINDS) and output is None:
             raise ValueError("Choose an output destination.")
         target=Path(output).resolve() if output is not None else None
-        if kind=="step" and target.suffix.lower() not in (".step", ".stp"):
+        if kind in STEP_KINDS and target.suffix.lower() not in (".step", ".stp"):
             raise ValueError("Use a .step or .stp output filename.")
         if target is not None:
             if not target.parent.is_dir():
@@ -111,7 +115,7 @@ class BackgroundJobs:
                 raise FileExistsError(f"Choose a new output: {target}")
         folder=Path(tempfile.mkdtemp(prefix="katana-job-"))
         job_id=uuid.uuid4().hex
-        staged=folder/("geometry.step" if kind=="step" else "export-bundle")
+        staged=folder/("geometry.step" if kind in STEP_KINDS else "export-bundle")
         request={"kind":kind,"project":project.to_dict(),"operating_point":operating.to_dict(),
                  "output":str(staged) if target is not None else None}
         if captured_options is not None:
@@ -133,7 +137,8 @@ class BackgroundJobs:
             raise
         self._active={"id":job_id,"kind":kind,"folder":folder,"process":process,"log":log,
                       "started":time.monotonic(),"target":target,"staged":staged,
-                      "overwrite":overwrite,"geometry_hash":project.geometry_hash()}
+                      "overwrite":overwrite,
+                      "geometry_hash":(options if kind == "plate-step" else project).geometry_hash()}
         return job_id
 
     def _cleanup(self,job):
@@ -164,7 +169,7 @@ class BackgroundJobs:
             if process.returncode or response.get("status")!="completed":
                 raise RuntimeError(response.get("error","Worker did not complete."))
             result=response["result"]
-            if job["kind"]=="step":
+            if job["kind"] in STEP_KINDS:
                 atomic_write(job["target"],job["staged"].read_bytes(),overwrite=job["overwrite"])
                 result["output"]=str(job["target"])
                 if "path" in result:

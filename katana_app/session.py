@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -193,6 +193,13 @@ class Document:
             if record["project"].get("loft_mode", "ruled") != "ruled":
                 raise ValueError("Unexpected smooth loft in an earlier project.")
             record["project"]["loft_mode"] = "ruled"
+            record["schema_version"] = 11
+        if record.get("schema_version") == 11:
+            record = dict(record)
+            record["project"] = dict(record["project"])
+            if record["project"].get("swashplate") is not None:
+                raise ValueError("Unexpected swashplate in an earlier project.")
+            record["project"]["swashplate"] = None
             record["schema_version"] = SCHEMA_VERSION
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
