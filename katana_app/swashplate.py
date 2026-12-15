@@ -3,9 +3,37 @@ from dataclasses import asdict, dataclass
 import math
 
 
+class PlateFile:
+    def geometry_hash(self):
+        from .model import fingerprint
+        parameters = asdict(self)
+        parameters.pop("name")
+        return fingerprint({f"swashplate_v{self.version}": parameters})
+
+    def save(self, path, *, overwrite=False):
+        from .session import atomic_write, json_bytes
+        record = {"type": "Katana.Swashplate", "schema_version": self.version, "units": "mm", "plate": asdict(self)}
+        atomic_write(path, json_bytes(record), overwrite=overwrite)
+
+    @classmethod
+    def load(cls, path):
+        from .session import read_record
+        record = read_record(path)
+        data = record.pop("plate", None)
+        version = record.get("schema_version")
+        if (record != {"type": "Katana.Swashplate", "schema_version": version, "units": "mm"}
+                or type(version) is not int or version not in (1, 2)):
+            raise ValueError("Unsupported Katana swashplate file.")
+        plate = plate_from_dict(data)
+        if plate.version != version:
+            raise ValueError("Swashplate fields do not match this version.")
+        return plate
+
+
 @dataclass(frozen=True)
-class Swashplate:
+class Swashplate(PlateFile):
     """Concentric rotating ring, bearing envelope and stationary ring."""
+    version = 1
     name: str
     bore_mm: float
     rotating_od_mm: float
@@ -62,43 +90,88 @@ class Swashplate:
              pattern(self.servo_count, self.servo_pcd_mm, self.servo_hole_mm, self.servo_phase_deg)),
         )
 
-    def geometry_hash(self):
-        from .model import fingerprint
-        parameters = asdict(self)
-        parameters.pop("name")
-        return fingerprint({"swashplate_v1": parameters})
 
-    def save(self, path, *, overwrite=False):
-        from .session import atomic_write, json_bytes
-        record = {"type": "Katana.Swashplate", "schema_version": 1, "units": "mm", "plate": asdict(self)}
-        atomic_write(path, json_bytes(record), overwrite=overwrite)
+@dataclass(frozen=True)
+class LinkedPlate(PlateFile):
+    """Static three-blade head. Dimensions and poses are in mm and degrees."""
+    version = 2
+    pitch_count = servo_count = 3
+    name: str
+    bore_mm: float
+    mast_mm: float
+    mast_length_mm: float
+    gimbal_mm: float
+    outer_mm: float
+    spacing_mm: float
+    ball_mm: float
+    pitch_pcd_mm: float
+    servo_pcd_mm: float
+    pitch_phase_deg: float
+    servo_phase_deg: float
+    upper_link_mm: float
+    lower_link_mm: float
 
-    @classmethod
-    def load(cls, path):
-        from .session import read_record
-        record = read_record(path)
-        data = record.pop("plate", None)
-        if (record != {"type": "Katana.Swashplate", "schema_version": 1, "units": "mm"}
-                or type(record["schema_version"]) is not int or not isinstance(data, dict)):
-            raise ValueError("Unsupported Katana swashplate file.")
-        try:
-            return cls(**data)
-        except TypeError as exc:
-            raise ValueError("Swashplate fields do not match this version.") from exc
+    @property
+    def height_mm(self):
+        return self.spacing_mm + 4
+
+    @property
+    def suggested_drop(self):
+        return self.spacing_mm / 2 + self.upper_link_mm + 11
+
+    def __post_init__(self):
+        from .model import finite
+        if (not isinstance(self.name, str) or not self.name.strip()
+                or len(self.name) > 80 or not self.name.isprintable()):
+            raise ValueError("Give the swashplate a name of up to 80 printable characters.")
+        for key, value in vars(self).items():
+            if key.endswith("_deg"):
+                finite(value, key, -360, 360)
+            elif key.endswith("_mm"):
+                finite(value, key, .01, 3000)
+        if not 3 <= self.mast_mm < self.bore_mm < self.gimbal_mm - 8:
+            raise ValueError("Leave clearance between mast and bore and material around the gimbal bore.")
+        if not 21 <= self.gimbal_mm <= 26 or not self.gimbal_mm + 5 <= self.outer_mm <= 34:
+            raise ValueError("Use a 21-26 mm gimbal and an outside diameter 5 mm larger or more, up to 34 mm.")
+        if not 12 <= self.spacing_mm <= 15 or not 5 <= self.ball_mm <= 6:
+            raise ValueError("Use 12-15 mm plate spacing and 5-6 mm pickup balls for this head.")
+        if min(self.pitch_pcd_mm, self.servo_pcd_mm) < self.outer_mm + 20:
+            raise ValueError("Leave at least 10 mm radial space for the pickup arms.")
+        if not 32 <= self.upper_link_mm <= 55 or self.lower_link_mm < 12:
+            raise ValueError("Use 32-55 mm upper links and lower links of at least 12 mm.")
+        self.check_mast(self.suggested_drop)
+
+    def check_mast(self, drop):
+        if self.mast_length_mm < drop + self.spacing_mm / 2 + self.lower_link_mm + 10:
+            raise ValueError("Lengthen the mast to reach below the lower link eyes.")
 
 
-# Named designs use the same validation and editor as custom components.
-PRESETS: dict[str, Swashplate] = {}
+def plate_from_dict(data):
+    if isinstance(data, dict):
+        for kind in (Swashplate, LinkedPlate):
+            if set(data) == set(kind.__dataclass_fields__):
+                return kind(**data)
+    raise ValueError("Unsupported swashplate fields.")
+
+
+# Measured reference diameters, link lengths and estimated neutral placement.
+THREE_BLADE = LinkedPlate(
+    name="Three-blade linked head", bore_mm=7.3, mast_mm=7, mast_length_mm=118.4,
+    gimbal_mm=23.06, outer_mm=30, spacing_mm=13, ball_mm=5.5,
+    pitch_pcd_mm=57, servo_pcd_mm=55, pitch_phase_deg=-35, servo_phase_deg=0,
+    upper_link_mm=36, lower_link_mm=40.35,
+)
+PRESETS = {THREE_BLADE.name: THREE_BLADE}
 
 
 @dataclass(frozen=True)
 class SwashplateMount:
-    plate: Swashplate
+    plate: Swashplate | LinkedPlate
     drop_mm: float
 
     def __post_init__(self):
         from .model import finite
-        if not isinstance(self.plate, Swashplate):
+        if not isinstance(self.plate, (Swashplate, LinkedPlate)):
             raise ValueError("Choose a swashplate to mount.")
         finite(self.drop_mm, "Swashplate center drop", .01, 3000)
         if self.drop_mm <= self.plate.height_mm / 2:
@@ -109,12 +182,26 @@ class SwashplateMount:
             raise ValueError("Pair a swashplate with a helicopter blade design.")
         if project.blade_count != self.plate.pitch_count:
             raise ValueError("Use one pitch pickup per blade. Edit the counts in Rotor assembly.")
+        if isinstance(self.plate, LinkedPlate):
+            p = self.plate
+            p.check_mast(self.drop_mm)
+            if not project.hardware or project.hardware.shaft_bore_mm <= p.mast_mm:
+                raise ValueError("Use hub hardware with a shaft bore larger than the mast.")
+            depth = project.hardware.grip_gap_mm / 2 + project.hardware.plate_thickness_mm
+            if self.drop_mm < p.spacing_mm / 2 + p.upper_link_mm + depth + 3:
+                raise ValueError("Increase center drop to clear the lower grip faces.")
+            if project.root_offset_mm < p.pitch_pcd_mm / 2 + 5:
+                raise ValueError("Increase root offset to leave room for the pitch horns.")
+            return
         if project.hardware and self.plate.bore_mm < project.hardware.shaft_bore_mm:
             raise ValueError("Swashplate bore is smaller than the hub shaft bore.")
 
 
-def preview_plate(plate, drop_mm=0, azimuth_deg=0):
+def preview_plate(plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=0):
     """Sample annular faces and through-hole outlines for the interactive viewport."""
+    if isinstance(plate, LinkedPlate):
+        from .linked_head import layout, preview
+        return preview(layout(plate, drop_mm, azimuth_deg, project, collective_deg))
     vertices, edges, faces = [], [], []
     low = -drop_mm - plate.height_mm / 2
     high = -drop_mm + plate.height_mm / 2
@@ -149,8 +236,11 @@ def preview_plate(plate, drop_mm=0, azimuth_deg=0):
     return vertices, edges, faces
 
 
-def build_plate(gmsh, plate, drop_mm=0, azimuth_deg=0):
+def build_plate(gmsh, plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=0):
     """Three separate concentric bodies with boolean through cuts."""
+    if isinstance(plate, LinkedPlate):
+        from .linked_head import layout, build
+        return build(gmsh, layout(plate, drop_mm, azimuth_deg, project, collective_deg))
     occ = gmsh.model.occ
     bottom = -drop_mm - plate.height_mm / 2
 

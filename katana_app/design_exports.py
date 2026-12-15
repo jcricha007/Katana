@@ -43,8 +43,8 @@ def capture_export_options(kind, options=None):
     """Validate live options and return an independent JSON-ready snapshot."""
     if kind == "plate-step":
         from dataclasses import asdict
-        from .swashplate import Swashplate
-        if not isinstance(options, Swashplate):
+        from .swashplate import Swashplate, LinkedPlate
+        if not isinstance(options, (Swashplate, LinkedPlate)):
             raise ValueError("Choose a validated swashplate.")
         return asdict(options)
     if kind in TOOL_PACKAGES:
@@ -69,10 +69,8 @@ def capture_export_options(kind, options=None):
 def restore_export_options(kind, values):
     """Validate worker option records before constructing any output."""
     if kind == "plate-step":
-        from .swashplate import Swashplate
-        if not isinstance(values, dict) or set(values) != set(Swashplate.__dataclass_fields__):
-            raise ValueError("Invalid swashplate component fields.")
-        return Swashplate(**values)
+        from .swashplate import plate_from_dict
+        return plate_from_dict(values)
     if kind in TOOL_PACKAGES:
         from .tooling import ToolOptions
         if not isinstance(values, dict) or set(values) != set(TOOL_PACKAGES[kind][1]):
