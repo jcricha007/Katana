@@ -31,6 +31,16 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.run_tool("blank")
 
+    def test_combined_release_and_tamper(self):
+        from katana_app.release import verify_release
+        report = self.run_tool("release-mold")
+        folder = self.root/"release-mold"
+        self.assertEqual(verify_release(folder)["package_hash"],report["package_hash"])
+        self.assertEqual(len(report["files"]),19)
+        (folder/"bom.csv").write_text("changed")
+        with self.assertRaisesRegex(ValueError,"bom.csv"):
+            verify_release(folder)
+
     def test_drawing_uses_finished_sections(self):
         import ezdxf
         import xml.etree.ElementTree as xml

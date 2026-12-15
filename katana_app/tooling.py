@@ -190,7 +190,12 @@ def make_drawings(*args):
     generate(*args)
 
 
-OPERATIONS = {"drawing": make_drawings, "blank": make_blank, "mold": make_mold, "fixture": make_fixture}
+def make_release(*args):
+    from .release import make_release as generate
+    generate(*args)
+
+
+OPERATIONS = {"release": make_release, "release-mold": make_release, "drawing": make_drawings, "blank": make_blank, "mold": make_mold, "fixture": make_fixture}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -225,6 +230,9 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         record["files"] = {p.name:dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), bytes=p.stat().st_size)
                            for p in sorted(stage.iterdir())}
         (stage/"manifest.json").write_bytes(json_bytes(record))
+        if operation in ("release", "release-mold"):
+            from .release import verify_release
+            verify_release(stage)
         _publish_directory(stage, dest)
     return dict(output=str(dest),package_hash=record["package_hash"],geometry_hash=identity["geometry_hash"],
                 cad_pose_hash=identity["cad_pose_hash"],units="mm")
