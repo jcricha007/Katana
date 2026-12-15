@@ -31,6 +31,19 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.run_tool("blank")
 
+    def test_split_mold(self):
+        report = self.run_tool("mold")
+        self.assertEqual(len(report["mold"]["alignment_xy_mm"]),3)
+        self.assertAlmostEqual(report["mold"]["guide_diameter_mm"],5.1)
+        self.assertEqual(set(report["solids"]),{"finished-blade.step","mold-upper.step",
+                                               "mold-lower.step","bore-core.step"})
+
+    def test_undercut_preserves_destination(self):
+        self.project = Project.default("curved-swept-blade")
+        with self.assertRaisesRegex(RuntimeError, "undercut"):
+            self.run_tool("mold")
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_worker_rejects_bad_inputs(self):
         with self.assertRaises(ValueError):
             restore_export_options("blank", {"allowance_mm":-1,"raw_margin_mm":1})
