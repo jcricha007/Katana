@@ -38,6 +38,7 @@ def main(argv=None):
     runner.add_argument("--python", type=Path)
     parser.add_argument("--package-root", type=Path, help="Isolated pip --target installation, for Python runs only")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--tooling", action="store_true", help="Exercise desktop, tooling and release workflows")
     args = parser.parse_args(argv)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -100,6 +101,21 @@ def main(argv=None):
                                           "project": document["project"], "operating_point": document["operating_point"]}), encoding="utf-8")
         run("reference-worker", ["worker", request_path, response_path])
         require(json.loads(response_path.read_text())["result"] == inspected, "Reference worker and CLI differ")
+        if args.tooling:
+            run("desktop", ["desktop-smoke"])
+            for preset in ("rc-heli-blade", "curved-swept-blade", "fpv-tri-blade"):
+                path = output/(preset+".katana")
+                run(preset, ["sample", "--preset", preset, "--output",path])
+                run(preset+"-step", ["export",path,"--step",path.with_suffix(".step")])
+                if preset == "fpv-tri-blade":
+                    run("assembly-refusal",["release",path,"--output",output/"invalid"],expected=1)
+                    require(not (output/"invalid").exists(),"Invalid assembly was published")
+                    continue
+                dest = output/preset
+                operation = "release" if preset.startswith("curved") else "release-mold"
+                run(preset+"-package",[operation,path,"--output",dest])
+                run(preset+"-verify",["verify-release",dest])
+                verify_bundle(dest,json.loads(run(preset+"-identity",["validate",path]))["geometry_hash"])
         require(source.read_bytes() == original, "Distribution commands modified the source design")
         report["status"] = "passed"
         print(f"Distribution acceptance passed: {len(report['checks'])} commands; {output}")

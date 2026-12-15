@@ -29,6 +29,7 @@ def main(argv=None):
     sub=parser.add_subparsers(dest="command")
     verify = sub.add_parser("verify-release", help="Verify a manufacturing review folder")
     verify.add_argument("folder", type=Path)
+    sub.add_parser("desktop-smoke", help="Exercise desktop startup in an isolated state directory")
     sub.add_parser("doctor",help="Report desktop and CAD dependency availability")
     gui=sub.add_parser("gui",help="Open the desktop workbench")
     gui.add_argument("project",nargs="?")
@@ -83,6 +84,30 @@ def main(argv=None):
         if args.command in (None,"gui"):
             from .ui import launch
             launch(getattr(args,"project",None))
+            return 0
+        if args.command == "desktop-smoke":
+            import tkinter as tk
+            import tempfile
+            from .ui import KatanaWindow
+            with tempfile.TemporaryDirectory() as temp:
+                root = tk.Tk()
+                root.withdraw()
+                try:
+                    app = KatanaWindow(root, preferences_path=Path(temp)/"theme.json")
+                    root.update()
+                    for mode in ("Light", "Dark"):
+                        app.theme_var.set(mode)
+                        app.change_theme()
+                        if not app.brand_label.cget("image") or not app.viewport.vertices:
+                            raise RuntimeError("Missing branding or blade geometry.")
+                    editor = app.open_planform_editor()
+                    if not editor.handles:
+                        raise RuntimeError("Planform handles missing.")
+                    editor.destroy()
+                    app.close()
+                finally:
+                    root.destroy()
+            print("Desktop smoke passed")
             return 0
         if args.command=="doctor":
             print(json.dumps(doctor(),indent=2))

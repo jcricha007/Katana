@@ -4,15 +4,19 @@ Scope revised December 8, 2026: Katana focuses on rotor-blade design and manufac
 
 The seven foundation milestones below record the existing work. Analysis milestones describe retained capabilities, not future scope commitments. Geometric checks (closed solids, interference, dimensions, tolerances and export fidelity) remain part of CAD acceptance.
 
-## Next design and manufacturing milestones
+## Design and manufacturing wave 0.5
 
-1. **Blade authoring:** selectable curved swept blade (implemented), draggable planform handles, controlled transition continuity and improved root/tip surfaces. Check preview/STEP agreement and repeatable dimensions.
-2. **Manufacturing geometry:** distinguish finished blade, machining blank and stock; add machining allowance, sacrificial supports and fixture datums. Preserve the finished blade when changing manufacturing allowances.
-3. **Molds and fixtures:** split molds, parting surfaces, flange/alignment features, drill jigs and inspection stations. Verify clearances, mating faces and removable-part geometry.
-4. **Build documentation:** dimensioned orthographic/section drawings, full-scale DXF/SVG templates, hole tables, BOM and revision-linked manufacturing packages. Verify units, scale and correspondence to the exported solid.
-5. **Release acceptance:** SolidWorks round trips, clean Windows package tests and manufacturing-package checks for conventional, swept and propeller examples. Keep exported geometry and revision metadata suitable for the separate analysis application.
+The 0.5 branch includes the following increments. See [loft controls](LOFT.md) and [tooling and acceptance](TOOLING.md) for their limits.
 
-These are planned increments unless explicitly marked implemented. See [starred repository review](STARRED_REPOSITORY_REVIEW.md) for supporting projects.
+| Area | Implemented | Remaining work |
+| --- | --- | --- |
+| Blade authoring | Drag handles, numeric editing and optional C1/C2 spanwise skins | Separate controls per transition, cap continuity and root fillets |
+| Machining | Finished solid, faceted blank with measured clearance and separate stock | Constant normal offsets on concave geometry and cutter access |
+| Tooling | Planar keyed molds, through core, pull samples, tabbed carrier and drill guide | Nonplanar splits for twisted blades, continuous pull checks, process fits and physical trials |
+| Documentation | A3 PDF/SVG, physical DXF sections, BOM, inspection CSV, inventory verification | Drawing approval, calibrated prints and material assignments |
+| Acceptance | Installed and frozen test commands, three-preset receiver script | Native SolidWorks evidence, clean-device qualification and signing |
+
+Next priority is to run the native receiver checks, then resolve the curved example's parting geometry. Maintain solver scope. Propeller assemblies support CAD export but are deliberately excluded from single-blade tooling.
 
 ### Starred-repository integration increment
 

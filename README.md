@@ -4,6 +4,10 @@ Katana is a standalone desktop workbench for rotor-blade design and manufacturin
 
 The editor follows the HELIX workflow: parameters beside a live model, explicit units, inspection views, project history, and export from the accepted design. Katana runs independently of SKYFALL.
 
+## Design and manufacturing in 0.5
+
+Use [planform handles and loft controls](docs/LOFT.md) to edit a section, then choose **CAD & manufacturing > Design packages**. The [tooling guide](docs/TOOLING.md) covers blanks, molds, fixtures, drawings and checked review folders. Start with **Manufacturing review package** for a swept blade. The planar mold option rejects the swept example.
+
 ## What is included
 
 - Editable helicopter-blade, curved swept-blade and FPV propeller starting projects, with span stations, chord, twist, thickness, sweep, dihedral, root/hub dimensions, and airfoil-coordinate import.
@@ -32,7 +36,7 @@ The launcher creates a local `.venv`, installs Katana and the pinned CAD depende
 For an environment you manage yourself:
 
 ```powershell
-python -m pip install ".[cad]"
+python -m pip install ".[tooling]"
 python -m katana_app
 ```
 

@@ -21,12 +21,17 @@ try {
         -not (Test-Path -LiteralPath $gmshLibrary -PathType Leaf)) {
         throw "Could not locate the Gmsh native library in the selected Python environment."
     }
+    $site = & $Python -c "import sysconfig; print(sysconfig.get_path('platlib'))"
     $buildArguments = @(
         "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--console",
         "--noupx", "--name", "Katana", "--distpath", $distPath,
         "--workpath", $workPath, "--specpath", $workPath,
         "--paths", $repoRoot, "--collect-submodules", "katana_app",
         "--collect-data", "katana_app",
+        "--collect-all", "OCP",
+        "--add-binary", "${site}\cadquery_ocp.libs:cadquery_ocp.libs",
+        "--add-binary", "${site}\vtk.libs:vtk.libs",
+        "--copy-metadata", "cadquery", "--copy-metadata", "ezdxf",
         "--hidden-import", "gmsh", "--copy-metadata", "gmsh",
         "--add-binary", "${gmshLibrary}:.", "katana.py"
     )
@@ -52,7 +57,7 @@ try {
         throw "The frozen STEP export failed. The bundle must not be distributed."
     }
     $designAcceptance = Join-Path $smokePath "design-manufacturing"
-    & $Python (Join-Path $PSScriptRoot "Check-Distribution.py") --executable $executable --output $designAcceptance
+    & $Python (Join-Path $PSScriptRoot "Check-Distribution.py") --executable $executable --output $designAcceptance --tooling
     if ($LASTEXITCODE -ne 0) { throw "Frozen design/manufacturing acceptance failed. Retain logs at $designAcceptance." }
     Copy-Item -LiteralPath (Join-Path $designAcceptance "acceptance.json") -Destination (Join-Path $distPath "Katana\acceptance.json")
     Write-Host "Windows bundle: $distPath\Katana"
