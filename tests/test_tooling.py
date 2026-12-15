@@ -31,6 +31,19 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.run_tool("blank")
 
+    def test_drawing_uses_finished_sections(self):
+        import ezdxf
+        import xml.etree.ElementTree as xml
+        report = self.run_tool("drawing")
+        folder = self.root/"drawing"
+        self.assertEqual([s["loops"] for s in report["drawing"]["sections"]],[2,1,1])
+        dxf = ezdxf.readfile(folder/"physical-sections.dxf")
+        self.assertEqual(dxf.units,4)
+        self.assertTrue(all(p.closed for p in dxf.modelspace()))
+        self.assertEqual(len(dxf.modelspace()),4)
+        self.assertEqual(xml.parse(folder/"blade-sheet.svg").getroot().get("width"),"420mm")
+        self.assertTrue((folder/"blade-sheet.pdf").read_bytes().startswith(b"%PDF-1.4"))
+
     def test_swept_drill_guide(self):
         self.project = Project.default("curved-swept-blade")
         report = self.run_tool("fixture")
