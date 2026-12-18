@@ -200,6 +200,7 @@ class Project:
     tip_shape: TipShape | None = None
     hardware: RotorHardware | None = None
     polar_data: PolarTable | None = None
+    loft_mode: str = "ruled"
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -214,6 +215,8 @@ class Project:
                                ("hub_thickness_mm",.5,500),("bore_diameter_mm",.1,500),
                                ("root_bore_offset_mm",.1,500)):
             finite(getattr(self,key),key.replace("_"," "),low,high)
+        if self.loft_mode not in ("ruled", "C1", "C2"):
+            raise ValueError("Choose ruled, C1 or C2 loft continuity.")
         if self.planform_interpolation not in ("linear", "smooth"):
             raise ValueError("Planform interpolation must be linear or smooth.")
         if type(self.curve_subdivisions) is not int or not 2 <= self.curve_subdivisions <= 8:
@@ -333,6 +336,8 @@ class Project:
 
     def geometry_hash(self):
         data=self.to_dict()
+        if self.loft_mode == "ruled":
+            data.pop("loft_mode")
         data.pop("reference_image")
         data.pop("polar_data")
         if self.hardware is None:
