@@ -243,8 +243,8 @@ class Project:
         finite(self.root_fillet_mm, "Root fillet", 0, 20)
         finite(self.shoulder_radius_mm, "Shoulder radius", 0, 100)
         if self.shoulder_radius_mm:
-            if self.family != "rc-heli-blade" or self.loft_mode != "ruled" or self.blade_count != 1 or self.hardware:
-                raise ValueError("Shoulder rounds require a single ruled helicopter blade without hardware.")
+            if self.family != "rc-heli-blade" or self.blade_count != 1 or self.hardware:
+                raise ValueError("Shoulder rounds require a single helicopter blade without hardware.")
             if self.shoulder_radius_mm >= self.root_bore_offset_mm-self.bore_diameter_mm/2:
                 raise ValueError("Shoulder rounds must stay inboard of the bore.")
         for key in ("boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm"):

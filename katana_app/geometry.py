@@ -323,10 +323,12 @@ def _round_shoulders(gmsh, project, blade, sections, extent):
     """Round both external corners in the first planform strip."""
     occ = gmsh.model.occ
     radius = project.shoulder_radius_mm
-    if any(abs(s.twist_deg) > 1.e-8 for s in effective_stations(project)[:2]):
-        raise ValueError("Keep the first two effective sections untwisted for shoulder rounds.")
+    if any(abs(s.twist_deg) > 20 for s in effective_stations(project)[:2]):
+        raise ValueError("Keep root strip twist within ±20 degrees for shoulder rounds.")
     root, next_row = sections[:2]
     dy = next_row[0][1]
+    if project.loft_mode != "ruled" and (len(sections)<3 or sections[2][0][1]-dy > 4*dy):
+        raise ValueError("Smooth shoulder rounds need a third section within four root strip lengths.")
     if radius < .1 or radius >= min(dy, (max(root)[0]-min(root)[0])*.4):
         raise ValueError("Shoulder radius must fit within the first strip and root chord.")
     for side, extreme in ((1,min),(-1,max)):
@@ -513,6 +515,7 @@ not change geometry or STEP units.
     metadata = {"geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project, operating_point),
                 "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout,
                 "shoulder_radius_mm": project.shoulder_radius_mm,
+                "root_strip": "ruled with matched span derivative" if project.shoulder_radius_mm and project.loft_mode!="ruled" else None,
                 "prop_hand": project.prop_hand if project.family == "fpv-tri-blade" else None,
                 "root_fillet_mm": project.root_fillet_mm, "tangent_scale": project.tangent_scale,
                 "bolt_count": project.bolt_count}
