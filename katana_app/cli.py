@@ -27,6 +27,8 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description="Katana blade design workbench")
     parser.add_argument("--version",action="version",version=__version__)
     sub=parser.add_subparsers(dest="command")
+    verify = sub.add_parser("verify-release", help="Verify a manufacturing review folder")
+    verify.add_argument("folder", type=Path)
     sub.add_parser("doctor",help="Report desktop and CAD dependency availability")
     gui=sub.add_parser("gui",help="Open the desktop workbench")
     gui.add_argument("project",nargs="?")
@@ -71,6 +73,10 @@ def main(argv=None):
     worker.add_argument("response",type=Path)
     args=parser.parse_args(argv)
     try:
+        if args.command == "verify-release":
+            from .release import verify_release
+            print(json.dumps(verify_release(args.folder),indent=2))
+            return 0
         if args.command=="worker":
             from .jobs import worker_main
             return worker_main(args.request,args.response)
