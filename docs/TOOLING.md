@@ -1,5 +1,11 @@
 # Blade tooling and manufacturing review
 
+## Individual skin layers and core
+
+Open the [layered blade](../samples/layered-swept.katana), choose **Ply and core STEP study** (`layer-solids`) and set the drop length. Each internal ply boundary ramps to zero over this span. The stack follows paired upper and lower coordinates on a ruled blade with a finite trailing edge and no fillets. Each side receives its own STEP file. The core represents the remaining space and has zero mass if unassigned.
+
+Read the manifest alongside layers.csv. The CSV uses gross area and nominal thickness. The manifest multiplies each reopened solid volume by cured density after drilling. The example gives 11.59 g versus 11.95 g nominal with a 6 mm taper. These values use illustrative materials. At thin sections the algorithm proportionally reduces the stack to reserve 15% of local depth for core. Inspect compressed sample counts before drawing conclusions. This is a depth-based approximation. Summed volume must agree within 1% but cannot prove absence of local gaps, overlaps or drape problems.
+
 ## Nonplanar STEP study
 
 Choose **Nonplanar STEP study** or use `mold-study` on a single blade. Set the parting offset along local Z. Two spline rails following the twist stations define a shared ruled flange. The blade is subtracted from drilled stock before splitting. The two STEP halves and nominal removable core are editable boundary solids without a feature history.

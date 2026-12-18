@@ -74,6 +74,8 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.caption, keys = TOOL_PACKAGES[kind]
         self.FIELDS = [(k, *DIMENSIONS[k]) for k in keys]
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
+        if kind == "layer-solids":
+            self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
         if kind == "mold-study":
             self.note = "Study only. STEP halves may have undercuts. Check READ-ME-FIRST.txt and the pull report."
         super().__init__(parent, units, options or ToolOptions())
