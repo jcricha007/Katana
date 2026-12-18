@@ -8,7 +8,7 @@ The seven foundation milestones below record the existing work. Analysis milesto
 
 The [swashplate editor](SWASHPLATE.md) supports custom ring geometry, two pickup patterns, independent component files and placement under a helicopter rotor. The project stores the paired geometry. Both component and rotor STEP exports check the solids after reimport.
 
-The next increment is to capture the first reference geometries as named presets. Compare each against its source dimensions and add a save/reopen and STEP regression case. Identify any missing features, such as arms, bearings or link ends, before treating a preset as a match. Keep the scope on design and manufacturing.
+The first named preset adds a static three-blade head with a mast, gimbal, staggered pickup arms, six links, drive scissors and pitch horns. The [curved rotor example](../samples/three-blade-linked-head.katana) pairs this preset with KATANA hub and grip hardware. Regression checks cover component and project reopening, pickup patterns, the 17-body mechanism and the 27-body rotor. The next physical interfaces to define are the lower control mounts and the anti-rotation guide. Confirm actual assembly dimensions and fits before manufacturing.
 
 ## Design and manufacturing wave 0.5
 

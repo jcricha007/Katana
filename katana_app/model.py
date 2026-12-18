@@ -9,7 +9,10 @@ from pathlib import Path
 from .reference import ReferenceImage
 from .tips import TipShape
 from .hardware import RotorHardware
-from .swashplate import Swashplate, SwashplateMount
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .swashplate import SwashplateMount
 from .polars import PolarTable
 
 FAMILIES = ("rc-heli-blade", "fpv-tri-blade")
@@ -278,6 +281,7 @@ class Project:
         from .hardware import validate_hardware
         validate_hardware(self)
         if self.swashplate is not None:
+            from .swashplate import SwashplateMount
             if not isinstance(self.swashplate, SwashplateMount):
                 raise ValueError("Invalid swashplate mount.")
             self.swashplate.validate(self)
@@ -323,10 +327,11 @@ class Project:
             if values["polar_data"] is not None:
                 values["polar_data"] = PolarTable(**values["polar_data"])
             if values["swashplate"] is not None:
+                from .swashplate import plate_from_dict, SwashplateMount
                 mount = values["swashplate"]
                 if not isinstance(mount, dict) or set(mount) != {"plate", "drop_mm"}:
                     raise ValueError("Invalid swashplate mount fields.")
-                values["swashplate"] = SwashplateMount(Swashplate(**mount["plate"]), mount["drop_mm"])
+                values["swashplate"] = SwashplateMount(plate_from_dict(mount["plate"]), mount["drop_mm"])
             if values["hardware"] is not None:
                 values["hardware"] = RotorHardware(**values["hardware"])
             if values["tip_shape"] is not None:

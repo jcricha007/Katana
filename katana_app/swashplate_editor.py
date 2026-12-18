@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .geometry import preview_geometry
-from .swashplate import PRESETS, Swashplate, SwashplateMount, preview_plate
+from .swashplate import PRESETS, THREE_BLADE, LinkedPlate, Swashplate, SwashplateMount, preview_plate
 from .ui import ModelViewport
 
 
@@ -40,7 +40,7 @@ class SwashplateEditor(tk.Toplevel):
         bar = ttk.Frame(body)
         bar.pack(fill="x", pady=(0, 10))
         ttk.Label(bar, text="Swashplate", style="Section.TLabel").pack(side="left", padx=(0, 8))
-        choices = ttk.Combobox(bar, state="readonly", width=21, textvariable=self.preset,
+        choices = ttk.Combobox(bar, state="readonly", width=26, textvariable=self.preset,
                                values=("Custom", *PRESETS))
         choices.pack(side="left", padx=(0, 10))
         choices.bind("<<ComboboxSelected>>", self.choose_preset)
@@ -58,23 +58,47 @@ class SwashplateEditor(tk.Toplevel):
         for tab in (self.design, self.rotor):
             tab.columnconfigure(1, weight=1)
             tab.columnconfigure(2, weight=1)
-        self.heading(self.design, f"Ring dimensions ({units})", 0)
+        self.forms = {kind: ttk.Frame(self.design) for kind in (Swashplate, LinkedPlate)}
+        for form in self.forms.values():
+            form.columnconfigure(1, weight=1)
+            form.columnconfigure(2, weight=1)
+        basic = self.forms[Swashplate]
+        self.heading(basic, f"Ring dimensions ({units})", 0)
         for row, (key, label) in enumerate((("name", "Name"), *RINGS), 1):
-            self.field(self.design, key, label, row)
-        self.heading(self.design, "Pickup holes", 7)
+            self.field(basic, key, label, row)
+        self.heading(basic, "Pickup holes", 7)
         for col, text in enumerate(("Pitch", "Servo"), 1):
-            ttk.Label(self.design, text=text, style="Muted.TLabel").grid(row=8, column=col)
+            ttk.Label(basic, text=text, style="Muted.TLabel").grid(row=8, column=col)
         for row, (suffix, label) in enumerate(PATTERNS, 9):
-            self.field(self.design, "pitch_" + suffix, label, row, 1)
-            self.field(self.design, "servo_" + suffix, label, row, 2)
-        self.hint(self.design, "The bearing fills the space between the two rings. "
+            self.field(basic, "pitch_" + suffix, label, row, 1)
+            self.field(basic, "servo_" + suffix, label, row, 2)
+        self.hint(basic, "The bearing fills the space between the two rings. "
                   "Phase starts on +Y and turns about +Z. Pitch holes follow the blades.", 13)
+        head = self.forms[LinkedPlate]
+        self.heading(head, f"Three-blade head ({units})", 0)
+        for row, (key, label) in enumerate((
+                ("name", "Name"), ("mast_mm", "Mast diameter"), ("mast_length_mm", "Mast length"),
+                ("bore_mm", "Gimbal bore"), ("gimbal_mm", "Gimbal diameter"),
+                ("outer_mm", "Plate body OD"), ("spacing_mm", "Pickup plane spacing"),
+                ("ball_mm", "Pickup ball diameter")), 1):
+            self.field(head, key, label, row)
+        for column, text in enumerate(("Pitch", "Control"), 1):
+            ttk.Label(head, text=text, style="Section.TLabel").grid(row=9, column=column, pady=5)
+        for row, (label, pitch, control) in enumerate((
+                ("Circle diameter", "pitch_pcd_mm", "servo_pcd_mm"),
+                ("Link centers", "upper_link_mm", "lower_link_mm"),
+                ("Phase (deg)", "pitch_phase_deg", "servo_phase_deg")), 10):
+            self.field(head, pitch, label, row, 1)
+            self.field(head, control, label, row, 2)
+        self.hint(head, "Each plate has three pickups spaced 120 degrees apart. "
+                  "Only the pitch pattern and drive scissors follow rotor azimuth.", 13)
         ttk.Button(self.design, text="Pair with blades", command=lambda: self.tabs.select(self.rotor)
-                   ).grid(row=14, columnspan=3, sticky="ew")
+                   ).grid(row=1, columnspan=3, sticky="ew")
         self.heading(self.rotor, "Active blade design", 0)
-        self.hint(self.rotor, f"{project.name}\n{app._display(project.span_mm, True)} {units} span"
-                  f"   /   {project.blade_count} blade(s)\n"
-                  + ("Includes hub and grips" if project.hardware else "Hub and grips are optional in Blade & hub"), 1)
+        self.hardware_note = tk.StringVar(self)
+        self.hint(self.rotor, f"{project.name}  /  {app._display(project.span_mm, True)} {units} span", 1)
+        ttk.Label(self.rotor, textvariable=self.hardware_note, wraplength=300, style="Muted.TLabel"
+                  ).grid(row=10, columnspan=3, sticky="w")
         ttk.Label(self.rotor, textvariable=self.summary, wraplength=295, style="Section.TLabel"
                   ).grid(row=2, columnspan=3, sticky="w", pady=8)
         self.field(self.rotor, "blade_count", "Blade count", 3)
@@ -96,6 +120,8 @@ class SwashplateEditor(tk.Toplevel):
         for name in ("Isometric", "Top", "Side"):
             ttk.Button(views, text=name, command=lambda view=name: self.view(view)).pack(side="left", padx=2)
         self.viewport = ModelViewport(right, width=505, height=310)
+        self.focus_head = ttk.Button(views, text="Head detail", command=self.head_detail)
+        self.focus_head.pack(side="left", padx=2)
         ttk.Button(views, text="Fit", command=self.viewport.fit).pack(side="right")
         self.viewport.pack(fill="both", expand=True)
         self.empty = ttk.Label(self.viewport, text="Open a saved swashplate or enter dimensions\n"
@@ -104,7 +130,7 @@ class SwashplateEditor(tk.Toplevel):
         ttk.Label(right, textvariable=self.error, wraplength=485, style="Warning.TLabel"
                   ).pack(anchor="w", pady=(8, 0))
         ttk.Label(right, textvariable=self.note, wraplength=485).pack(anchor="w", pady=4)
-        ttk.Label(right, text="Static layout with a bearing envelope. Linkages and motion are excluded. "
+        ttk.Label(right, text="Static layout with a bearing envelope. Motion is not simulated. "
                   "Check cuts and interference with Solid preview after pairing.",
                   style="Muted.TLabel", wraplength=485).pack(anchor="w")
 
@@ -112,7 +138,7 @@ class SwashplateEditor(tk.Toplevel):
         self.fill_number("blade_count", project.blade_count if project.blade_count > 1 else None)
         self.fill_number("root_offset_mm", project.root_offset_mm or None)
         self.fill_number("drop_mm", mount.drop_mm if mount else None)
-        self.fill_plate(mount.plate if mount else None)
+        self.fill_plate(mount.plate if mount else THREE_BLADE)
         self.saved_mount = self.mount_text()
         for key, var in self.values.items():
             var.trace_add("write", lambda *_, field=key: self.changed(field))
@@ -131,7 +157,8 @@ class SwashplateEditor(tk.Toplevel):
 
     def field(self, parent, key, label, row, column=None):
         self.labels[key] = label
-        self.values[key] = tk.StringVar(self)
+        if key not in self.values:
+            self.values[key] = tk.StringVar(self)
         if column != 2:
             ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8))
         ttk.Entry(parent, textvariable=self.values[key], width=12).grid(
@@ -141,13 +168,17 @@ class SwashplateEditor(tk.Toplevel):
         self.viewport.set_view(name)
         self.viewport.fit()
 
+    def head_detail(self):
+        if self.head_points:
+            self.viewport.fit(self.head_points)
+
     def changed(self, key):
         if key == "blade_count":
             self.auto_count = not self.values[key].get()
         elif key == "pitch_count" and self.auto_count:
             self.values["blade_count"].set(self.values[key].get())
             self.auto_count = True
-        if key in Swashplate.__dataclass_fields__:
+        if key in self.kind.__dataclass_fields__:
             self.preset.set("Custom")
         self.schedule()
 
@@ -161,12 +192,34 @@ class SwashplateEditor(tk.Toplevel):
         self.values[key].set("" if number is None else self.app._display(number, key.endswith("_mm")))
 
     def fill_plate(self, plate):
+        self.kind = type(plate) if plate else Swashplate
+        for form in self.forms.values():
+            form.grid_remove()
+        self.forms[self.kind].grid(row=0, columnspan=3, sticky="nsew")
         self.values["name"].set(plate.name if plate else "")
-        for key in Swashplate.__dataclass_fields__:
+        for key in self.kind.__dataclass_fields__:
             if key != "name":
                 self.fill_number(key, getattr(plate, key) if plate else (0 if key.endswith("_deg") else None))
+        if isinstance(plate, LinkedPlate):
+            if not self.original.swashplate or self.original.swashplate.plate != plate:
+                self.fill_number("blade_count", 3)
+                self.fill_number("root_offset_mm", max(self.original.root_offset_mm, 42))
+                self.fill_number("drop_mm", plate.suggested_drop)
+            self.hardware_note.set("Uses the current hub and grips." if self.original.hardware else
+                                   "Applying this head adds hub and grip hardware with a bore matching the gimbal bore.")
+        else:
+            self.hardware_note.set("Hub and grip hardware is optional for custom rings.")
+            if not self.original.swashplate:
+                self.fill_number("blade_count", self.original.blade_count if self.original.blade_count > 1 else None)
+                self.fill_number("root_offset_mm", self.original.root_offset_mm or None)
+                self.fill_number("drop_mm", None)
+                self.auto_count = self.original.blade_count == 1
+                if plate and self.auto_count:
+                    self.values["blade_count"].set(plate.pitch_count)
+                    self.auto_count = True
         self.saved_plate = self.plate_text()
-        self.preset.set("Custom")
+        self.saved_mount = self.mount_text()
+        self.preset.set(next((key for key, value in PRESETS.items() if value == plate), "Custom"))
 
     def number(self, key):
         raw = self.values[key].get().strip()
@@ -185,14 +238,18 @@ class SwashplateEditor(tk.Toplevel):
     def plate(self):
         if not self.values["name"].get().strip():
             raise ValueError("Open a swashplate or enter a name and dimensions on the Swashplate tab.")
-        return Swashplate(**{key: self.values[key].get().strip() if key == "name" else self.number(key)
-                             for key in Swashplate.__dataclass_fields__})
+        return self.kind(**{key: self.values[key].get().strip() if key == "name" else self.number(key)
+                             for key in self.kind.__dataclass_fields__})
 
     def candidate(self):
         if self.original.family != "rc-heli-blade":
             raise ValueError("Open a helicopter blade project to pair a swashplate.")
         plate = self.plate()
-        return replace(self.original, blade_count=self.number("blade_count"),
+        hardware = self.original.hardware
+        if isinstance(plate, LinkedPlate) and not hardware:
+            from .hardware import RotorHardware
+            hardware = RotorHardware(shaft_bore_mm=plate.bore_mm, grip_width_mm=18)
+        return replace(self.original, blade_count=self.number("blade_count"), hardware=hardware,
                        root_offset_mm=self.number("root_offset_mm"),
                        swashplate=SwashplateMount(plate, self.number("drop_mm")))
 
@@ -203,6 +260,8 @@ class SwashplateEditor(tk.Toplevel):
         self.error.set("")
         self.summary.set("Choose a swashplate")
         self.note.set("")
+        self.head_points = None
+        self.focus_head.configure(state="disabled")
         self.empty.place_forget()
         if not self.values["name"].get().strip() and self.plate_text() == self.saved_plate:
             if self.tabs.select() == str(self.rotor):
@@ -220,16 +279,22 @@ class SwashplateEditor(tk.Toplevel):
                 rotor = self.candidate()
                 mesh = preview_geometry(rotor, self.app.document.operating_point)
                 self.viewport.set_geometry(mesh.vertices, mesh.edges, mesh.faces, fit=True)
+                self.head_points = preview_plate(plate, rotor.swashplate.drop_mm, rotor.azimuth_deg,
+                                                 rotor, self.app.document.operating_point.collective_deg)[0]
+                self.focus_head.configure(state="normal")
                 self.note.set(f"{rotor.blade_count} blades with {plate.name}")
             else:
                 self.viewport.set_geometry(*preview_plate(plate), fit=True)
-                self.note.set(f"{plate.name}   /   {plate.pitch_count} pitch holes   /   {plate.servo_count} servo holes")
+                if isinstance(plate, LinkedPlate):
+                    self.note.set("Three pitch links, three control links and a two-link drive scissor")
+                else:
+                    self.note.set(f"{plate.name}   /   {plate.pitch_count} pitch holes   /   {plate.servo_count} servo holes")
         except (ValueError, TypeError, RuntimeError, OverflowError) as exc:
             self.viewport.set_geometry([], [])
             self.error.set(str(exc))
 
     def plate_text(self):
-        return tuple(self.values[key].get() for key in Swashplate.__dataclass_fields__)
+        return tuple(self.values[key].get() for key in self.kind.__dataclass_fields__)
 
     def mount_text(self):
         return ("" if self.auto_count else self.values["blade_count"].get(),
@@ -245,21 +310,20 @@ class SwashplateEditor(tk.Toplevel):
             self.destroy()
 
     def new(self):
-        if self.discard():
+        if self.discard(True):
             self.fill_plate(None)
             self.tabs.select(self.design)
 
     def choose_preset(self, _event=None):
         name = self.preset.get()
-        if name in PRESETS and self.discard():
-            self.fill_plate(PRESETS[name])
-            self.preset.set(name)
+        if self.discard(True):
+            self.fill_plate(PRESETS.get(name))
         else:
             self.preset.set("Custom")
 
     def open_plate(self):
         path = filedialog.askopenfilename(parent=self, filetypes=FILES)
-        if path and self.discard():
+        if path and self.discard(True):
             try:
                 self.fill_plate(Swashplate.load(path))
             except (ValueError, OSError, OverflowError) as exc:

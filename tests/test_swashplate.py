@@ -142,6 +142,7 @@ class SwashplateTests(unittest.TestCase):
         app = KatanaWindow(root, Document())
         try:
             editor = app.show_page("swashplate")
+            editor.new()
             for key, number in vars(sample_plate()).items():
                 editor.values[key].set(str(number))
             self.assertEqual(editor.values["blade_count"].get(), "2")
@@ -176,6 +177,7 @@ class SwashplateTests(unittest.TestCase):
         app = KatanaWindow(root, Document(original))
         try:
             editor = app.show_page("swashplate")
+            editor.new()
             self.assertEqual(editor.values["bore_mm"].get(), "")
             self.assertFalse(editor.apply())
             self.assertEqual(app.document.project, original)

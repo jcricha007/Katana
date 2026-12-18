@@ -96,7 +96,9 @@ def expected_solid_count(project):
     if project.family != "rc-heli-blade":
         return 1
     blades_and_hub = 2 * project.blade_count + 1 if project.hardware else project.blade_count
-    return blades_and_hub + (3 if project.swashplate else 0)
+    if not project.swashplate:
+        return blades_and_hub
+    return blades_and_hub + len(plate_bodies(project.swashplate.plate, paired=True))
 
 
 def place_blade_point(project, point, blade_index=0, collective_deg=0):
@@ -137,15 +139,24 @@ def _build_bodies(gmsh, project, collective_deg=0):
     if project.swashplate:
         from .swashplate import build_plate
         mount = project.swashplate
-        solids.extend(build_plate(gmsh, mount.plate, mount.drop_mm, project.azimuth_deg))
+        solids.extend(build_plate(gmsh, mount.plate, mount.drop_mm, project.azimuth_deg, project, collective_deg))
+    return _validate_assembly(gmsh, solids)
+
+
+def _validate_assembly(gmsh, solids):
+    occ = gmsh.model.occ
+    boxes = [occ.getBoundingBox(*body) for body in solids]
     for i, first in enumerate(solids):
-        for second in solids[i+1:]:
+        for j, second in enumerate(solids[i+1:], i+1):
+            if any(boxes[i][axis+3] < boxes[j][axis] or boxes[j][axis+3] < boxes[i][axis]
+                   for axis in range(3)):
+                continue
             overlap, _ = occ.intersect(occ.copy([first]), occ.copy([second]))
             interfering = any(dim==3 and occ.getMass(dim,tag)>1e-7 for dim,tag in overlap)
             if overlap:
                 occ.remove(overlap, recursive=True)
             if interfering:
-                raise ValueError("Assembly components intersect. Check root offset, grip gap and swashplate drop.")
+                raise ValueError(f"Assembly components {i+1} and {j+1} intersect. Check root offset, grip gap and swashplate drop.")
     occ.synchronize()
     if sorted(gmsh.model.getEntities(3)) != sorted(solids):
         raise RuntimeError("Unexpected bodies remain after assembly placement.")
@@ -234,7 +245,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
     if project.swashplate:
         from .swashplate import preview_plate
         mount = project.swashplate
-        append_mesh(*preview_plate(mount.plate, mount.drop_mm, project.azimuth_deg))
+        append_mesh(*preview_plate(mount.plate, mount.drop_mm, project.azimuth_deg, project, collective))
     return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
         "representation": "sampled_sections", "blade_count": blade_count,
         "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
@@ -347,7 +358,15 @@ def _measure(gmsh, solid):
     # Every boundary edge of a closed solid belongs to an even number of its
     # oriented face boundaries. Combined boundary of all faces must be empty.
     naked = gmsh.model.getBoundary(faces, combined=True, oriented=True, recursive=False)
-    if naked:
+    for dim, tag in naked:
+        # OCCT reports a degenerate trim at each spherical pole. It has
+        # neither length nor distinct endpoints. Never ignore an open seam.
+        edge = abs(tag)
+        ends = gmsh.model.getBoundary([(dim, edge)], combined=False)
+        if (dim == 1 and len(ends) == 2 and ends[0] == ends[1]
+                and gmsh.model.getType(1, edge) == "Unknown"
+                and abs(gmsh.model.occ.getMass(1, edge)) < 1e-10):
+            continue
         raise RuntimeError("CAD solid contains unpaired boundary edges.")
     return volume, bounds, len(faces)
 
@@ -371,7 +390,7 @@ not change geometry or STEP units.
               "detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade"
               else "fused propeller and hub")
     if project.swashplate:
-        layout += ", " + PLATE_LAYOUT
+        layout += ", " + ", ".join(plate_bodies(project.swashplate.plate, paired=True))
     collective = collective_angle(operating_point)
     metadata = {"geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project, operating_point),
                 "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout}
@@ -379,14 +398,20 @@ not change geometry or STEP units.
                          expected_solid_count(project), project.span_mm, metadata)
 
 
-PLATE_LAYOUT = "rotating ring, bearing envelope and stationary ring"
+def plate_bodies(plate, paired=False):
+    from .swashplate import LinkedPlate
+    if isinstance(plate, LinkedPlate):
+        from .linked_head import part_names
+        return part_names(paired)
+    return ("rotating ring", "bearing envelope", "stationary ring")
 
 
 def export_swashplate_step(plate, path, *, overwrite=False):
     from .swashplate import build_plate
-    metadata = {"geometry_hash": plate.geometry_hash(), "body_layout": PLATE_LAYOUT}
-    return _checked_step(path, overwrite, lambda gmsh: build_plate(gmsh, plate), 3,
-                         max(plate.outer_mm, plate.height_mm), metadata)
+    names = plate_bodies(plate)
+    metadata = {"geometry_hash": plate.geometry_hash(), "body_layout": ", ".join(names)}
+    return _checked_step(path, overwrite, lambda gmsh: _validate_assembly(gmsh, build_plate(gmsh, plate)),
+                         len(names), max(plate.outer_mm, plate.height_mm), metadata)
 
 
 def _checked_step(path, overwrite, build, count, size_mm, metadata):
@@ -472,6 +497,12 @@ does not replace STEP readback or receiving-CAD acceptance.
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
             gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.05, project.span_mm / 180))
             gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.2, project.span_mm / 45))
+            if project.swashplate and project.swashplate.plate.version == 2:
+                # Preserve short socket rims even when the blade span is large.
+                gmsh.option.setNumber("Mesh.MeshSizeMin", .12)
+                gmsh.option.setNumber("Mesh.MeshSizeMax", 3)
+                gmsh.option.setNumber("Mesh.MinimumCirclePoints", 16)
+                gmsh.option.setNumber("Mesh.MinimumCurvePoints", 3)
             gmsh.model.mesh.generate(2)
             tags, coords, _ = gmsh.model.mesh.getNodes()
             lookup = {int(tag): i for i, tag in enumerate(tags)}

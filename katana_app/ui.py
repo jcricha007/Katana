@@ -121,15 +121,16 @@ class ModelViewport(tk.Canvas):
         else:
             self.draw()
 
-    def fit(self):
-        if self.vertices:
-            bounds = [(min(v[i] for v in self.vertices), max(v[i] for v in self.vertices))
+    def fit(self, points=None):
+        points = self.vertices if points is None else points
+        if points:
+            bounds = [(min(v[i] for v in points), max(v[i] for v in points))
                       for i in range(3)]
             self.center = tuple((low + high) / 2 for low, high in bounds)
             cy, sy = math.cos(self.yaw), math.sin(self.yaw)
             cp, sp = math.cos(self.pitch), math.sin(self.pitch)
             projected = []
-            for vertex in self.vertices:
+            for vertex in points:
                 x, y, z = (value - center for value, center in zip(vertex, self.center))
                 projected.append((x * cy - y * sy, z * cp - (x * sy + y * cy) * sp))
             limits = [(min(point[i] for point in projected), max(point[i] for point in projected))

@@ -1,26 +1,46 @@
 # Swashplate and rotor assembly
 
-Open **Swashplate** in the workspace rail to design a reusable component. **Rotor assembly** opens the same editor on the placement tab. Switching tabs keeps the current edits.
+Open **Swashplate** in the workspace rail to design a component. **Rotor assembly** opens the same editor on the placement tab. Switching tabs keeps current edits.
 
-## Create a swashplate
+## Three-blade linked head
 
-1. Choose **New** for a blank component or **Open** for a saved `.swashplate` file. The initial catalog contains only **Custom**.
-2. Name the part and enter its four concentric diameters, from shaft bore out to overall diameter. Set a common stack height. All lengths use the main window's display units.
-3. Enter the pitch and servo patterns. Each circle diameter passes through the hole centers. Each pattern has 2 to 8 equally spaced through holes. Both patterns must leave material between holes and at the ring edges.
-4. Use **Save as** for an editable component. **Export plate STEP** produces three coaxial solids centered at the origin. It includes the rotating ring, the bearing envelope between the rings, and the stationary ring.
+For a complete example, open [three-blade-linked-head.katana](../samples/three-blade-linked-head.katana). It uses three copies of the curved swept blade. To try another blade, open its helicopter project, choose **Swashplate** and select **Three-blade linked head**. This preset appears automatically on projects without a mounted plate.
 
-The component file stores millimeters and degrees. It excludes the blade design and mounting position. Opening a component in the editor leaves the active project unchanged until you apply it.
+1. Inspect the mast, gimbal, rotating and stationary plates, bearing envelope, pitch and control links, drive collar and two-link scissor. Edit the dimensions in the current display units. Link lengths run between the centers of the eyes.
+2. Choose **Pair with blades**. Check the three blade positions, root offset and center drop. **Head detail** fits the mechanism in the viewport. **Fit** restores the whole rotor.
+3. Choose **Apply rotor assembly**. Applying this preset adds a hub and grips if the blade project has none. Existing hardware stays in place and must accommodate the mast. Use **Blade & hub** to adjust it.
+4. Choose **Solid preview** to check solid intersections. **Export plate STEP** in the editor produces 17 bodies. **Export STEP** in the main window includes the three blades, hub with forks, three retention pins and three pitch horns for 27 bodies.
+5. Save the main project to embed the component and its placement. **Detach swashplate** keeps the blades and hub settings. Use undo to reverse the entire pairing operation.
 
-## Pair with blades
+### Reference dimensions
 
-1. Open a conventional or curved helicopter blade project. Select **Rotor assembly** and open a component, or choose **Pair with blades** after designing one.
-2. Confirm the blade count. A single blade repeats once per rotating pitch pickup. Existing multi-blade projects retain their count and must match the pickup pattern.
-3. Enter the radial offset from the shaft axis to each blade root. It must be at least the reference hub radius. Enter a positive center drop, measured along negative Z from the rotor plane to the swashplate midplane.
-4. Choose **Apply rotor assembly**. Run **Solid preview** to check the holes and part intersections. Add optional hub and grip hardware in **Blade & hub**. Check again after editing.
-5. Save the main `.katana` project to embed the swashplate and placement. **Export STEP** in the main window exports all the parts together. **Detach swashplate** keeps the blades and hub settings intact. Undo and redo cover both operations.
+This is a KATANA reconstruction based on the supplied prints of Amphitrite's [three-blade display mechanism](https://makerworld.com/en/models/3357027-helicopter-3-blade-swashplate-model-fullyprintable#profileId-3816181) and photographs of a rotor head. The independent STL files are in print positions. Their coordinates do not establish assembly transforms. No downloaded meshes or photos are needed to open this example.
 
-Phase is measured from +Y about +Z. Only the pitch pattern follows rotor azimuth. The servo pattern stays in the stationary frame. When hub hardware is enabled the swashplate bore must accommodate its nominal shaft bore.
+The reference measurements assume millimeters. Rounded values come from fitting circles, spheres and eye centers to the supplied meshes.
 
-## Geometry limits
+| Feature | Preset value | Basis |
+| --- | --- | --- |
+| Mast | 7 mm diameter, 118.4 mm length | Plain shaft section and overall length of part 12 |
+| Gimbal | 23.06 mm sphere, 7.3 mm bore | Sphere and narrow bore section of part 14 |
+| Plate body | 30 mm diameter | Outside wall of part 11 |
+| Pitch and control circles | 57 mm and 55 mm | Three primary ball centers on each of parts 13 and 11 |
+| Pickup balls | 5.5 mm diameter | Main ball fits on both plates |
+| Upper and lower links | 36 mm and 40.35 mm | Approximate socket center distances on parts 23 and 22 |
+| Pickup spacing and phase | 13 mm vertical spacing, -35 degrees pitch, 0 degrees control | Estimated neutral pose |
+| Root offset and center drop | 42 mm and 53.5 mm | Initial placement for the KATANA grip geometry |
 
-The current layout is static and level. The bearing envelope occupies the radial space between rings. Bearing internals, fits, shaft, ball joints, links, servo arms and motion are outside this model. The fast preview draws pickup outlines. The CAD kernel cuts the actual bores, checks for intersecting solids and reads STEP back to verify body count, bounds and volume. These checks do not qualify an assembly for use.
+Each main pattern has three positions at 120-degree intervals. Angles start on +Y and turn about +Z. The upper arms and drive scissor follow rotor azimuth. The lower pickups remain in the stationary frame. Positive center drop runs down from the rotor plane to the midpoint between pickup planes.
+
+This static model uses simplified arms, socket cuts, a plain mast, a bearing envelope and KATANA grip hardware. The pitch horn posts adapt to the posed grip faces. The lower control eyes are open for an external interface. Servo bodies, the print stand, gears, rack drive, detailed fasteners, internal bearing elements and snap-fit features are excluded. KATANA does not solve cyclic motion, travel, assembly sequence or physical fits. The display geometry has no flight or manufacturing qualification.
+
+## Custom concentric rings
+
+Select **Custom** or **New** for a blank three-body design. Enter four concentric diameters, from shaft bore to overall diameter, and a common stack height. Each pickup pattern supports 2 to 8 equally spaced through holes. Circle diameters go through the hole centers. The patterns must leave material between holes and at both ring edges.
+
+Use one rotating pickup per helicopter blade. Existing multi-blade projects retain their count for custom rings. The radial offset from the shaft axis to each blade root must be at least the reference hub radius. Optional hub and grip hardware can be added in **Blade & hub**.
+
+## Files and inspection
+
+**Save as** in the editor writes an independent component with canonical lengths in millimeters and angles in degrees. The component excludes blade data and rotor placement. Both the original ring files and linked head files can be reopened with **Open** in the editor.
+
+The fast preview shows construction geometry. Solid preview performs boolean cuts and checks for intersecting parts. The STEP writer reads each file back and compares body count, bounds and volumes before publishing.
