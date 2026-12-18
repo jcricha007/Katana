@@ -25,6 +25,32 @@ def layered():
 
 
 class BladeDesign(unittest.TestCase):
+    def test_variable_arm_sections_and_legacy_defaults(self):
+        from katana_app.model import LOOP_PROFILE_FIELDS
+        from katana_app.toroidal import sections
+        base = replace(Project.default("prop-twin"), loop_chord_mm=3, loop_spacing_mm=7)
+        prior = Document(base).to_dict()
+        prior["schema_version"] = 18
+        for key in (*LOOP_PROFILE_FIELDS, "shoulder_style"):
+            del prior["project"][key]
+        self.assertEqual(Document.from_dict(prior).project, base)
+        p = replace(base, return_chord_mm=3.4, outbound_tip_mm=2., return_tip_mm=2.6,
+                    loop_flare_mm=.4, outbound_ratio=.15, return_ratio=.21)
+        frames,_ = sections(p,p,0)
+        n = (len(frames)-19)//2
+        for index,chord,ratio in ((0,3.4,.15), (n-1,2.,.15), (-n,2.6,.21), (-1,3.8,.21)):
+            a,b = frames[index][:2]
+            self.assertAlmostEqual(2*a, chord)
+            self.assertAlmostEqual(b/a, ratio)
+        self.assertAlmostEqual(frames[len(frames)//2][0]*2, 2.3)
+        self.assertNotEqual(base.geometry_hash(), p.geometry_hash())
+        self.assertEqual(Document.from_dict(Document(p).to_dict()).project, p)
+        with self.assertRaises(ValueError):
+            replace(p, loop_flare_mm=3)
+        with self.assertRaises(ValueError):
+            replace(p, return_ratio=.7)
+
+
     def test_quintic_shoulder_control_net(self):
         from katana_app.shoulder import control_points
         for side in (-1, 1):
@@ -127,6 +153,10 @@ class BladeDesign(unittest.TestCase):
             dialog.dimensions["loop_spacing_mm"].set(".27")
             dialog.dimensions["loop_chord_mm"].set(".11")
             dialog.dimensions["return_twist_deg"].set("-6")
+            dialog.dimensions["return_tip_mm"].set(".09")
+            dialog.dimensions["outbound_ratio"].set(".18")
+            self.assertAlmostEqual(dialog.refresh().return_tip_mm,.09*25.4)
+            self.assertAlmostEqual(dialog.refresh().outbound_ratio,.18)
             self.assertAlmostEqual(dialog.refresh().loop_spacing_mm,.27*25.4)
             dialog.apply()
             root.update()
@@ -219,6 +249,16 @@ class BladeDesign(unittest.TestCase):
 
 @unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "Tooling required")
 class BladeCAD(unittest.TestCase):
+    def test_variable_loop_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = replace(Project.default("prop-twin"), loop_spacing_mm=7, loop_chord_mm=3,
+                              return_chord_mm=3.4, outbound_tip_mm=2., return_tip_mm=2.6,
+                              outbound_ratio=.15, return_ratio=.21, loop_flare_mm=.4)
+            report = export_step(project, Path(tmp)/"variable.step")
+            self.assertEqual(report["solid_count"], 1)
+            self.assertEqual(report["windows_checked"], 2)
+
+
     def test_repeated_shoulders_roundtrip(self):
         from katana_app.model import OperatingPoint
         with tempfile.TemporaryDirectory() as tmp:

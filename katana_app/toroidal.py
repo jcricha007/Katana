@@ -5,16 +5,25 @@ from pathlib import Path
 import tempfile
 
 from .cfd import _publish_directory
-from .model import fingerprint, OperatingPoint, loop_dimensions
+from .model import fingerprint, OperatingPoint, loop_dimensions, loop_chords
 from .pose import cad_pose_hash, collective_angle
 from .session import Document, json_bytes
 from .tooling import kernel, checked_step, single, package_options
 
 
 def sections(project, options, collective):
-    gap,half,root,bend = loop_dimensions(project,options)
+    gap,_,root,bend = loop_dimensions(project,options)
+    out_root, back_root, out_tip, back_tip = loop_chords(project, options)
     grid = sorted({root,bend,*(s.radius_fraction*project.span_mm for s in project.stations
                               if root < s.radius_fraction*project.span_mm < bend)})
+    # Keep the legacy wire set for uniform arms. Sample the new hub flare
+    # and taper on both arms, merging any coincident station planes.
+    if project.loop_flare_mm or out_tip != out_root or back_tip != back_root:
+        for i in (1, 2, 3, 4, 5, 6, 8, 12, 16, 20, 22, 23):
+            y = root + (bend-root)*i/24
+            if all(abs(y-other) > 1.e-5 for other in grid):
+                grid.append(y)
+        grid.sort()
     path = [(y,0.) for y in grid]
     path.extend((bend+gap*math.sin(i*math.pi/20),i*math.pi/20) for i in range(1,20))
     path.extend((y,math.pi) for y in reversed(grid))
@@ -30,7 +39,18 @@ def sections(project, options, collective):
                 ratio = s.thickness_ratio+f*(t.thickness_ratio-s.thickness_ratio)
                 break
         x,y_dir = math.cos(a),math.sin(a)
-        bias = project.return_twist_deg*(1-x)/2
+        blend = (1-x)/2
+        span = min(1., max(0., (y-root)/(bend-root)))
+        taper = span**2*(3-2*span)
+        f = max(0., 1-4*span)
+        flare = project.loop_flare_mm*f*f*(3-2*f)
+        outbound = out_root+(out_tip-out_root)*taper
+        returning = back_root+(back_tip-back_root)*taper
+        half = (outbound+(returning-outbound)*blend+flare)/2
+        upper = project.outbound_ratio or ratio
+        lower = project.return_ratio or ratio
+        ratio = upper+(lower-upper)*blend
+        bias = project.return_twist_deg*blend
         beta = math.radians(angle+collective+bias)*x
         tangent = (-y_dir,x,0)
         major = (x*math.cos(beta),y_dir*math.cos(beta),-math.sin(beta))
@@ -99,8 +119,8 @@ def export_loop(project, output, operating_point=None, options=None, *, operatio
     record = dict(identity, package_hash=fingerprint(identity), solids={}, units="mm",
                   status="Toroidal concept only - inspect loop sections before use",
                   method="Ruled elliptical sections, parallel arms and 20 bend intervals. Uses span, hub, bore, "
-                  "blade count, hand, station twist and thickness ratio, azimuth and collective. "
-                  "Replaces airfoil, chord, sweep, dihedral and tip. Excludes material assignments.")
+                  "blade count, hand, station twist, arm chord and thickness settings, hub flare, azimuth and collective. "
+                  "Replaces conventional airfoil, chord, sweep, dihedral and tip. Excludes material assignments.")
     with tempfile.TemporaryDirectory(dir=dest.parent,prefix=".katana-loop-") as folder:
         stage = Path(folder)
         body, radius = build_loop(project,options,collective_angle(operating))
