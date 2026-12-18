@@ -62,6 +62,28 @@ class ToolTests(unittest.TestCase):
         self.assertGreater(normal["laminate"]["measured_mass_g"],report["laminate"]["measured_mass_g"])
         self.assertIn("layers.csv", report["files"])
 
+    def test_adaptive_swept_withdrawal(self):
+        target = self.root/"sweep"
+        export_design_bundle("mold-sweep", Project.default("curved-swept-blade"), target)
+        data = json.loads((target/"manifest.json").read_text())
+        self.assertEqual(data["revision"], 2)
+        self.assertEqual(data["options"]["axial_gap_mm"], 0)
+        self.assertTrue(data["status"].startswith("Study only"))
+        mold = data["mold"]
+        self.assertEqual(len(mold["pulls"]), 10)
+        self.assertTrue(all(p["overlap_mm3"] <= 1.e-5 for p in mold["pulls"]))
+        for name in ("blade", "lower", "upper"):
+            stats = mold["withdrawal_mesh"][name]
+            self.assertTrue(stats["closed"])
+            self.assertGreater(stats["triangles"], stats["seed_triangles"])
+            self.assertLessEqual(stats["final_midpoint_error_mm"], stats["interior_target_mm"])
+            if name != "blade":
+                result = mold["continuous"][name]
+                self.assertEqual(result["half_triangles"], stats["triangles"])
+                self.assertGreater(result["candidate_pairs"], 0)
+                self.assertEqual(result["flagged_pairs"], 0)
+                self.assertIsNone(result["last_contact_mm"])
+
     def test_fitted_swept_master(self):
         target = self.root/"fit"
         export_design_bundle("mold-fit", Project.default("curved-swept-blade"), target)

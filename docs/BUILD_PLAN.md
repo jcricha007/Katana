@@ -4,13 +4,13 @@
 
 PRs #21–35 merged in order. The resulting [main revision](https://github.com/jcricha007/Katana/commit/e80af94714bd8d18ce449d7832bb01eb8b07535b) had no file changes relative to the locally tested #35 head. The audit checked the dependency chain, per-file additions and deletions against local history, review threads, packaging, release checks and CAD limitations. The 246 local tests and 39 installed-package commands passed on that baseline. Native SolidWorks acceptance remains deferred.
 
-### Next review stack on #39
+### Merged through #43 and follow-up checks
 
-Review in order. Keep native SolidWorks acceptance deferred. Run the local regression suite with tooling and desktop tests enabled before merge.
+PRs #36–43 merged at [7fdc901](https://github.com/jcricha007/Katana/commit/7fdc901c4608c083bd9b20caa777af26947ad649). The Windows baseline passed 255 regression tests, four legacy tests and 41 installed-package commands. Native SolidWorks acceptance remains deferred.
 
 | Priority | Increment | Evidence and open checks |
 | --- | --- | --- |
-| 1 · [Mold withdrawal](https://github.com/jcricha007/Katana/pull/40) | Continuous triangle sweep, root and cap allowances, axial separation | **HOLD** on the swept starter. The mesh flagged contact despite clear sampled STEP overlaps. Refine the contact region and compare against CAD before accepting release. |
+| 1 · [Mold withdrawal](https://github.com/jcricha007/Katana/pull/40) | Continuous triangle sweep, root and cap allowances, axial separation | Adaptive refinement cleared the swept starter at 0.001 and 0.0005 mm interior midpoint targets. The separate unrelieved split still has a measured undercut. Exact continuous CAD clearance and process validation remain open. |
 | 2 · [Bonded stack](https://github.com/jcricha007/Katana/pull/41) | Section-normal solver, separate adhesive films and two edge closeouts | Windows prototype produced 12 STEP bodies including the reference. Recheck the published version for gaps, thin-edge fallback and adhesive mass. |
 | 3 · [Blade shoulders](https://github.com/jcricha007/Katana/pull/42) | Quintic plan-view option, repeated detached blades and per-body volume checks | Test both shoulder profiles in posed assemblies. Measure actual curvature where trims meet the blade skin. |
 | 4 · Variable loop arms | Separate root and tip chords, thickness ratios and a sampled hub flare | Check inch editing, old projects and STEP windows on two-, three- and four-loop designs. Measure clearance and hub joins before accepting the shape. |
@@ -51,7 +51,7 @@ The [distribution check](../scripts/Check-Distribution.py) exercises the three n
 
 ## Next acceptance gates
 
-1. [ ] **Nonplanar manufacturing surfaces.** Resolve mesh and CAD withdrawal disagreements, bound error between probes and qualify clearances with measured process data. Extend to filleted roots and smooth lofts.
+1. [ ] **Nonplanar manufacturing surfaces.** Check the refined sweep on additional blade families, bound error between probes and qualify clearances with measured process data. Extend to filleted roots and smooth lofts.
 2. [ ] **Physical layer geometry.** Compare section offsets with full 3D surface normals. Check overlaps, gaps, edge closeouts, drape and adhesive data.
 3. [ ] **CAD robustness.** Quantify tangent and curvature jumps at both shoulders and tip caps. Verify repeated blades and extend to grip hardware. Sweep radii, twist, taper and grip clearances together.
 4. [ ] **Propeller authoring.** Validate arm taper and flare. Add non-elliptical arm profiles and a smooth hub blend. Verify minimum spacing along the entire loop and blade-to-hub continuity.

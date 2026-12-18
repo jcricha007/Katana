@@ -2,16 +2,7 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
-
-def triangles(solid):
-    from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    mesh = BRepMesh_IncrementalMesh(solid.wrapped,.005,False,.09)
-    if not mesh.IsDone():
-        raise ValueError("Withdrawal tessellation failed.")
-    vertices,faces = solid.tessellate(.1,.09)
-    if not 0 < len(faces) <= 500000:
-        raise ValueError("Reduce blade complexity before checking withdrawal.")
-    return np.asarray([p.toTuple() for p in vertices])[np.asarray(faces)]
+from .withdrawal_mesh import triangles
 
 
 def hierarchy(tri, size):

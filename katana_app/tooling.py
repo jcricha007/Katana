@@ -276,7 +276,7 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         report = export_step(project, step, operating_point=operating)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         release = operation.startswith("release")
-        identity = dict(operation=operation, revision=2 if release or operation=="layer-solids" else 1, geometry_hash=project.geometry_hash(),
+        identity = dict(operation=operation, revision=2 if release or operation in ("layer-solids", "mold-sweep") else 1, geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()
