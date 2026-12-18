@@ -248,6 +248,8 @@ def solve_hover(project: Project, operating: OperatingPoint, *, elements: int = 
                                    "relaxation": 0.5, "tip_loss_floor": 1e-6})
     if type(project.blade_count) is not int or not 2 <= project.blade_count <= 16:
         raise AnalysisError("Hover analysis requires a rotor with 2–16 blades; a single blade CAD model is not a rotor assembly.")
+    if getattr(project,"loop_spacing_mm",0):
+        raise AnalysisError("Toroidal loops require a different analysis model.")
     if getattr(project, "family", None) == "rc-heli-blade":
         raise AnalysisError("Detached helicopter blade assemblies are CAD-only; lifting-root and rotor-radius mapping is not yet supported by BEMT.")
     rotor_radius = _positive(project.span_mm, "Rotor radius") / 1000

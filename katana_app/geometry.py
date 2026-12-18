@@ -126,6 +126,16 @@ def transform_blade_entities(occ, project, entities, blade_index=0, collective_d
 def _build_bodies(gmsh, project, collective_deg=0):
     """Place a checked blade or fused propeller; detached blades remain bodies."""
     occ = gmsh.model.occ
+    if project.loop_spacing_mm:
+        from .toroidal import build_loop
+        body,_ = build_loop(project,project,collective_deg)
+        with tempfile.TemporaryDirectory(prefix="katana-loop-") as folder:
+            path = str(Path(folder)/"loop.brep")
+            body.exportBrep(path)
+            solids = occ.importShapes(path,highestDimOnly=True)
+        if len(solids)!=1 or solids[0][0]!=3:
+            raise ValueError("Loop propeller did not form a single solid.")
+        return _validate_assembly(gmsh,solids)
     base = _build_solid(gmsh, project, collective_deg if project.family=="fpv-tri-blade" else 0)
     solids = [base]
     if project.family == "rc-heli-blade":
@@ -184,14 +194,18 @@ It intentionally reports that boolean subtraction/fusion is pending; an
 inspection rendering is not evidence of watertight CAD or export acceptance.
 """
     collective = collective_angle(operating_point)
-    sections = sample_sections(project)
+    if project.loop_spacing_mm:
+        from .toroidal import preview_sections
+        sections = preview_sections(project,collective)
+    else:
+        sections = sample_sections(project)
     vertices, edges, faces = [], [], []
     blade_count = project.blade_count
     n = len(sections[0])
     for blade in range(blade_count):
         offset = len(vertices)
         for ring in sections:
-            vertices.extend(place_blade_point(project, p, blade, collective) for p in ring)
+            vertices.extend(place_blade_point(project,p,blade,0 if project.loop_spacing_mm else collective) for p in ring)
         for row in range(len(sections)):
             base = offset + row * n
             edges.extend((base + i, base + (i + 1) % n) for i in range(n))
@@ -270,7 +284,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         mount = project.swashplate
         append_mesh(*preview_plate(mount.plate, mount.drop_mm, project.azimuth_deg, project, collective))
     return PreviewMesh(tuple(vertices), tuple(edges), tuple(faces), _bounds(vertices), {
-        "representation": "sampled_sections", "blade_count": blade_count,
+        "representation": "toroidal" if project.loop_spacing_mm else "sampled_sections", "blade_count": blade_count,
         "section_count": len(sections), "units": "mm", "note": PREVIEW_NOTE,
         "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
     })
@@ -519,6 +533,11 @@ not change geometry or STEP units.
                 "prop_hand": project.prop_hand if project.family == "fpv-tri-blade" else None,
                 "root_fillet_mm": project.root_fillet_mm, "tangent_scale": project.tangent_scale,
                 "bolt_count": project.bolt_count}
+    if project.loop_spacing_mm:
+        from .toroidal import sections
+        _,radius = sections(project,project,collective)
+        metadata.update(body_layout="toroidal propeller and hub",loft_mode="ruled loop",
+                        loop_check=(project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius))
     return _checked_step(path, overwrite, lambda gmsh: _build_bodies(gmsh, project, collective),
                          expected_solid_count(project), project.span_mm, metadata)
 
@@ -555,7 +574,7 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             gmsh.model.add("katana-source")
             solids = build(gmsh)
             source_volume, source_bounds, _, source_bodies = _measure_bodies(gmsh, solids)
-            adaptive = metadata.get("shoulder_radius_mm") or metadata.get("prop_hand") == "left"
+            adaptive = metadata.get("loop_check") or metadata.get("shoulder_radius_mm") or metadata.get("prop_hand") == "left"
             if adaptive:
                 # Trimmed spline integration depends on the kernel's face partition.
                 # Compare adaptive mass properties on both sides of STEP transfer.
@@ -574,7 +593,13 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
                 if (len(check) != count or any(not s.isValid() or s.Volume() <= 0 or
                         not all(shell.Closed() for shell in s.Shells()) for s in check)):
                     raise ValueError("Invalid fillet or mirrored body on STEP readback. Check the geometry.")
-                metadata["fillet_readback" if blend else "mirror_readback"] = "CadQuery valid solids and closed shells"
+                if "loop_check" in metadata:
+                    from .toroidal import verify_windows
+                    args = metadata.pop("loop_check")
+                    verify_windows(check[0],*args)
+                    metadata["windows_checked"] = args[0]
+                else:
+                    metadata["fillet_readback" if blend else "mirror_readback"] = "CadQuery valid solids and closed shells"
             relative = 1.e-5 if blend else 1.e-7
             # A fresh CAD model reads the exchange file, never the source tags.
             gmsh.model.add("katana-readback")
@@ -635,6 +660,31 @@ def cad_preview_geometry(project: Project, operating_point=None) -> PreviewMesh:
 This heavier optional preview is suitable for a captured background job. It
 does not replace STEP readback or receiving-CAD acceptance.
 """
+    if project.loop_spacing_mm:
+        # Tessellate the exact loop body directly. Re-meshing its thin bend
+        # faces in Gmsh can stall the interactive solid preview.
+        from .toroidal import build_loop, verify_windows
+        from .tooling import bounds as box
+        collective = collective_angle(operating_point)
+        body,radius = build_loop(project,project,collective)
+        verify_windows(body,project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius)
+        points,triangles = body.tessellate(.02,.15)
+        edges = set()
+        for edge in body.Edges():
+            samples = edge.sample(32)[0]
+            start = len(points)
+            points.extend(samples)
+            edges.update((i,i+1) for i in range(start,len(points)-1))
+            if edge.IsClosed():
+                edges.add((len(points)-1,start))
+        if not triangles or not edges:
+            raise ValueError("Loop tessellation produced no visible geometry.")
+        data = dict(volume_mm3=body.Volume(1.e-8),bounds_mm=box(body),face_count=len(body.Faces()))
+        return PreviewMesh(tuple(p.toTuple() for p in points),tuple(sorted(edges)),tuple(triangles),
+                           tuple(data["bounds_mm"]),dict(**data,representation="cad_boundary",units="mm",
+                           solid_count=1,bodies=[data],geometry_hash=project.geometry_hash(),
+                           cad_pose_hash=cad_pose_hash(project,operating_point),collective_deg=collective,
+                           note="Closed loop solid preview. STEP readback pending."))
     gmsh = _load_gmsh()
     with _KERNEL_LOCK:
         _initialize(gmsh)

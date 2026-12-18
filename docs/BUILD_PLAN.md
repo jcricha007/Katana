@@ -2,7 +2,20 @@
 
 ## 0.6 development status
 
-Review [the 0.6 foundation](https://github.com/jcricha007/Katana/pull/31) after #30, then the following changes in order. The [design guide](BLADE_DESIGN.md) covers the controls and the [tooling guide](TOOLING.md) explains how to inspect the new solids. These changes are in review.
+PRs #21–35 merged in order. The resulting [main revision](https://github.com/jcricha007/Katana/commit/e80af94714bd8d18ce449d7832bb01eb8b07535b) had no file changes relative to the locally tested #35 head. The audit checked the dependency chain, per-file additions and deletions against local history, review threads, packaging, release checks and CAD limitations. The 246 local tests and 39 installed-package commands passed on that baseline. Native SolidWorks acceptance remains deferred.
+
+### Current review stack
+
+| Area | Evidence | Remaining limit |
+| --- | --- | --- |
+| [Fitted mold](https://github.com/jcricha007/Katana/pull/36) | Swept starter with 0.07 mm chord relief passed ten discrete pulls. Cavity volume grew 0.4193%. Largest of 39 sampled gaps was 0.04251 mm | Nominal study stays on hold. Continuous release and full cavity accuracy remain open |
+| [Lamina properties](https://github.com/jcricha007/Katana/pull/37) | Revisioned material source and four in-plane constants. Adaptive integration corrected the layered example to 11.30 g. Outer normal correction gave 11.42 g | Projection is bounded near sharp edges. No physical validation of material data or drape |
+| [Twisted shoulders](https://github.com/jcricha007/Katana/pull/38) | Straight and swept starter roots at 6 degrees with 1 mm shoulders passed ruled, C1 and C2 STEP tests | Single blades only. Inspect the ruled root strip and the adjacent transition |
+| Live loops | [Three-loop example](../samples/three-loop.katana), saved spacing, chord, return twist, hand, draft preview and regular STEP | Constant elliptical chord, semicircular bend and plain hub. No loop performance predictions |
+
+See the [design guide](BLADE_DESIGN.md) for controls and the [tooling guide](TOOLING.md) for assumptions. Schema 18 preserves older geometry identities with loops disabled.
+
+### Merged baseline through #35
 
 | Area | Delivered for review | Local evidence |
 | --- | --- | --- |
@@ -27,10 +40,10 @@ The [distribution check](../scripts/Check-Distribution.py) exercises the three n
 
 ## Next acceptance gates
 
-1. [ ] **Nonplanar manufacturing surfaces.** Fit the split to the projected blade silhouette. Clear the measured swept-tip interference on both halves. Check a continuous withdrawal sweep and bound error across cavity faces, including regions between probes. Keep the planar rejection and mesh path.
-2. [ ] **Physical layer geometry.** Compare section-depth thinning with true normal offsets. Validate local overlap, gaps, edge closeouts, filleted roots and smooth lofts. Add material property sources and revisions before sharing values with other tools.
-3. [ ] **CAD robustness.** Measure tangent and curvature jumps at both shoulders and tip caps. Expand from straight untwisted root strips to twisted, smooth and assembled blades. Sweep radii and taper settings while retaining closed-shell readback.
-4. [ ] **Propeller authoring.** Bring the separate loop concept into live design with saved arm profiles, independent twist and hub transitions. Verify minimum spacing along the entire loop, mirrored exchange and blade-to-hub continuity.
+1. [ ] **Nonplanar manufacturing surfaces.** Check a continuous withdrawal sweep, bound error between probes and qualify clearances with measured process data. Extend to filleted roots and smooth lofts.
+2. [ ] **Physical layer geometry.** Compare the projection correction with exact normal offsets. Check overlaps, gaps, edge closeouts and drape. Add material data for core and adhesive.
+3. [ ] **CAD robustness.** Quantify tangent and curvature jumps at both shoulders and tip caps. Extend to assembled blades. Sweep radii, twist, taper and grip clearances together.
+4. [ ] **Propeller authoring.** Add independent arm section profiles, variable chord and hub transitions. Verify minimum spacing along the entire loop and blade-to-hub continuity.
 5. [ ] **Manufacturing qualification.** Check cutter access, draft, vents, shrinkage, stock and pin fits. Require calibrated sheets and a measured fixture trial before shop release.
 6. [ ] **Distribution.** Repeat on a clean Windows device, test graphics and file recovery, then document signing. Review the open stack in dependency order before treating it as released.
 

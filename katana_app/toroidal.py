@@ -5,29 +5,20 @@ from pathlib import Path
 import tempfile
 
 from .cfd import _publish_directory
-from .model import fingerprint, OperatingPoint
+from .model import fingerprint, OperatingPoint, loop_dimensions
 from .pose import cad_pose_hash, collective_angle
 from .session import Document, json_bytes
 from .tooling import kernel, checked_step, single, package_options
 
 
-def build_loop(project, options, collective):
-    cq = kernel()
-    gap = options.loop_spacing_mm/2
-    half = options.loop_chord_mm/2
-    root = .64*project.hub_radius_mm
-    bend = project.span_mm-gap-half
-    if (half >= gap*.85 or bend <= project.hub_radius_mm or
-            math.hypot(root,gap+half) >= project.hub_radius_mm or
-            root <= project.bore_diameter_mm/2 or
-            gap+half >= project.hub_radius_mm*math.sin(math.pi/project.blade_count)):
-        raise ValueError("Reduce arm spacing or chord, or increase hub radius to clear the bore and adjacent loops.")
+def sections(project, options, collective):
+    gap,half,root,bend = loop_dimensions(project,options)
     grid = sorted({root,bend,*(s.radius_fraction*project.span_mm for s in project.stations
                               if root < s.radius_fraction*project.span_mm < bend)})
     path = [(y,0.) for y in grid]
     path.extend((bend+gap*math.sin(i*math.pi/20),i*math.pi/20) for i in range(1,20))
     path.extend((y,math.pi) for y in reversed(grid))
-    wires = []
+    frames = []
     for y,a in path:
         u = y/project.span_mm
         angle = project.stations[0].twist_deg
@@ -39,10 +30,29 @@ def build_loop(project, options, collective):
                 ratio = s.thickness_ratio+f*(t.thickness_ratio-s.thickness_ratio)
                 break
         x,y_dir = math.cos(a),math.sin(a)
-        beta = math.radians(angle+collective)*x
+        bias = project.return_twist_deg*(1-x)/2
+        beta = math.radians(angle+collective+bias)*x
         tangent = (-y_dir,x,0)
         major = (x*math.cos(beta),y_dir*math.cos(beta),-math.sin(beta))
-        wires.append(cq.Wire.makeEllipse(half,half*ratio,(gap*x,y,0),tangent,major))
+        frames.append((half,half*ratio,(gap*x,y,0),tangent,major))
+    return frames, (project.hub_radius_mm+bend)/2
+
+
+def preview_sections(project, collective):
+    frames,_ = sections(project,project,collective)
+    points = []
+    for a,b,origin,(tx,ty,_),(x,y,z) in frames:
+        minor = (ty*z,-tx*z,tx*y-ty*x)
+        points.append(tuple(tuple(c+a*u*math.cos(t)+b*v*math.sin(t)
+                                  for c,u,v in zip(origin,(x,y,z),minor))
+                            for t in (math.tau*i/32 for i in range(32))))
+    return tuple(points)
+
+
+def build_loop(project, options, collective):
+    cq = kernel()
+    frames,radius = sections(project,options,collective)
+    wires = [cq.Wire.makeEllipse(*frame) for frame in frames]
     # Keep a common seam through the bend. Automatic wire reordering can
     # silently twist a closed ellipse by half a turn on the return arm.
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
@@ -62,7 +72,19 @@ def build_loop(project, options, collective):
     body = single(body.cut(drill),"Drilled loop assembly")
     if project.prop_hand == "left":
         body = body.mirror("YZ")
-    return body.rotate((0,0,0),(0,0,1),project.azimuth_deg), (project.hub_radius_mm+bend)/2
+    return body.rotate((0,0,0),(0,0,1),project.azimuth_deg), radius
+
+
+def verify_windows(measured, count, phase, spacing, radius):
+    if measured.isInside((0,0,0)) or not all(s.Closed() for s in measured.Shells()):
+        raise ValueError("The bore or shell failed STEP verification.")
+    for i in range(count):
+        a = math.radians(phase+360*i/count)
+        for sign in (-1,0,1):
+            x = sign*spacing/2
+            point = (x*math.cos(a)-radius*math.sin(a),x*math.sin(a)+radius*math.cos(a),0)
+            if measured.isInside(point) != bool(sign):
+                raise ValueError("Loop window failed STEP readback.")
 
 
 def export_loop(project, output, operating_point=None, options=None, *, operation):
@@ -83,16 +105,7 @@ def export_loop(project, output, operating_point=None, options=None, *, operatio
         stage = Path(folder)
         body, radius = build_loop(project,options,collective_angle(operating))
         measured = checked_step(stage,"toroidal",body,record,adaptive=True)
-        if measured.isInside((0,0,0)) or not all(s.Closed() for s in measured.Shells()):
-            raise ValueError("The bore or shell failed STEP verification.")
-        # Each window must remain open between two material samples.
-        for i in range(project.blade_count):
-            a = math.radians(project.azimuth_deg+360*i/project.blade_count)
-            for sign in (-1,0,1):
-                x = sign*options.loop_spacing_mm/2
-                point = (x*math.cos(a)-radius*math.sin(a),x*math.sin(a)+radius*math.cos(a),0)
-                if measured.isInside(point) != bool(sign):
-                    raise ValueError("Loop window failed STEP readback.")
+        verify_windows(measured,project.blade_count,project.azimuth_deg,options.loop_spacing_mm,radius)
         record["windows_checked"] = project.blade_count
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         record["files"] = {p.name:dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), bytes=p.stat().st_size)

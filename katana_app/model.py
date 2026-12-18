@@ -30,6 +30,17 @@ def finite(value, label, low, high):
     return float(value)
 
 
+def loop_dimensions(project, options):
+    gap,half = options.loop_spacing_mm/2,options.loop_chord_mm/2
+    root = .64*project.hub_radius_mm
+    bend = project.span_mm-gap-half
+    if (half >= gap*.85 or bend <= project.hub_radius_mm or
+            math.hypot(root,gap+half) >= project.hub_radius_mm or root <= project.bore_diameter_mm/2 or
+            gap+half >= project.hub_radius_mm*math.sin(math.pi/project.blade_count)):
+        raise ValueError("Reduce arm spacing or chord, or enlarge the hub to clear adjacent loops.")
+    return gap,half,root,bend
+
+
 def fingerprint(value):
     """Normalize numeric representation so 1 and 1.0 have the same identity."""
     def canonical(item):
@@ -221,6 +232,9 @@ class Project:
     bolt_phase_deg: float = 0
     shoulder_radius_mm: float = 0
     prop_hand: str = "right"
+    loop_spacing_mm: float = 0
+    loop_chord_mm: float = 0
+    return_twist_deg: float = 0
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -333,6 +347,16 @@ class Project:
             raise ValueError("Layers must be an ordered sequence.")
         object.__setattr__(self, "layers", tuple(self.layers))
         validate(self)
+        finite(self.loop_spacing_mm,"Loop arm spacing",0,200)
+        finite(self.loop_chord_mm,"Loop chord",0,100)
+        finite(self.return_twist_deg,"Return arm twist",-45,45)
+        if self.loop_spacing_mm or self.loop_chord_mm or self.return_twist_deg:
+            if (self.family != "fpv-tri-blade" or self.boss_height_mm or self.bolt_count or
+                    self.root_fillet_mm or self.layers or self.fill_material):
+                raise ValueError("Loops require a propeller with a plain hub and no material assignments.")
+            if self.loop_spacing_mm < 1 or self.loop_chord_mm < .5:
+                raise ValueError("Use at least 1 mm spacing and 0.5 mm chord.")
+            loop_dimensions(self,self)
 
     def bolt_centers(self):
         return tuple((-self.bolt_pcd_mm/2*math.sin(a), self.bolt_pcd_mm/2*math.cos(a))
@@ -423,7 +447,8 @@ class Project:
         data.pop("layers")
         data.pop("fill_material")
         data.pop("fill_density_kg_m3")
-        for key in ("prop_hand", "shoulder_radius_mm", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
+        for key in ("loop_spacing_mm", "loop_chord_mm", "return_twist_deg", "prop_hand",
+                    "shoulder_radius_mm", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
                     "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
             if data[key] == self.__dataclass_fields__[key].default:
                 data.pop(key)

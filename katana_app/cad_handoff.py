@@ -206,6 +206,8 @@ def export_cad_handoff_bundle(project, output, operating_point=None):
     """Publish checked CAD, section data and an opt-in USD converter as one new folder."""
     if not isinstance(project, Project):
         raise ValueError("CAD handoff needs an accepted Katana project.")
+    if project.loop_spacing_mm:
+        raise ValueError("Use STEP for toroidal geometry. Section handoff requires conventional blades.")
     operating = operating_point if operating_point is not None else OperatingPoint()
     if not isinstance(operating, OperatingPoint):
         raise ValueError("CAD handoff needs a valid operating point.")
