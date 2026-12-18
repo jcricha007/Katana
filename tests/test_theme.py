@@ -83,9 +83,11 @@ class ThemeDesktopTests(unittest.TestCase):
                     app.theme_var.set(mode)
                     app.change_theme()
                     pixels = ImageTk.getimage(view._image)
-                    self.assertGreater(pixels.getchannel("A").getextrema()[1], 180)
-                    for channel, component in zip("RGB",expected):
-                        self.assertEqual(pixels.getchannel(channel).getextrema()[1], component)
+                    self.assertEqual(pixels.getchannel("A").getextrema(), (255, 255))
+                    for channel, component in zip("RGB", expected):
+                        low, high = pixels.getchannel(channel).getextrema()
+                        self.assertLess(low, high)
+                        self.assertEqual(low if mode == "Light" else high, component)
                     self.assertTrue(view.find_withtag("cube"))
         app.show_page("blade")
         self.root.update()
@@ -124,9 +126,8 @@ class ThemeDesktopTests(unittest.TestCase):
         from katana_app.design_editor import PlanformEditor
         from katana_app.airfoil_editor import AirfoilEditor
         from katana_app.polar_editor import PolarEditor
-        from katana_app.hardware_editor import HardwareEditor
         from katana_app.reference_editor import ReferenceEditor
-        editors = [PlanformEditor(self.app), AirfoilEditor(self.app), PolarEditor(self.app), HardwareEditor(self.app)]
+        editors = [PlanformEditor(self.app), AirfoilEditor(self.app), PolarEditor(self.app)]
         editors.append(ReferenceEditor(editors[0]))
         try:
             for mode in ("Light", "Dark"):

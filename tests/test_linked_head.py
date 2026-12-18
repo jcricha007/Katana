@@ -11,8 +11,11 @@ from katana_app.design_exports import capture_export_options, restore_export_opt
 from katana_app.geometry import (cad_preview_geometry, expected_solid_count, export_step,
                                  export_swashplate_step, preview_geometry)
 from katana_app.linked_head import layout, part_names
+from katana_app.hardware import RotorHardware
+from katana_app.model import Project
+from katana_app.swashplate import SwashplateMount
 from katana_app.session import Document
-from katana_app.swashplate import PRESETS, THREE_BLADE, Swashplate, preview_plate
+from katana_app.swashplate import PRESETS, THREE_BLADE, TWO_BLADE, Swashplate, preview_plate
 from test_geometry import _cad_available
 
 
@@ -20,7 +23,48 @@ def example():
     return Document.open(Path(__file__).parents[1] / "samples" / "three-blade-linked-head.katana").project
 
 
+def servo_project():
+    return replace(Project(), blade_count=2, root_offset_mm=42, azimuth_deg=17,
+                   hardware=RotorHardware(shaft_bore_mm=TWO_BLADE.bore_mm, grip_width_mm=18),
+                   swashplate=SwashplateMount(TWO_BLADE, TWO_BLADE.suggested_drop))
+
+
 class LinkedHeadTests(unittest.TestCase):
+    def test_servo_head_frames_and_reopen(self):
+        parts = {part.name: part for part in layout(TWO_BLADE)}
+        turned = {part.name: part for part in layout(TWO_BLADE, azimuth=27)}
+        self.assertEqual(tuple(parts), part_names(False, guided=True, servo_head=True))
+        self.assertNotIn("Pitch link 3", parts)
+        for name in ("Control link 3", "Servo housing 2", "Servo arm 1", "Stationary plate and control balls"):
+            self.assertEqual(parts[name], turned[name])
+        for name in ("Pitch link 2", "Upper scissor opposite", "Rotor yoke and pitch horns"):
+            self.assertNotEqual(parts[name], turned[name])
+        project = servo_project()
+        data = Document(project).to_dict()
+        self.assertEqual(Document.from_dict(data).project, project)
+        with self.assertRaisesRegex(ValueError, "servo head"):
+            Document.from_dict(dict(data, schema_version=21))
+        edited = replace(TWO_BLADE, servo_height_mm=24, servo_arm_mm=12)
+        self.assertNotEqual(edited.geometry_hash(), TWO_BLADE.geometry_hash())
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "two.swashplate"
+            edited.save(path)
+            self.assertEqual(Swashplate.load(path), edited)
+        with self.assertRaises(ValueError):
+            replace(edited, servo_arm_mm=4)
+
+    @unittest.skipUnless(_cad_available(), "Native CAD required")
+    def test_servo_head_step_and_paired_solid_preview(self):
+        project = servo_project()
+        with tempfile.TemporaryDirectory() as folder:
+            head = export_swashplate_step(TWO_BLADE, Path(folder) / "head.step")
+            self.assertEqual(head["solid_count"], 29)
+            rotor = export_step(project, Path(folder) / "paired.step")
+            self.assertEqual(rotor["solid_count"], 35)
+            self.assertIn("Pitch horn 2", rotor["body_layout"])
+            self.assertNotIn("Rotor yoke", rotor["body_layout"])
+            self.assertEqual(cad_preview_geometry(project).stats["solid_count"], 35)
+
     def test_reference_centers_and_phase(self):
         p = PRESETS["Three-blade linked head"]
         parts = layout(p)
@@ -106,8 +150,11 @@ class LinkedHeadTests(unittest.TestCase):
         app = KatanaWindow(root, Document(blade))
         try:
             editor = app.show_page("swashplate")
-            self.assertEqual(editor.plate(), THREE_BLADE)
+            self.assertEqual(editor.plate(), TWO_BLADE)
+            self.assertEqual(editor.candidate().blade_count, 2)
+            self.assertTrue(editor.servo_form.grid_info())
             editor.new()
+            self.assertFalse(editor.servo_form.grid_info())
             self.assertEqual(editor.preset.get(), "Custom")
             editor.preset.set(THREE_BLADE.name)
             editor.choose_preset()

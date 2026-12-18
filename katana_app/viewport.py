@@ -3,7 +3,7 @@ import math
 import tkinter as tk
 from tkinter import ttk
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageColor, ImageDraw, ImageTk
 
 from .theme import palette_for
 
@@ -20,6 +20,7 @@ class ModelViewport(tk.Canvas):
                          takefocus=True, **kwargs)
         self.vertices = []
         self.edges = []
+        self._paths = []
         self.faces = []
         self.yaw, self.pitch = self.VIEWS["Isometric"]
         self.zoom = 1.0
@@ -32,7 +33,9 @@ class ModelViewport(tk.Canvas):
         self.grid_visible = tk.BooleanVar(self, False)
         self.units = "mm"
         self._image = None
+        self._can_translate = False
         self._timer = None
+        self._settle = None
         self._cube_click = False
         self._anchor = (0, 0)
         self.bind("<Configure>", self._queue_draw)
@@ -72,10 +75,26 @@ class ModelViewport(tk.Canvas):
         if self._timer is None:
             self._timer = self.after_idle(self.draw)
 
+    def _queue_motion(self):
+        # Coalesce pointer events, then refine just the final camera position.
+        if self._settle is not None:
+            self.after_cancel(self._settle)
+        self._settle = self.after(130, self.draw)
+        if self._timer is None:
+            self._timer = self.after_idle(self._draw_motion)
+
+    def _draw_motion(self):
+        self._timer = None
+        self._paint(interactive=True)
+
+    def _cancel_draws(self):
+        for timer in (self._timer, self._settle):
+            if timer is not None:
+                self.after_cancel(timer)
+        self._timer = self._settle = None
+
     def destroy(self):
-        if self._timer is not None:
-            self.after_cancel(self._timer)
-            self._timer = None
+        self._cancel_draws()
         super().destroy()
 
     @property
@@ -85,6 +104,14 @@ class ModelViewport(tk.Canvas):
     def set_geometry(self, vertices, edges, faces=(), *, fit=False):
         self.vertices = [tuple(point) for point in vertices]
         self.edges = list(edges)
+        # Sections and circular hardware arrive as consecutive edge runs.
+        # Batch each run without bridging gaps or dropping any edges.
+        self._paths = []
+        for a, b in self.edges:
+            if self._paths and self._paths[-1][-1] == a:
+                self._paths[-1].append(b)
+            else:
+                self._paths.append([a, b])
         self.faces = list(faces)
         if fit:
             self.fit()
@@ -137,7 +164,12 @@ class ModelViewport(tk.Canvas):
         self._anchor = (event.x, event.y)
         self.pan_x += dx
         self.pan_y += dy
-        self._queue_draw()
+        # A complete image can slide off screen and back without losing edges.
+        # Cropped frames and the world-space grid need a new projection.
+        if self._can_translate and self._timer is None:
+            self.move("model", dx, dy)
+        else:
+            self._queue_motion()
 
     def _orbit(self, event):
         if self._cube_click:
@@ -147,7 +179,7 @@ class ModelViewport(tk.Canvas):
         self.orientation.set("Custom")
         self.yaw += dx / 150
         self.pitch = max(-math.pi / 2, min(math.pi / 2, self.pitch + dy / 150))
-        self._queue_draw()
+        self._queue_motion()
 
     def _wheel(self, event):
         up = getattr(event, "num", None) == 4 or getattr(event, "delta", 0) > 0
@@ -155,13 +187,15 @@ class ModelViewport(tk.Canvas):
         self.zoom = min(80., max(.05, old * (1.16 if up else 1/1.16)))
         self.pan_x += (1-self.zoom/old)*(event.x-self.winfo_width()/2-self.pan_x)
         self.pan_y += (1-self.zoom/old)*(event.y-self.winfo_height()/2-self.pan_y)
-        self._queue_draw()
+        self._queue_motion()
         return "break"
 
     def draw(self, _event=None):
-        if self._timer is not None:
-            self.after_cancel(self._timer)
-            self._timer = None
+        self._cancel_draws()
+        self._paint(interactive=False)
+
+    def _paint(self, *, interactive):
+        self._can_translate = False
         self.delete("all")
         self._image = None
         width, height = max(self.winfo_width(), 1), max(self.winfo_height(), 1)
@@ -172,14 +206,16 @@ class ModelViewport(tk.Canvas):
         scale = min(width * .80 / self._fit_span[0], height * .80 / self._fit_span[1]) * self.zoom
         cy, sy, cp, sp = math.cos(self.yaw), math.sin(self.yaw), math.cos(self.pitch), math.sin(self.pitch)
         projected = []
-        for vertex in self.vertices:
-            x, y, z = (v - c for v, c in zip(vertex, self.center))
+        cx, cy0, cz = self.center
+        for vx, vy, vz in self.vertices:
+            x, y, z = vx - cx, vy - cy0, vz - cz
             u, depth = x * cy - y * sy, x * sy + y * cy
             v, depth = z * cp - depth * sp, z * sp + depth * cp
             projected.append((width / 2 + self.pan_x + (u - self._fit_offset[0]) * scale,
                               height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth))
         p = palette_for(self)
         step = self._scale_step(scale)
+        grid = []
         if self.grid_visible.get():
             spacing = step*scale
             x0,y0,z0 = self.center
@@ -190,9 +226,10 @@ class ModelViewport(tk.Canvas):
                 x = start % spacing
                 while x <= size:
                     coords = (0,x,width,x) if horizontal else (x,0,x,height)
+                    grid.append(coords)
                     self.create_line(*coords, fill=p["grid"])
                     x += spacing
-        self._render(projected, width, height, p)
+        self._render(projected, width, height, p, grid, interactive)
         if width >= 320 and height >= 205:
             self._cube(width-64, 61, cy, sy, cp, sp, p)
             self._axes(44, height-46, cy, sy, cp, sp, p)
@@ -210,9 +247,8 @@ class ModelViewport(tk.Canvas):
         base = 10**math.floor(math.log10(raw))
         return unit*base*max(x for x in (1,2,5) if base*x <= raw*(1+1.e-12))
 
-    def _render(self, points, width, height, p):
-        # Supersample only the visible model bounds. A dense CAD preview is
-        # a single canvas image, so orbiting avoids thousands of Tcl calls.
+    def _render(self, points, width, height, p, grid, interactive):
+        # Limit image allocation to the visible part of the model.
         if width < 2 or height < 2:
             return
         left = max(0, math.floor(min(q[0] for q in points))-3)
@@ -221,9 +257,17 @@ class ModelViewport(tk.Canvas):
         h = min(height, math.ceil(max(q[1] for q in points))+3)-top
         if w <= 0 or h <= 0:
             return
-        factor = 3 if w*h <= 950000 else 2 if w*h < 2500000 else 1
-        image = Image.new("RGBA", (w*factor, h*factor))
+        self._can_translate = (not grid and left > 0 and top > 0
+                               and left + w < width and top + h < height)
+        factor = 1 if interactive else (3 if w*h <= 950000 else 2 if w*h < 2500000 else 1)
+        # Tk on Windows spends most of a wireframe redraw processing sparse
+        # alpha regions. Bake the background and any underlying grid into RGB.
+        image = Image.new("RGB", (w*factor, h*factor), p["canvas"])
         pen = ImageDraw.Draw(image)
+        for x0, y0, x1, y1 in grid:
+            pen.line(((round(x0)-left)*factor, (round(y0)-top)*factor,
+                      (round(x1)-left)*factor, (round(y1)-top)*factor),
+                     fill=p["grid"], width=factor)
         xy = [((x-left)*factor, (y-top)*factor) for x,y,_ in points]
         mode = self.mode.get()
         if mode != "Wireframe":
@@ -239,8 +283,9 @@ class ModelViewport(tk.Canvas):
                     shade = int(68+126*light)
                     pen.polygon([xy[i] for i in face], fill=(shade,shade+9,shade+17))
         if mode != "Surface" or not self.faces:
-            for a,b in self.edges:
-                pen.line((xy[a],xy[b]), fill=p["wire"], width=factor)
+            wire = ImageColor.getrgb(p["wire"])
+            for path in self._paths:
+                pen.line([xy[i] for i in path], fill=wire, width=factor)
         if factor > 1:
             image = image.resize((w,h), Image.Resampling.LANCZOS)
         self._image = ImageTk.PhotoImage(image, master=self)

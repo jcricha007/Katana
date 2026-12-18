@@ -557,10 +557,10 @@ not change geometry or STEP units.
 
 
 def plate_bodies(plate, paired=False):
-    from .swashplate import GuidedPlate, LinkedPlate
+    from .swashplate import GuidedPlate, LinkedPlate, TwoBladeHead
     if isinstance(plate, LinkedPlate):
         from .linked_head import part_names
-        return part_names(paired, guided=isinstance(plate, GuidedPlate))
+        return part_names(paired, guided=isinstance(plate, GuidedPlate), servo_head=isinstance(plate, TwoBladeHead))
     return ("rotating ring", "bearing envelope", "stationary ring")
 
 

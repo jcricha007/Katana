@@ -22,7 +22,7 @@ class PlateFile:
         data = record.pop("plate", None)
         version = record.get("schema_version")
         if (record != {"type": "Katana.Swashplate", "schema_version": version, "units": "mm"}
-                or type(version) is not int or version not in (1, 2, 3)):
+                or type(version) is not int or version not in (1, 2, 3, 4)):
             raise ValueError("Unsupported Katana swashplate file.")
         plate = plate_from_dict(data)
         if plate.version != version:
@@ -93,7 +93,7 @@ class Swashplate(PlateFile):
 
 @dataclass(frozen=True)
 class LinkedPlate(PlateFile):
-    """Static three-blade head. Dimensions and poses are in mm and degrees."""
+    """Static linked head. Dimensions and poses are in mm and degrees."""
     version = 2
     pitch_count = servo_count = 3
     name: str
@@ -160,9 +160,24 @@ class GuidedPlate(LinkedPlate):
         finite(self.guide_gap_mm, "Guide gap per side", .05, 1.5)
 
 
+@dataclass(frozen=True)
+class TwoBladeHead(GuidedPlate):
+    """Opposed pitch links and three stationary servo envelopes at neutral."""
+    version = 4
+    pitch_count = 2
+    servo_height_mm: float
+    servo_arm_mm: float
+
+    def __post_init__(self):
+        from .model import finite
+        super().__post_init__()
+        finite(self.servo_height_mm, "Servo case height", 14, 36)
+        finite(self.servo_arm_mm, "Servo arm length", 10, 22)
+
+
 def plate_from_dict(data):
     if isinstance(data, dict):
-        for kind in (Swashplate, LinkedPlate, GuidedPlate):
+        for kind in (Swashplate, LinkedPlate, GuidedPlate, TwoBladeHead):
             if set(data) == set(kind.__dataclass_fields__):
                 return kind(**data)
     raise ValueError("Unsupported swashplate fields.")
@@ -177,7 +192,12 @@ THREE_BLADE = LinkedPlate(
 )
 GUIDED_HEAD = GuidedPlate(**{**asdict(THREE_BLADE), "name": "Guided three-blade head"},
                           base_thickness_mm=5, guide_gap_mm=.25)
-PRESETS = {p.name: p for p in (THREE_BLADE, GUIDED_HEAD)}
+# Photo-inspired proportions, not dimensions measured from the reference.
+TWO_BLADE = TwoBladeHead(**{**asdict(GUIDED_HEAD), "name": "Two-blade servo head",
+                            "mast_length_mm": 150, "lower_link_mm": 32,
+                            "pitch_phase_deg": -42, "servo_phase_deg": 15},
+                         servo_height_mm=22, servo_arm_mm=13)
+PRESETS = {p.name: p for p in (TWO_BLADE, THREE_BLADE, GUIDED_HEAD)}
 
 
 @dataclass(frozen=True)

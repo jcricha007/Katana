@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .geometry import preview_geometry
-from .swashplate import (PRESETS, THREE_BLADE, GuidedPlate, LinkedPlate, Swashplate,
+from .swashplate import (PRESETS, THREE_BLADE, TWO_BLADE, GuidedPlate, LinkedPlate, Swashplate,
+                         TwoBladeHead,
                          SwashplateMount, preview_plate)
 from .viewport import ModelViewport
 
@@ -90,7 +91,7 @@ class SwashplateEditor(ttk.Frame):
         self.hint(basic, "The bearing fills the space between the two rings. "
                   "Phase starts on +Y and turns about +Z. Pitch holes follow the blades.", 13)
         head = self.forms[LinkedPlate]
-        self.heading(head, f"Three-blade head ({units})", 0)
+        self.heading(head, f"Linked head ({units})", 0)
         for row, (key, label) in enumerate((
                 ("name", "Name"), ("mast_mm", "Mast diameter"), ("mast_length_mm", "Mast length"),
                 ("bore_mm", "Gimbal bore"), ("gimbal_mm", "Gimbal diameter"),
@@ -114,8 +115,14 @@ class SwashplateEditor(ttk.Frame):
         self.base_form.grid(row=13, columnspan=3, sticky="ew", pady=5)
         self.field(self.base_form, "base_thickness_mm", "Base thickness", 0)
         self.field(self.base_form, "guide_gap_mm", "Guide gap per side", 1)
-        ttk.Button(plate_form, text="Pair with blades", command=lambda: self.app.show_page("rotor")
-                   ).grid(row=1, columnspan=3, sticky="ew")
+        self.servo_form = ttk.Frame(head)
+        self.servo_form.columnconfigure(1, weight=1)
+        self.field(self.servo_form, "servo_height_mm", "Servo case height", 0)
+        self.field(self.servo_form, "servo_arm_mm", "Servo arm length", 1)
+        self.hint(self.servo_form, "Two opposed pitch links and three stationary controls. "
+                  "Servo cases show the space required at neutral.", 2)
+        ttk.Button(bar, text="Pair with blades", command=lambda: self.app.show_page("rotor")
+                   ).pack(side="right", padx=2)
         self.heading(rotor_form, "Active blade design", 0)
         self.hardware_note = tk.StringVar(self)
         self.hint(rotor_form, f"{project.name}  /  {app._display(project.span_mm, True)} {units} span", 1)
@@ -156,7 +163,8 @@ class SwashplateEditor(ttk.Frame):
         self.fill_number("blade_count", project.blade_count if project.blade_count > 1 else None)
         self.fill_number("root_offset_mm", project.root_offset_mm or None)
         self.fill_number("drop_mm", mount.drop_mm if mount else None)
-        self.fill_plate(mount.plate if mount else THREE_BLADE)
+        default = TWO_BLADE if project.blade_count <= 2 else THREE_BLADE
+        self.fill_plate(mount.plate if mount else default)
         self.saved_mount = self.mount_text()
         for key, var in self.values.items():
             var.trace_add("write", lambda *_, field=key: self.changed(field))
@@ -220,6 +228,10 @@ class SwashplateEditor(ttk.Frame):
         self.kind = type(plate) if plate else Swashplate
         for form in self.forms.values():
             form.grid_remove()
+        if isinstance(plate, TwoBladeHead):
+            self.servo_form.grid(row=14, columnspan=3, sticky="ew")
+        else:
+            self.servo_form.grid_remove()
         if isinstance(plate, GuidedPlate):
             self.head_hint.grid_remove()
             self.base_form.grid()
@@ -233,10 +245,12 @@ class SwashplateEditor(ttk.Frame):
             if key != "name":
                 self.fill_number(key, getattr(plate, key) if plate else (0 if key.endswith("_deg") else None))
         if isinstance(plate, LinkedPlate):
-            if not self.original.swashplate or self.original.swashplate.plate != plate:
-                self.fill_number("blade_count", 3)
-                self.fill_number("root_offset_mm", max(self.original.root_offset_mm, 42))
-                self.fill_number("drop_mm", plate.suggested_drop)
+            mounted = self.original.swashplate
+            restore = mounted and mounted.plate == plate
+            self.fill_number("blade_count", plate.pitch_count)
+            offset = self.original.root_offset_mm
+            self.fill_number("root_offset_mm", offset if restore else max(offset, 42))
+            self.fill_number("drop_mm", mounted.drop_mm if restore else plate.suggested_drop)
             self.hardware_note.set("Uses the current hub and grips." if self.original.hardware else
                                    "Applying this head adds hub and grip hardware with a bore matching the gimbal bore.")
         else:
@@ -319,7 +333,9 @@ class SwashplateEditor(ttk.Frame):
                 self.note.set(f"{rotor.blade_count} blades with {plate.name}")
             else:
                 self._preview(*preview_plate(plate))
-                if isinstance(plate, GuidedPlate):
+                if isinstance(plate, TwoBladeHead):
+                    self.note.set("Two pitch links, twin drive scissors and three servo arms at neutral")
+                elif isinstance(plate, GuidedPlate):
                     self.note.set("Stationary base with three lower ball mounts and a two-post guide")
                 elif isinstance(plate, LinkedPlate):
                     self.note.set("Three pitch links, three control links and a two-link drive scissor")
