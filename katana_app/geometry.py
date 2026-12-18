@@ -103,6 +103,8 @@ def expected_solid_count(project):
 
 def place_blade_point(project, point, blade_index=0, collective_deg=0):
     x, y, z = pitch_point(project,point,collective_deg)
+    if project.prop_hand == "left":
+        x = -x
     if project.family == "rc-heli-blade":
         angle = math.radians(project.precone_deg)
         y, z = y*math.cos(angle)-z*math.sin(angle), y*math.sin(angle)+z*math.cos(angle)
@@ -131,8 +133,11 @@ def _build_bodies(gmsh, project, collective_deg=0):
             solids.extend(occ.copy([base]))
         for i, solid in enumerate(solids):
             transform_blade_entities(occ,project,[solid],i,collective_deg)
-    elif project.azimuth_deg:
-        occ.rotate(solids, 0, 0, 0, 0, 0, 1, math.radians(project.azimuth_deg))
+    else:
+        if project.prop_hand == "left":
+            occ.mirror(solids, 1, 0, 0, 0)
+        if project.azimuth_deg:
+            occ.rotate(solids, 0, 0, 0, 0, 0, 1, math.radians(project.azimuth_deg))
     if project.hardware:
         from .hardware import build_hardware
         solids.extend(build_hardware(gmsh,project,collective_deg))
@@ -200,6 +205,9 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         faces.append(tuple(offset + i for i in reversed(range(n))))
         faces.append(tuple(offset + (len(sections) - 1) * n + i for i in range(n)))
 
+    if project.prop_hand == "left":
+        faces = [face[::-1] for face in faces]
+
     def ring(radius, z, cy=0.0, segments=48, blade_index=None, cx=0.0):
         start = len(vertices)
         vertices.extend((cx + radius * math.cos(2 * math.pi * i / segments),
@@ -235,6 +243,8 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
                               (inner_high+j, inner_high+i, inner+i, inner+j)))
             edges.extend((lo+i, hi+i) for i in range(0, segments, 12))
         for x, y in project.bolt_centers():
+            if project.prop_hand == "left":
+                x = -x
             x, y, _ = _rotate((x, y, 0), math.radians(project.azimuth_deg))
             for level in (bottom, top):
                 ring(project.bolt_diameter_mm/2, level, y, cx=x)
@@ -503,6 +513,7 @@ not change geometry or STEP units.
     metadata = {"geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project, operating_point),
                 "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout,
                 "shoulder_radius_mm": project.shoulder_radius_mm,
+                "prop_hand": project.prop_hand if project.family == "fpv-tri-blade" else None,
                 "root_fillet_mm": project.root_fillet_mm, "tangent_scale": project.tangent_scale,
                 "bolt_count": project.bolt_count}
     return _checked_step(path, overwrite, lambda gmsh: _build_bodies(gmsh, project, collective),
@@ -541,25 +552,26 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             gmsh.model.add("katana-source")
             solids = build(gmsh)
             source_volume, source_bounds, _, source_bodies = _measure_bodies(gmsh, solids)
-            if metadata.get("shoulder_radius_mm"):
+            adaptive = metadata.get("shoulder_radius_mm") or metadata.get("prop_hand") == "left"
+            if adaptive:
                 # Trimmed spline integration depends on the kernel's face partition.
                 # Compare adaptive mass properties on both sides of STEP transfer.
                 from .tooling import kernel, single
                 brep = Path(folder)/"reference.brep"
                 gmsh.write(str(brep))
-                reference = single(kernel().Shape.importBrep(str(brep)), "Shoulder reference")
+                reference = single(kernel().Shape.importBrep(str(brep)), "CAD reference")
                 source_volume = source_bodies[0]["volume_mm3"] = reference.Volume(1.e-8)
             gmsh.write(str(staged))
             blend = bool(metadata.get("root_fillet_mm") or metadata.get("shoulder_radius_mm"))
-            if blend:
+            if blend or adaptive:
                 from .tooling import kernel
                 # Require closed, valid shells before accepting the tiny closed
                 # pole trims OCCT creates at rolling-ball blend corners.
                 check = kernel().importers.importStep(str(staged)).solids().vals()
                 if (len(check) != count or any(not s.isValid() or s.Volume() <= 0 or
                         not all(shell.Closed() for shell in s.Shells()) for s in check)):
-                    raise ValueError("Invalid fillet on STEP readback. Change the radius or loft mode.")
-                metadata["fillet_readback"] = "CadQuery valid solids and closed shells"
+                    raise ValueError("Invalid fillet or mirrored body on STEP readback. Check the geometry.")
+                metadata["fillet_readback" if blend else "mirror_readback"] = "CadQuery valid solids and closed shells"
             relative = 1.e-5 if blend else 1.e-7
             # A fresh CAD model reads the exchange file, never the source tags.
             gmsh.model.add("katana-readback")
@@ -569,7 +581,7 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             if len(volumes) != count:
                 raise RuntimeError("STEP readback changed the expected body count.")
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes, checked_blend=blend)
-            if metadata.get("shoulder_radius_mm"):
+            if adaptive:
                 volume = bodies[0]["volume_mm3"] = check[0].Volume(1.e-8)
             if not math.isclose(volume, source_volume, rel_tol=relative, abs_tol=1e-6):
                 raise RuntimeError("STEP readback changed the solid volume.")

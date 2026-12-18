@@ -114,6 +114,15 @@ def main(argv=None):
             require(manifest["layup_hash"] == layers["layup_hash"], "Material revision changed")
             require(manifest["mold"]["relative_volume_error"] <= .005, "Nonplanar cavity volume drift")
             run("nonplanar-verify", ["verify-release", mold])
+            for name in ("mold-study", "layer-solids"):
+                dest = output/name
+                run(name, [name, design, "--output", dest])
+                verify_bundle(dest, manifest["geometry_hash"])
+                study = json.loads((dest/"manifest.json").read_text(encoding="utf-8"))
+                if name == "mold-study":
+                    require("HOLD" in study["status"], "Swept blade interference missing")
+                else:
+                    require(len(study["solids"]) == 8, "Missing ply, core or reference body")
             guided = Path(__file__).resolve().parents[1] / "samples" / "guided-three-blade-head.katana"
             rotor = output / "guided.step"
             run("guided-export", ["export", guided, "--step", rotor])
@@ -129,6 +138,9 @@ def main(argv=None):
                 run(preset, ["sample", "--preset", preset, "--output",path])
                 run(preset+"-step", ["export",path,"--step",path.with_suffix(".step")])
                 if preset == "fpv-tri-blade":
+                    loop = output/"toroidal"
+                    run("toroidal", ["toroidal",path,"--output",loop])
+                    verify_bundle(loop,json.loads(run("loop-identity",["validate",path]))["geometry_hash"])
                     run("assembly-refusal",["release",path,"--output",output/"invalid"],expected=1)
                     require(not (output/"invalid").exists(),"Invalid assembly was published")
                     continue

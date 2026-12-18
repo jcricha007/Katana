@@ -220,12 +220,15 @@ class Project:
     bolt_diameter_mm: float = 0
     bolt_phase_deg: float = 0
     shoulder_radius_mm: float = 0
+    prop_hand: str = "right"
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
             raise ValueError("Project name must contain 1 to 160 characters.")
         if self.family not in FAMILIES:
             raise ValueError("Unknown blade family.")
+        if self.prop_hand not in ("right", "left") or (self.family != "fpv-tri-blade" and self.prop_hand != "right"):
+            raise ValueError("Handedness is available for propellers only.")
         if self.display_units not in ("mm","in"):
             raise ValueError("Display units must be mm or in.")
         if type(self.blade_count) is not int or not 1 <= self.blade_count <= 8:
@@ -420,7 +423,7 @@ class Project:
         data.pop("layers")
         data.pop("fill_material")
         data.pop("fill_density_kg_m3")
-        for key in ("shoulder_radius_mm", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
+        for key in ("prop_hand", "shoulder_radius_mm", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
                     "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
             if data[key] == self.__dataclass_fields__[key].default:
                 data.pop(key)

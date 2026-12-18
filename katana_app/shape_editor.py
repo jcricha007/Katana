@@ -9,27 +9,34 @@ from .ui import ModelViewport
 
 
 def reshape(project, *, chord=1., taper=1., thickness=1., sweep=0., rise=0.,
-            twist=0., washout=0., pitch=None):
+            twist=0., washout=0., pitch=None, pitches=None, hand=None):
     from .model import finite
     for value in (chord, taper, thickness):
         finite(value, "Shape multiplier", .05, 10)
-    if pitch is not None:
-        finite(pitch, "Geometric pitch", -5000, 5000)
+    if pitch is not None or pitches is not None:
         if project.family != "fpv-tri-blade":
-            raise ValueError("Constant pitch requires a propeller.")
+            raise ValueError("Pitch per revolution requires a propeller.")
+        if pitch is not None and pitches is not None:
+            raise ValueError("Use constant pitch or a station list.")
+        if pitch is not None:
+            pitches = [pitch]*len(project.stations)
+        if len(pitches) != len(project.stations):
+            raise ValueError(f"Enter one pitch per station ({len(project.stations)} values).")
+        for value in pitches:
+            finite(value, "Geometric pitch", -5000, 5000)
     start = project.stations[0].radius_fraction
     stations = []
-    for s in project.stations:
+    for i,s in enumerate(project.stations):
         t = (s.radius_fraction-start)/(1-start)
         angle = s.twist_deg
-        if pitch is not None:
+        if pitches is not None:
             radius = max(project.hub_radius_mm, s.radius_fraction*project.span_mm)
-            angle = math.degrees(math.atan2(pitch, math.tau*radius))
+            angle = math.degrees(math.atan2(pitches[i], math.tau*radius))
         stations.append(replace(s, chord_mm=s.chord_mm*chord*(1+(taper-1)*t),
                                 thickness_ratio=s.thickness_ratio*thickness,
                                 sweep_mm=s.sweep_mm+sweep*t, dihedral_mm=s.dihedral_mm+rise*t,
                                 twist_deg=angle+twist-washout*t))
-    return replace(project, stations=tuple(stations))
+    return replace(project, stations=tuple(stations), prop_hand=project.prop_hand if hand is None else hand)
 
 
 class ShapeEditor(tk.Toplevel):
@@ -62,8 +69,14 @@ class ShapeEditor(tk.Toplevel):
             self.values[key] = tk.StringVar(self, default)
             ttk.Entry(row, textvariable=self.values[key], width=11).pack(side="right")
         if "pitch" in self.values:
-            ttk.Label(panel, text="Leave pitch blank to retain local twist. A value replaces station angles "
-                      "before offset and washout. The hub radius limits the inboard pitch angle.",
+            self.hand = tk.StringVar(self, self.original.prop_hand)
+            ttk.Label(panel, text="Propeller hand").pack(anchor="w")
+            ttk.Combobox(panel, textvariable=self.hand, state="readonly", values=("right","left")).pack(fill="x")
+            self.distribution = tk.StringVar(self)
+            ttk.Label(panel, text=f"Station pitch ({unit}), root to tip, comma separated").pack(anchor="w", pady=(6,0))
+            ttk.Entry(panel, textvariable=self.distribution).pack(fill="x")
+            ttk.Label(panel, text=f"Use one pitch above or {len(self.original.stations)} station values. "
+                      "Blank retains twist. The hub radius limits inboard pitch angles.",
                       wraplength=310, style="Muted.TLabel").pack(anchor="w", pady=6)
         self.error = tk.StringVar(self)
         ttk.Label(panel, textvariable=self.error, wraplength=310, style="Warning.TLabel").pack(anchor="w")
@@ -76,6 +89,10 @@ class ShapeEditor(tk.Toplevel):
         try:
             values = {k: self.app._number(v.get(), k in ("sweep", "rise", "pitch"))
                       for k, v in self.values.items() if k != "pitch" or v.get().strip()}
+            if "pitch" in self.values:
+                values["hand"] = self.hand.get()
+                if self.distribution.get().strip():
+                    values["pitches"] = [self.app._number(v.strip(), True) for v in self.distribution.get().split(",")]
             project = reshape(self.original, **values)
             mesh = preview_geometry(project, self.app.document.operating_point)
             self.view.set_geometry(mesh.vertices, mesh.edges, mesh.faces, fit=True)

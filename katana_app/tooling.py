@@ -1,5 +1,5 @@
 """Independent tooling solids in the captured blade coordinate system."""
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import hashlib
 import math
 from pathlib import Path
@@ -23,6 +23,8 @@ class ToolOptions:
     tolerance_mm: float = .1
     split_offset_mm: float = .018
     drop_length_mm: float = 6.
+    loop_spacing_mm: float = 7.
+    loop_chord_mm: float = 3.
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -30,6 +32,8 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "loop_spacing_mm": ("Loop arm spacing", 1, 200),
+    "loop_chord_mm": ("Loop section chord", .5, 100),
     "drop_length_mm": ("Ply drop taper length", .1, 1000),
     "split_offset_mm": ("Parting surface Z offset", -5, 5),
     "tolerance_mm": ("Proposed linear tolerance", .001, 5),
@@ -40,6 +44,15 @@ DIMENSIONS = {
     "allowance_mm": ("Minimum blank allowance", .05, 25),
     "raw_margin_mm": ("Stock outside blank", .1, 500),
 }
+
+
+def package_options(options, operation):
+    from .design_exports import TOOL_PACKAGES
+    if operation in ("mold-study", "layer-solids", "toroidal"):
+        return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
+    # Keep the original seven keys for all existing release identities.
+    return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
+                                                 "wall_mm","pin_mm","fit_mm","tolerance_mm")}
 
 
 def kernel():
@@ -69,15 +82,16 @@ def read_single_step(path):
     return single(roots[0], path.name)
 
 
-def checked_step(stage, name, shape, record):
+def checked_step(stage, name, shape, record, *, adaptive=False):
     part = single(shape, name)
     path = stage / (name+".step")
     part.exportStep(str(path))
     result = read_single_step(path)
-    if (not math.isclose(result.Volume(), part.Volume(), rel_tol=1e-6, abs_tol=1e-6)
+    tol = 1.e-8 if adaptive else None
+    if (not math.isclose(result.Volume(tol), part.Volume(tol), rel_tol=1e-6, abs_tol=1e-6)
             or max(abs(a-b) for a,b in zip(bounds(part),bounds(result))) > .001):
         raise ValueError(f"{name} dimensions or volume changed on STEP readback.")
-    record["solids"][path.name] = {"volume_mm3": result.Volume(), "bounds_mm": bounds(result)}
+    record["solids"][path.name] = {"volume_mm3": result.Volume(tol), "bounds_mm": bounds(result)}
     return result
 
 
@@ -250,11 +264,7 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         release = operation.startswith("release")
         identity = dict(operation=operation, revision=2 if release else 1, geometry_hash=project.geometry_hash(),
-                        cad_pose_hash=cad_pose_hash(project, operating), options=asdict(options))
-        if operation != "mold-study":
-            identity["options"].pop("split_offset_mm")
-        if operation != "layer-solids":
-            identity["options"].pop("drop_length_mm")
+                        cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()
         plane = frame(project, operating)
