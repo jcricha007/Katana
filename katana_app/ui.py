@@ -74,6 +74,8 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.caption, keys = TOOL_PACKAGES[kind]
         self.FIELDS = [(k, *DIMENSIONS[k]) for k in keys]
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
+        if kind == "toroidal":
+            self.note = "Concept only. Uses propeller hub, span, hand, count and pitch. Replaces the original blades with elliptical-section loops."
         if kind == "layer-solids":
             self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
         if kind == "mold-study":

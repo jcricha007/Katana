@@ -4,6 +4,10 @@ Open [layered-swept.katana](../samples/layered-swept.katana) for a curved blade 
 
 ## Shape and pitch
 
+**Propeller hand** uses the original right-hand geometry as the reference. Left mirrors the fused propeller and its mounting pattern across the local YZ plane after collective and before azimuth. Set per-station pitch in root-to-tip order in the current display units. For a five-station twin in mm, try `12, 20, 35, 50, 60`. Leave constant pitch blank. Apply stores the resulting station angles and hand. Later span edits preserve angles. Mirrored STEP readback needs the tooling extra. OpenVSP export rejects mirrored blades.
+
+**Toroidal propeller STEP study** (`toroidal`) creates a separate single-solid concept from a plain propeller hub. Start with the twin, tri or quad preset, 7 mm arm spacing and 3 mm section chord. Each pair of parallel arms connects around a semicircular bend, with ruled elliptical sections driven by local twist, thickness ratio and collective. The original airfoils, taper, sweep, dihedral, tip and materials are excluded. The original project remains in the folder with a manifest containing the study dimensions. Reopening that project displays the source propeller. Inspect toroidal.step for the actual loop geometry. Each opening gets one three-point cross-section check. No aerodynamic, structural or manufacturing qualification is implied.
+
 For a single ruled helicopter blade without hardware use **Heli shoulder radius** for both external corners in plan view. Start at 1 mm on the curved starter. Leave the first two effective sections untwisted, with straight or outward flaring sides. Use the CAD preview to inspect trims. The nominal cylindrical rounds use 0.0001 mm less center inset to avoid coincident tangencies. Exact tangent continuity is unverified. The root fillet control separately blends the bore rims. Ply-solid studies require both trims disabled.
 
 With rake set to zero, choose **smooth** for a finite tip with a quintic chord multiplier. Its first two derivatives vanish at both ends. The adjoining station slopes and the closing face can still introduce a break in the final surface.

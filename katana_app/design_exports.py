@@ -4,6 +4,7 @@ from importlib import import_module
 
 RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","tolerance_mm")
 TOOL_PACKAGES = {
+    "toroidal": ("Toroidal propeller STEP study", ("loop_spacing_mm","loop_chord_mm")),
     "layer-solids": ("Ply and core STEP study", ("drop_length_mm",)),
     "mold-study": ("Nonplanar STEP study (inspect pull report)", ("flange_mm","wall_mm","pin_mm","fit_mm","split_offset_mm","tolerance_mm")),
     "release": ("Manufacturing review package", RELEASE_FIELDS),
@@ -41,6 +42,7 @@ BUNDLE_EXPORTS = {
 for key, (label, dimensions) in TOOL_PACKAGES.items():
     BUNDLE_EXPORTS[key] = dict(label=label, help="Create " + label.lower(),
                                module="tooling", function="export_tooling")
+BUNDLE_EXPORTS["toroidal"].update(module="toroidal", function="export_loop")
 
 
 def capture_export_options(kind, options=None):

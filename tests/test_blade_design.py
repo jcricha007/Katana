@@ -68,6 +68,23 @@ class BladeDesign(unittest.TestCase):
         with self.assertRaises(ValueError):
             Ply("weave", 1000, .1, 45, .7, .4)
 
+    def test_station_pitch_and_mirrored_preview(self):
+        p = Project.default("prop-twin")
+        pitches = [12,20,35,50,60]
+        q = reshape(p, pitches=pitches, hand="left")
+        for s, pitch in zip(q.stations,pitches):
+            r = max(q.hub_radius_mm, q.span_mm*s.radius_fraction)
+            self.assertAlmostEqual(math.tau*r*math.tan(math.radians(s.twist_deg)), pitch)
+        self.assertEqual(Document.from_dict(Document(q).to_dict()).project,q)
+        right = replace(q,prop_hand="right")
+        self.assertNotEqual(q.geometry_hash(),right.geometry_hash())
+        x,y,z = preview_geometry(q).vertices[0]
+        self.assertEqual((-x,y,z),preview_geometry(right).vertices[0])
+        with self.assertRaises(ValueError):
+            reshape(p,pitches=pitches[:-1])
+        with self.assertRaises(ValueError):
+            reshape(p,pitches=pitches,pitch=40)
+
     def test_prop_pitch_taper_and_phase(self):
         p = Project.default("prop-quad")
         q = reshape(p, taper=.75, pitch=55, washout=3, sweep=5)
@@ -109,7 +126,12 @@ class BladeDesign(unittest.TestCase):
             first = dialog.refresh()
             self.assertEqual(first, dialog.refresh())
             self.assertAlmostEqual(first.stations[-1].dihedral_mm, 2.54)
+            dialog.values["pitch"].set("")
+            dialog.hand.set("left")
+            dialog.distribution.set("1, 1.2, 1.4, 1.6, 2")
+            self.assertAlmostEqual(dialog.refresh().stations[-1].twist_deg,first.stations[-1].twist_deg)
             dialog.apply()
+            self.assertEqual(app.document.project.prop_hand,"left")
             app.undo()
             app.undo()
             self.assertEqual(app.document.project, p)
@@ -120,6 +142,24 @@ class BladeDesign(unittest.TestCase):
 
 @unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "Tooling required")
 class BladeCAD(unittest.TestCase):
+    def test_toroidal_and_mirrored_step(self):
+        from katana_app.model import OperatingPoint
+        from katana_app.tooling import ToolOptions
+        with tempfile.TemporaryDirectory() as tmp:
+            for preset in ("prop-twin","fpv-tri-blade","prop-quad"):
+                p = replace(Project.default(preset),prop_hand="left",azimuth_deg=12)
+                path = Path(tmp)/preset
+                report = export_step(p,path.with_suffix(".step"))
+                self.assertEqual(report["solid_count"],1)
+                self.assertIn("mirror_readback", report)
+                export_design_bundle("toroidal",p,path,OperatingPoint(collective_deg=3))
+                data = json.loads((path/"manifest.json").read_text())
+                self.assertEqual(data["windows_checked"],p.blade_count)
+                self.assertGreater(data["solids"]["toroidal.step"]["volume_mm3"],0)
+            with self.assertRaises(ValueError):
+                export_design_bundle("toroidal",p,Path(tmp)/"bad",options=ToolOptions(loop_chord_mm=12))
+            self.assertFalse((Path(tmp)/"bad").exists())
+
     def test_nonplanar_review_and_tamper(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)/"curved"

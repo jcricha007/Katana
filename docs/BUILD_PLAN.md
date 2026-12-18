@@ -2,7 +2,18 @@
 
 ## 0.6 development status
 
-The active branch is `codex/katana-blade-design`. The [design guide](BLADE_DESIGN.md) covers the controls and [tooling guide](TOOLING.md) explains the nonplanar mold route. The 0.5 audit below is the starting point for these changes.
+Review [the 0.6 foundation](https://github.com/jcricha007/Katana/pull/31) after #30, then the following changes in order. The [design guide](BLADE_DESIGN.md) covers the controls and the [tooling guide](TOOLING.md) explains how to inspect the new solids. These changes are in review.
+
+| Area | Delivered for review | Local evidence |
+| --- | --- | --- |
+| [Nonplanar split](https://github.com/jcricha007/Katana/pull/32) | Editable STEP halves, adjustable parting height, through core, local probe CSV and signed pull tests | Swept default at zero collective passed 39 surface samples and volume comparison. **HOLD** for overlap of 1.10 mm³ on the upper half at 5% travel |
+| [Ply solids](https://github.com/jcricha007/Katana/pull/33) | Shared section interfaces, selectable drop length, bore trimming and an independent core | Six skin solids plus core on the layered example. Total volume discrepancy 0.202%. Computed mass 11.59 g versus 11.95 g nominal |
+| [Root and tip](https://github.com/jcricha007/Katana/pull/34) | Independent external shoulder radius and quintic closing chord | Both starter blades reopened with closed shells at 0.25, 0.5, 1, 1.5 and 2 mm radii. The straight blade also passed at 2 mm with a smooth tip |
+| Propeller authoring on `codex/katana-prop-authoring` | Hand selection, per-station pitch, separate toroidal STEP study | Twin, tri and quad starters reopened as mirrored solids and as loop concepts. Checked bore, closed shells and each loop opening |
+
+The [distribution check](../scripts/Check-Distribution.py) exercises the three new export commands from an installed package with `--tooling`. It verifies file hashes and size, checks that the swept mold stays on hold and counts the layer solids. Regression tests additionally exercise station pitch in inches, handedness, invalid dimensions and STEP window checks. The desktop uses schema 16. Older projects reopen with zero shoulder round and the original hand.
+
+## Foundation before the four follow-ups
 
 | Priority | Implemented locally | Evidence and limits |
 | --- | --- | --- |
@@ -16,10 +27,10 @@ The active branch is `codex/katana-blade-design`. The [design guide](BLADE_DESIG
 
 ## Next acceptance gates
 
-1. [ ] **Nonplanar manufacturing surfaces.** Measure local cavity-to-STEP deviations, flag hidden overhangs and check the withdrawal sweep against the original B-rep. Develop editable STEP halves with matching flange surfaces. Retain the mesh review fallback and the planar rejection test.
-2. [ ] **Physical layer geometry.** Build inner offsets and bounded core solids with local thickness limits, edge closeouts and tapered ply drops. Compare calculated mass against independently measured volumes. Add property sources and revisions before sharing material values with other tools.
-3. [ ] **CAD robustness.** Sweep transition radii, tangent values and tip combinations. Extend blends to external helicopter root shoulders and test cap continuity. Reject failed surfaces before publication.
-4. [ ] **Propeller authoring.** Add independent pitch distributions, handedness and hub transitions. Evaluate closed-loop toroidal topology with separate watertightness tests.
+1. [ ] **Nonplanar manufacturing surfaces.** Fit the split to the projected blade silhouette. Clear the measured swept-tip interference on both halves. Check a continuous withdrawal sweep and bound error across cavity faces, including regions between probes. Keep the planar rejection and mesh path.
+2. [ ] **Physical layer geometry.** Compare section-depth thinning with true normal offsets. Validate local overlap, gaps, edge closeouts, filleted roots and smooth lofts. Add material property sources and revisions before sharing values with other tools.
+3. [ ] **CAD robustness.** Measure tangent and curvature jumps at both shoulders and tip caps. Expand from straight untwisted root strips to twisted, smooth and assembled blades. Sweep radii and taper settings while retaining closed-shell readback.
+4. [ ] **Propeller authoring.** Bring the separate loop concept into live design with saved arm profiles, independent twist and hub transitions. Verify minimum spacing along the entire loop, mirrored exchange and blade-to-hub continuity.
 5. [ ] **Manufacturing qualification.** Check cutter access, draft, vents, shrinkage, stock and pin fits. Require calibrated sheets and a measured fixture trial before shop release.
 6. [ ] **Distribution.** Repeat on a clean Windows device, test graphics and file recovery, then document signing. Review the open stack in dependency order before treating it as released.
 

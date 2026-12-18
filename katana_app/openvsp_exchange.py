@@ -239,6 +239,8 @@ def export_openvsp_bundle(project: Project, output, operating_point: OperatingPo
     """
     if not isinstance(project, Project) or (operating_point is not None and not isinstance(operating_point, OperatingPoint)):
         raise ValueError("Expected a KATANA Project and optional OperatingPoint.")
+    if project.prop_hand == "left":
+        raise ValueError("OpenVSP construction does not support mirrored blades. Use the posed STEP export.")
     point = operating_point if operating_point is not None else OperatingPoint()
     target = Path(output).absolute()
     if target.exists() or target.is_symlink():
