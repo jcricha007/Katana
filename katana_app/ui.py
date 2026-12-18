@@ -78,7 +78,7 @@ class ToolDialog(ManufacturingOptionsDialog):
             self.note = "Concept only. Uses propeller hub, span, hand, count and pitch. Replaces the original blades with elliptical-section loops."
         if kind in ("layer-solids", "layer-normal"):
             self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
-        if kind in ("mold-study", "mold-fit"):
+        if kind in ("mold-study", "mold-fit", "mold-sweep"):
             self.note = "Study only. STEP halves may have undercuts. Check READ-ME-FIRST.txt and the pull report."
         super().__init__(parent, units, options or ToolOptions())
 
@@ -1075,7 +1075,7 @@ class KatanaWindow(ttk.Frame):
                         destination = result.get("output") or result.get("path") or result.get("directory") or "Selected destination"
                         self.export_details.set(f"Export complete\n{destination}\nGeometry revision: {self._job_sources.get(event.get('id'), '')[:12]}")
                         kind = event.get("kind")
-                        self.status.set(result["status"] if kind in ("mold-study", "mold-fit") else
+                        self.status.set(result["status"] if kind in ("mold-study", "mold-fit", "mold-sweep") else
                                         "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else

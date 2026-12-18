@@ -12,6 +12,10 @@ In the layer editor enter a source and revision together. Optional in-plane cons
 
 ## Nonplanar STEP study
 
+**Continuous mold withdrawal study** (`mold-sweep`) adds separate root extension, raked cap allowance and requested axial clearance to the fitted study. Choose the allowances for the process under review. The example defaults are 0.02 mm root extension, 0.04 mm cap allowance, zero minimum axial gap and 0.07 mm chord relief. The reference blade stays unchanged.
+
+The manifest records a continuous collision check on the tessellated STEP surfaces in local setup coordinates. A hierarchy of swept bounding boxes selects triangle pairs. Intersecting the travel intervals on separating axes tests every intermediate Z translation until the half fully clears the blade. Negative distances check the requested axial gap. The report includes the last contact interval, blade triangle and a STEP overlap check at its midpoint. Contact at the closed position alone is allowed with zero clearance. Sliding contact, mesh error and true interference can all flag a pair. A flag keeps the study on HOLD even when the STEP overlap at that one distance is zero. This test cannot certify continuous clearance on the exact CAD surfaces.
+
 **Edge-fitted STEP mold study** (`mold-fit`) is an alternative for ruled, untrimmed blades with paired upper and lower samples, finite trailing edge, nonnegative twist up to 25 degrees and flat or back-raked tips. Each rail follows the span coordinates of its own projected edge. The reference blade stays unchanged. The cavity master grows by the requested chord relief around 32% chord, gains 0.18% section height and receives extra spanwise room at a raked cap, up to four sevenths of chord relief. These are study assumptions. They require process-specific review.
 
 The tool checks master containment, reopened half volumes, paired interference and signed pulls at 0.25, 1, 5, 25 and 100% of blade height. A 0.5% cavity volume limit still applies. Check the local distances and signed pulls in the manifest. Passing discrete samples leaves continuous withdrawal and process qualification open.
