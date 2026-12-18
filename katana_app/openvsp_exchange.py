@@ -279,7 +279,8 @@ def export_openvsp_bundle(project: Project, output, operating_point: OperatingPo
             "EndCap": {"CapUMinOption": 1, "CapUMaxOption": 1}},  # FLAT_END_CAP
         "excluded_assembly": {"blade_count": project.blade_count, "root_offset_mm": project.root_offset_mm,
                               "precone_deg": project.precone_deg, "azimuth_deg": project.azimuth_deg,
-                              "hardware_present": project.hardware is not None},
+                              "hardware_present": project.hardware is not None,
+                              "swashplate_present": project.swashplate is not None},
         "warnings": warnings, "validation": "Numerical mapping and API-contract tests; no live OpenVSP acceptance recorded by this exporter.",
         "api_reference": {"repository": "https://github.com/OpenVSP/OpenVSP", "source_revision": SOURCE_REVISION,
                           "documentation": "https://openvsp.org/pyapi_docs/latest/"},

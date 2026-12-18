@@ -9,6 +9,7 @@ from pathlib import Path
 from .reference import ReferenceImage
 from .tips import TipShape
 from .hardware import RotorHardware
+from .swashplate import Swashplate, SwashplateMount
 from .polars import PolarTable
 
 FAMILIES = ("rc-heli-blade", "fpv-tri-blade")
@@ -201,6 +202,7 @@ class Project:
     hardware: RotorHardware | None = None
     polar_data: PolarTable | None = None
     loft_mode: str = "ruled"
+    swashplate: SwashplateMount | None = None
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -275,6 +277,10 @@ class Project:
         validate_tip(self)
         from .hardware import validate_hardware
         validate_hardware(self)
+        if self.swashplate is not None:
+            if not isinstance(self.swashplate, SwashplateMount):
+                raise ValueError("Invalid swashplate mount.")
+            self.swashplate.validate(self)
 
     @classmethod
     def default(cls,preset="rc-heli-blade"):
@@ -316,6 +322,11 @@ class Project:
             values=dict(data)
             if values["polar_data"] is not None:
                 values["polar_data"] = PolarTable(**values["polar_data"])
+            if values["swashplate"] is not None:
+                mount = values["swashplate"]
+                if not isinstance(mount, dict) or set(mount) != {"plate", "drop_mm"}:
+                    raise ValueError("Invalid swashplate mount fields.")
+                values["swashplate"] = SwashplateMount(Swashplate(**mount["plate"]), mount["drop_mm"])
             if values["hardware"] is not None:
                 values["hardware"] = RotorHardware(**values["hardware"])
             if values["tip_shape"] is not None:
@@ -340,6 +351,10 @@ class Project:
             data.pop("loft_mode")
         data.pop("reference_image")
         data.pop("polar_data")
+        if self.swashplate is None:
+            data.pop("swashplate")
+        else:
+            data["swashplate"]["plate"].pop("name")
         if self.hardware is None:
             data.pop("hardware")
         if self.tip_shape is None:
