@@ -222,7 +222,9 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
     if project.prop_hand == "left":
         faces = [face[::-1] for face in faces]
 
-    def ring(radius, z, cy=0.0, segments=48, blade_index=None, cx=0.0):
+    segments = 96 if project.family == "fpv-tri-blade" else 48
+
+    def ring(radius, z, cy=0.0, segments=segments, blade_index=None, cx=0.0):
         start = len(vertices)
         vertices.extend((cx + radius * math.cos(2 * math.pi * i / segments),
                          cy + radius * math.sin(2 * math.pi * i / segments), z)
@@ -234,7 +236,6 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
 
     bore = project.bore_diameter_mm / 2
     if project.family == "fpv-tri-blade":
-        segments = 48
         bottom = -project.hub_thickness_mm / 2
         top = project.hub_thickness_mm / 2
         outer_low = ring(project.hub_radius_mm, bottom, segments=segments)
@@ -246,7 +247,7 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
                           (inner_low + j, inner_low + i, inner_high + i, inner_high + j),
                           (outer_high + i, outer_high + j, inner_high + j, inner_high + i),
                           (outer_low + j, outer_low + i, inner_low + i, inner_low + j)))
-        edges.extend((outer_low + i, outer_high + i) for i in range(0, segments, 12))
+        edges.extend((outer_low + i, outer_high + i) for i in range(0, segments, segments//4))
         if project.boss_height_mm:
             lo = ring(project.boss_radius_mm, top)
             hi = ring(project.boss_radius_mm, top+project.boss_height_mm)
@@ -732,14 +733,14 @@ does not replace STEP readback or receiving-CAD acceptance.
             gmsh.model.add("katana-preview")
             solids = _build_bodies(gmsh, project, collective_angle(operating_point))
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
-            gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.05, project.span_mm / 180))
-            gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.2, project.span_mm / 45))
+            gmsh.option.setNumber("Mesh.MinimumCirclePoints", 48)
+            gmsh.option.setNumber("Mesh.MinimumCurvePoints", 4)
+            gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.04, project.span_mm / 300))
+            gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.15, project.span_mm / 65))
             if project.swashplate and project.swashplate.plate.version >= 2:
                 # Preserve short socket rims even when the blade span is large.
                 gmsh.option.setNumber("Mesh.MeshSizeMin", .12)
                 gmsh.option.setNumber("Mesh.MeshSizeMax", 3)
-                gmsh.option.setNumber("Mesh.MinimumCirclePoints", 16)
-                gmsh.option.setNumber("Mesh.MinimumCurvePoints", 3)
             gmsh.model.mesh.generate(2)
             tags, coords, _ = gmsh.model.mesh.getNodes()
             lookup = {int(tag): i for i, tag in enumerate(tags)}

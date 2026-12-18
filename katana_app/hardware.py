@@ -91,17 +91,26 @@ def build_hardware(gmsh, project, collective_deg=0):
 def preview_hardware(project, collective_deg=0):
     from .geometry import place_blade_point
     vertices,edges,faces=[],[],[]
-    def add(points, panels, blade=None):
+    def add(points, panels, blade=None, *, outline=True):
         start=len(vertices)
         vertices.extend(place_blade_point(project,p,blade,collective_deg) if blade is not None else p for p in points)
         for panel in panels:
             face=tuple(start+i for i in panel); faces.append(face)
-            edges.extend((a,b) for a,b in zip(face,face[1:]+face[:1]))
+            if outline:
+                edges.extend((a,b) for a,b in zip(face,face[1:]+face[:1]))
     def cylinder(x,y,z,height,radius,blade=None):
-        points=[(x+radius*math.cos(i*math.tau/32),y+radius*math.sin(i*math.tau/32),z+level*height) for level in (0,1) for i in range(32)]
-        panels=[(i,(i+1)%32,(i+1)%32+32,i+32) for i in range(32)]
-        panels.extend((tuple(reversed(range(32))),tuple(range(32,64))))
-        add(points,panels,blade)
+        n = 64 if radius > 5 else 32
+        points = [(x+radius*math.cos(i*math.tau/n), y+radius*math.sin(i*math.tau/n), z+level*height)
+                  for level in (0,1) for i in range(n)]
+        panels = [(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)]
+        panels.extend((tuple(reversed(range(n))),tuple(range(n,2*n))))
+        # Keep the round edges and four generators visible without drawing
+        # every facet edge on the mast and pins.
+        base = len(vertices)
+        add(points,panels,blade,outline=False)
+        for offset in (base,base+n):
+            edges.extend((offset+i,offset+(i+1)%n) for i in range(n))
+        edges.extend((base+i,base+i+n) for i in range(0,n,n//4))
     cylinder(0,0,-project.hub_thickness_mm/2,project.hub_thickness_mm,project.hub_radius_mm)
     for blade in range(project.blade_count):
         for x,y,z,dx,dy,dz in grip_boxes(project):

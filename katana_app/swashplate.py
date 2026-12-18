@@ -235,7 +235,7 @@ def preview_plate(plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=
             edges.append((base + i, base + n + i))
         return base
 
-    n = 64
+    n = 128
     inner = wall(0, 0, plate.bore_mm, n)
     for _, diameter, holes in plate.rings(azimuth_deg):
         outer = wall(0, 0, diameter, n)
@@ -247,7 +247,7 @@ def preview_plate(plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=
             if inner == 0:
                 faces.append((j, i, n + i, n + j))
         for x, y, hole in holes:
-            wall(x, y, hole, 24)
+            wall(x, y, hole, 48)
         inner = outer
     return vertices, edges, faces
 

@@ -1,6 +1,8 @@
 # Swashplate and rotor assembly
 
-Open **Swashplate** in the workspace rail to design a component. **Rotor assembly** opens the same editor on the placement tab. Switching tabs keeps current edits.
+Use the **Swashplate** and **Rotor assembly** tabs at the top of the main window. They share one draft. Each tab keeps its own camera and display mode. The blade project changes when you choose **Apply rotor assembly** or **Detach swashplate**. Applying returns to **Blade design**.
+
+Use **Save as** on the Swashplate tab to save a standalone component. Save the project after applying to store the mounted component with the blades. If the blade design changes while an assembly draft is pending, Katana asks before discarding that draft.
 
 ## Three-blade linked head
 
@@ -8,7 +10,7 @@ For a complete example, open [three-blade-linked-head.katana](../samples/three-b
 
 1. Inspect the mast, gimbal, rotating and stationary plates, bearing envelope, pitch and control links, drive collar and two-link scissor. Edit the dimensions in the current display units. Link lengths run between the centers of the eyes.
 2. Choose **Pair with blades**. Check the three blade positions, root offset and center drop. **Head detail** fits the mechanism in the viewport. **Fit** restores the whole rotor.
-3. Choose **Apply rotor assembly**. Applying this preset adds a hub and grips if the blade project has none. Existing hardware stays in place and must accommodate the mast. Use **Blade & hub** to adjust it.
+3. Choose **Apply rotor assembly**. Applying this preset adds a hub and grips if the blade project has none. Existing hardware stays in place and must accommodate the mast. Use **Hub and grips** on the Blade design tab to adjust it.
 4. Choose **Solid preview** to check solid intersections. **Export plate STEP** in the editor produces 17 bodies. **Export STEP** in the main window includes the three blades, hub with forks, three retention pins and three pitch horns for 27 bodies.
 5. Save the main project to embed the component and its placement. **Detach swashplate** keeps the blades and hub settings. Use undo to reverse the entire pairing operation.
 
