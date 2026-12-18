@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .geometry import preview_geometry
-from .swashplate import PRESETS, THREE_BLADE, LinkedPlate, Swashplate, SwashplateMount, preview_plate
+from .swashplate import (PRESETS, THREE_BLADE, GuidedPlate, LinkedPlate, Swashplate,
+                         SwashplateMount, preview_plate)
 from .ui import ModelViewport
 
 
@@ -90,8 +91,15 @@ class SwashplateEditor(tk.Toplevel):
                 ("Phase (deg)", "pitch_phase_deg", "servo_phase_deg")), 10):
             self.field(head, pitch, label, row, 1)
             self.field(head, control, label, row, 2)
-        self.hint(head, "Each plate has three pickups spaced 120 degrees apart. "
-                  "Only the pitch pattern and drive scissors follow rotor azimuth.", 13)
+        self.head_hint = ttk.Label(head, wraplength=303, style="Muted.TLabel",
+                                   text="Each plate has three pickups spaced 120 degrees apart. "
+                                        "Only the pitch pattern and drive scissors follow rotor azimuth.")
+        self.head_hint.grid(row=13, columnspan=3, sticky="w", pady=10)
+        self.base_form = ttk.Frame(head)
+        self.base_form.columnconfigure(1, weight=1)
+        self.base_form.grid(row=13, columnspan=3, sticky="ew", pady=5)
+        self.field(self.base_form, "base_thickness_mm", "Base thickness", 0)
+        self.field(self.base_form, "guide_gap_mm", "Guide gap per side", 1)
         ttk.Button(self.design, text="Pair with blades", command=lambda: self.tabs.select(self.rotor)
                    ).grid(row=1, columnspan=3, sticky="ew")
         self.heading(self.rotor, "Active blade design", 0)
@@ -195,7 +203,14 @@ class SwashplateEditor(tk.Toplevel):
         self.kind = type(plate) if plate else Swashplate
         for form in self.forms.values():
             form.grid_remove()
-        self.forms[self.kind].grid(row=0, columnspan=3, sticky="nsew")
+        if isinstance(plate, GuidedPlate):
+            self.head_hint.grid_remove()
+            self.base_form.grid()
+        else:
+            self.base_form.grid_remove()
+            self.head_hint.grid()
+        self.forms[LinkedPlate if isinstance(plate, LinkedPlate) else Swashplate].grid(
+            row=0, columnspan=3, sticky="nsew")
         self.values["name"].set(plate.name if plate else "")
         for key in self.kind.__dataclass_fields__:
             if key != "name":
@@ -285,7 +300,9 @@ class SwashplateEditor(tk.Toplevel):
                 self.note.set(f"{rotor.blade_count} blades with {plate.name}")
             else:
                 self.viewport.set_geometry(*preview_plate(plate), fit=True)
-                if isinstance(plate, LinkedPlate):
+                if isinstance(plate, GuidedPlate):
+                    self.note.set("Stationary base with three lower ball mounts and a two-post guide")
+                elif isinstance(plate, LinkedPlate):
                     self.note.set("Three pitch links, three control links and a two-link drive scissor")
                 else:
                     self.note.set(f"{plate.name}   /   {plate.pitch_count} pitch holes   /   {plate.servo_count} servo holes")
@@ -319,7 +336,7 @@ class SwashplateEditor(tk.Toplevel):
         if self.discard(True):
             self.fill_plate(PRESETS.get(name))
         else:
-            self.preset.set("Custom")
+            self.preset.set(next((k for k, p in PRESETS.items() if type(p) is self.kind), "Custom"))
 
     def open_plate(self):
         path = filedialog.askopenfilename(parent=self, filetypes=FILES)

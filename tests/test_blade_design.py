@@ -1,0 +1,139 @@
+"""Coverage for the nonplanar tooling and blade design increment."""
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+from dataclasses import replace
+import tempfile
+import unittest
+
+from katana_app.design_exports import export_design_bundle
+from katana_app.geometry import export_step, preview_geometry
+from katana_app.layup import Ply, schedule
+from katana_app.model import Project
+from katana_app.release import verify_release
+from katana_app.session import Document
+from katana_app.shape_editor import reshape
+from test_geometry import _cad_available
+
+
+def layered():
+    return replace(Project.default("curved-swept-blade"), fill_material="Example core",
+                   fill_density_kg_m3=75, layers=(Ply("Example weave", 1500, .12, 45),
+                   Ply("Example tape", 1600, .18, 0, 0, .7, "upper")))
+
+
+class BladeDesign(unittest.TestCase):
+    def test_material_identity_and_units(self):
+        p = layered()
+        q = replace(p, layers=p.layers[::-1])
+        self.assertNotEqual(p.material_hash(), q.material_hash())
+        self.assertEqual(p.geometry_hash(), Project.default("curved-swept-blade").geometry_hash())
+        report = schedule(p)
+        self.assertGreater(report["blade_mass_g"], report["mass_per_blade_g"])
+        self.assertEqual(schedule(replace(p, display_units="in")), report)
+        self.assertAlmostEqual(report["layers"][0]["mass_g"], report["layers"][0]["area_mm2"]*.12*.0015)
+        self.assertEqual(Document.from_dict(json.loads(json.dumps(Document(p).to_dict()))).project, p)
+
+    def test_stack_and_hub_guards(self):
+        for bad in (dict(fill_material="core"), dict(fill_density_kg_m3=20),
+                    dict(layers=(Ply("weave", 1500, 1.5),)), dict(boss_radius_mm=3),
+                    dict(root_fillet_mm=-1), dict(tangent_scale=1.1)):
+            with self.assertRaises(ValueError):
+                replace(Project.default(), **bad)
+        for bad in (dict(bolt_count=1), dict(bolt_count=3, bolt_pcd_mm=6, bolt_diameter_mm=2),
+                    dict(boss_radius_mm=2, boss_height_mm=4)):
+            with self.assertRaises(ValueError):
+                replace(Project.default("prop-twin"), **bad)
+        with self.assertRaises(ValueError):
+            Ply("weave", 1000, .1, 45, .7, .4)
+
+    def test_prop_pitch_taper_and_phase(self):
+        p = Project.default("prop-quad")
+        q = reshape(p, taper=.75, pitch=55, washout=3, sweep=5)
+        tip = q.stations[-1]
+        self.assertAlmostEqual(tip.twist_deg, math.degrees(math.atan2(55, math.tau*70))-3)
+        self.assertAlmostEqual(tip.chord_mm, p.stations[-1].chord_mm*.75)
+        self.assertAlmostEqual(tip.sweep_mm, p.stations[-1].sweep_mm+5)
+        q = replace(q, bolt_count=4, bolt_pcd_mm=12, bolt_diameter_mm=1, bolt_phase_deg=90)
+        self.assertAlmostEqual(q.bolt_centers()[0][0], -6.)
+        self.assertTrue(preview_geometry(q).faces)
+
+    @unittest.skipUnless(os.environ.get("KATANA_UI_TESTS") == "1", "Tk required")
+    def test_editors_apply_and_undo(self):
+        import tkinter as tk
+        from katana_app.ui import KatanaWindow
+        root = tk.Tk()
+        root.withdraw()
+        p = replace(Project.default("prop-twin"), display_units="in")
+        app = KatanaWindow(root, Document(p))
+        try:
+            dialog = app.open_layup_editor()
+            dialog.fill.set("Bulk")
+            dialog.density.set("85")
+            for k, v in dict(material="Demo", density_kg_m3="1550", thickness_mm=".003",
+                             angle_deg="45", start=".1").items():
+                dialog.values[k].set(v)
+            self.assertTrue(dialog.modify("add"), dialog.error.get())
+            preview = dialog.view_ply()
+            root.update()
+            self.assertIsNotNone(preview)
+            preview.destroy()
+            dialog.apply()
+            root.update()
+            self.assertAlmostEqual(app.document.project.layers[0].thickness_mm, .0762)
+            self.assertEqual(app.document.project.fill_material, "Bulk")
+            dialog = app.open_shape_editor()
+            dialog.values["pitch"].set("2")
+            dialog.values["rise"].set(".1")
+            first = dialog.refresh()
+            self.assertEqual(first, dialog.refresh())
+            self.assertAlmostEqual(first.stations[-1].dihedral_mm, 2.54)
+            dialog.apply()
+            app.undo()
+            app.undo()
+            self.assertEqual(app.document.project, p)
+        finally:
+            app.close()
+            root.destroy()
+
+
+@unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "Tooling required")
+class BladeCAD(unittest.TestCase):
+    def test_nonplanar_review_and_tamper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)/"curved"
+            export_design_bundle("release-conformal", layered(), dest)
+            data = json.loads((dest/"manifest.json").read_text())
+            self.assertEqual(verify_release(dest)["verified_files"], 20)
+            self.assertLess(data["mold"]["relative_volume_error"], .005)
+            self.assertEqual(data["layup"]["layup_hash"], layered().material_hash())
+            self.assertIn("Example weave", (dest/"bom.csv").read_text())
+            for side, check in data["mold"]["halves"].items():
+                self.assertTrue(check["closed"])
+                self.assertEqual((dest/f"mold-{side}.stl").stat().st_size, 84+50*check["triangles"])
+            (dest/"layers.csv").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "layers.csv"):
+                verify_release(dest)
+
+    def test_root_blends_and_tangency(self):
+        import cadquery as cq
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"sample.step"
+            for preset in ("prop-twin", "fpv-tri-blade", "prop-quad", "rc-heli-blade", "curved-swept-blade"):
+                p = Project.default(preset)
+                prop = p.family == "fpv-tri-blade"
+                options = dict(boss_radius_mm=3.3, boss_height_mm=1.25, bolt_count=4,
+                               bolt_pcd_mm=11, bolt_diameter_mm=1.4) if prop else dict(loft_mode="C2")
+                p = replace(p, root_fillet_mm=.15, **options)
+                with self.subTest(preset=preset):
+                    result = export_step(p, path, overwrite=True)
+                    self.assertIn("fillet_readback", result)
+                    solid = cq.importers.importStep(str(path)).val().Solids()[0]
+                    self.assertTrue(solid.isValid())
+                    for x,y in p.bolt_centers():
+                        self.assertFalse(solid.isInside((x,y,0)))
+            q = replace(Project.default("curved-swept-blade"), loft_mode="C2", tangent_scale=.8)
+            export_step(q, path, overwrite=True)
+            self.assertTrue(cq.importers.importStep(str(path)).val().isValid())

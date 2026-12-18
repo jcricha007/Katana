@@ -58,11 +58,18 @@ def single(shape, label):
     return solids[0]
 
 
+def read_single_step(path):
+    roots = kernel().importers.importStep(str(path)).vals()
+    if len(roots) != 1:
+        raise ValueError(f"{path.name} must contain one STEP root.")
+    return single(roots[0], path.name)
+
+
 def checked_step(stage, name, shape, record):
     part = single(shape, name)
     path = stage / (name+".step")
     part.exportStep(str(path))
-    result = single(kernel().importers.importStep(str(path)).val(), name)
+    result = read_single_step(path)
     if (not math.isclose(result.Volume(), part.Volume(), rel_tol=1e-6, abs_tol=1e-6)
             or max(abs(a-b) for a,b in zip(bounds(part),bounds(result))) > .001):
         raise ValueError(f"{name} dimensions or volume changed on STEP readback.")
@@ -164,8 +171,15 @@ def make_mold(stage, part, options, record, plane, project):
         halves.append(local)
         for travel in (.05, .25, .5, 1.):
             distance = travel*(Z-z)
-            if volume(local.translate((0,0,sign*distance)).intersect(part)) > 1e-5:
-                raise ValueError("Planar mold has an undercut. Change the blade or choose separate tooling.")
+            clash = local.translate((0,0,sign*distance)).intersect(part)
+            overlap = volume(clash)
+            if overlap > 1e-5:
+                _, y_min, _, _, y_max, _ = bounds(clash)
+                raise ValueError(
+                    f"Planar mold has an undercut on the {side} half at {travel:.0%} pull "
+                    f"({sign*distance:+.3f} mm along setup Z). Overlap {overlap:.6g} mm^3 "
+                    f"spans setup Y {y_min:.3f} to {y_max:.3f} mm. "
+                    "Change the blade or choose the machining route.")
     if volume(halves[0].intersect(halves[1])) > 1e-5:
         raise ValueError("Mold halves interfere.")
     if max(abs(bounds(halves[0])[5]),abs(bounds(halves[1])[2])) > .001:
@@ -178,6 +192,11 @@ def make_mold(stage, part, options, record, plane, project):
         core="Nominal through core. Withdraw before opening. Specify fit before use.",
         pull_check="sampled at 5, 25, 50 and 100 percent of blade height along +/-Z",
         limitations="No shrinkage, draft compensation, vents or casting process allowance.")
+
+
+def make_conformal(*args):
+    from .conformal import make_conformal as generate
+    generate(*args)
 
 
 def make_fixture(*args):
@@ -195,7 +214,9 @@ def make_release(*args):
     generate(*args)
 
 
-OPERATIONS = {"release": make_release, "release-mold": make_release, "drawing": make_drawings, "blank": make_blank, "mold": make_mold, "fixture": make_fixture}
+OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
+              "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
+              "fixture": make_fixture}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -213,14 +234,17 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         step = stage/"finished-blade.step"
         report = export_step(project, step, operating_point=operating)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
-        identity = dict(operation=operation, revision=1, geometry_hash=project.geometry_hash(),
+        release = operation.startswith("release")
+        identity = dict(operation=operation, revision=2 if release else 1, geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=asdict(options))
+        if project.layers or project.fill_material:
+            identity["layup_hash"] = project.material_hash()
         plane = frame(project, operating)
         record = dict(identity, units="mm", package_hash=fingerprint(identity),
                       status="engineering review required", solids={},
                       setup={key:list(getattr(plane,key).toTuple()) for key in ("origin","xDir","yDir","zDir")})
         try:
-            finished = single(kernel().importers.importStep(str(step)).val(), step.name)
+            finished = read_single_step(step)
             record["solids"][step.name] = dict(bounds_mm=bounds(finished), volume_mm3=finished.Volume())
             if report["sha256"] != hashlib.sha256(step.read_bytes()).hexdigest():
                 raise ValueError("Finished STEP changed during export.")
@@ -229,8 +253,11 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
             raise RuntimeError(f"Could not generate {operation}: {exc}") from exc
         record["files"] = {p.name:dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), bytes=p.stat().st_size)
                            for p in sorted(stage.iterdir())}
+        if release:
+            from .release import manifest_checksum
+            record["manifest_sha256"] = manifest_checksum(record)
         (stage/"manifest.json").write_bytes(json_bytes(record))
-        if operation in ("release", "release-mold"):
+        if release:
             from .release import verify_release
             verify_release(stage)
         _publish_directory(stage, dest)

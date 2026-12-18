@@ -4,6 +4,12 @@ Katana is a standalone desktop workbench for rotor-blade design and manufacturin
 
 The editor follows the HELIX workflow: parameters beside a live model, explicit units, inspection views, project history, and export from the accepted design. Katana runs independently of SKYFALL.
 
+## Blade design in 0.6
+
+Open [the layered swept blade](samples/layered-swept.katana) to edit the core and skin stack or [the four-blade propeller](samples/quad-hub.katana) to inspect the hub and root blends. **Blade & hub** now includes **Materials and layers** and **Shape and pitch controls**. The [design guide](docs/BLADE_DESIGN.md) explains the dimensions, estimates, geometry assumptions and project migration.
+
+For the curved example, choose **Manufacturing review with nonplanar mold**. It exports checked STL halves and a STEP core. The original planar route still rejects the undercut. Both routes require independent manufacturing review.
+
 ## Design and manufacturing in 0.5
 
 Use [planform handles and loft controls](docs/LOFT.md) to edit a section, then choose **CAD & manufacturing > Design packages**. The [tooling guide](docs/TOOLING.md) covers blanks, molds, fixtures, drawings and checked review folders. Start with **Manufacturing review package** for a swept blade. The planar mold option rejects the swept example.
@@ -11,7 +17,7 @@ Use [planform handles and loft controls](docs/LOFT.md) to edit a section, then c
 ## What is included
 
 - Editable helicopter-blade, curved swept-blade and FPV propeller starting projects, with span stations, chord, twist, thickness, sweep, dihedral, root/hub dimensions, and airfoil-coordinate import.
-- [Swashplate and rotor assembly](docs/SWASHPLATE.md) workspaces with a [three-blade linked rotor example](samples/three-blade-linked-head.katana), editable custom rings and multi-body STEP export.
+- [Swashplate and rotor assembly](docs/SWASHPLATE.md) workspaces with [open-eye](samples/three-blade-linked-head.katana) and [guided](samples/guided-three-blade-head.katana) three-blade rotors, editable custom rings and multi-body STEP export.
 - A Tk desktop with wireframe and shaded inspection, pan/orbit/zoom, standard views, project Open/Save/Save As, undo/redo, and metric/imperial input.
 - Versioned `.katana` project files. Canonical lengths remain in millimeters; display units do not rescale the saved design. Legacy version-1/2 `.katana.json` parameter files migrate on opening.
 - STEP solids produced by Gmsh/OpenCASCADE, then read back independently before the final file is published. Export checks body count, dimensions, and volume.

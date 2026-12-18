@@ -1,60 +1,69 @@
-# Katana build plan
+# KATANA build plan
 
-Scope revised December 8, 2026: Katana focuses on rotor-blade design and manufacturing preparation. Keep the existing hover BEMT, polar import and CFD handoff working, but do not expand numerical analysis. New solvers, helicopter analysis mapping, aeroelasticity, acoustic prediction, optimization and CFD campaigns belong in a separate tool.
+## 0.6 development status
 
-The seven foundation milestones below record the existing work. Analysis milestones describe retained capabilities, not future scope commitments. Geometric checks (closed solids, interference, dimensions, tolerances and export fidelity) remain part of CAD acceptance.
+The active branch is `codex/katana-blade-design`. The [design guide](BLADE_DESIGN.md) covers the controls and [tooling guide](TOOLING.md) explains the nonplanar mold route. The 0.5 audit below is the starting point for these changes.
 
-## Swashplates and rotor assemblies
-
-The [swashplate editor](SWASHPLATE.md) supports custom ring geometry, two pickup patterns, independent component files and placement under a helicopter rotor. The project stores the paired geometry. Both component and rotor STEP exports check the solids after reimport.
-
-The first named preset adds a static three-blade head with a mast, gimbal, staggered pickup arms, six links, drive scissors and pitch horns. The [curved rotor example](../samples/three-blade-linked-head.katana) pairs this preset with KATANA hub and grip hardware. Regression checks cover component and project reopening, pickup patterns, the 17-body mechanism and the 27-body rotor. The next physical interfaces to define are the lower control mounts and the anti-rotation guide. Confirm actual assembly dimensions and fits before manufacturing.
-
-## Design and manufacturing wave 0.5
-
-The 0.5 branch includes the following increments. See [loft controls](LOFT.md) and [tooling and acceptance](TOOLING.md) for their limits.
-
-| Area | Implemented | Remaining work |
+| Priority | Implemented locally | Evidence and limits |
 | --- | --- | --- |
-| Blade authoring | Drag handles, numeric editing and optional C1/C2 spanwise skins | Separate controls per transition, cap continuity and root fillets |
-| Machining | Finished solid, faceted blank with measured clearance and separate stock | Constant normal offsets on concave geometry and cutter access |
-| Tooling | Planar keyed molds, through core, pull samples, tabbed carrier and drill guide | Nonplanar splits for twisted blades, continuous pull checks, process fits and physical trials |
-| Documentation | A3 PDF/SVG, physical DXF sections, BOM, inspection CSV, inventory verification | Drawing approval, calibrated prints and material assignments |
-| Acceptance | Installed and frozen test commands, three-preset receiver script | Native SolidWorks evidence, clean-device qualification and signing |
+| Nonplanar tooling | Two closed, registered STL halves projected from finished STEP, removable STEP core and verified review folder | Default swept cavity volume differs by 0.31%. VTK found one connected region and zero open or non-manifold edges on each half at 8° collective. Local deviation and physical release remain open |
+| Material and layer model | Bulk or core density, ordered skins, ply drops, angle, side, cured thickness, 3D surface coverage, mass estimates, CSV and BOM | The three-layer [sample](../samples/layered-swept.katana) passed 20-file verification. Skin thickness is screened at maximum section height. Individual ply solids and mechanical properties remain open |
+| CAD quality | Root-bore rim blends on helicopter blades, root-to-hub fillets on propellers, C1/C2 authored-station tangent scale and independent blend checks | The 0.15 mm cases reopened with valid shells on two smooth helicopter geometries and three ruled propellers. Other radii and loft combinations can fail |
+| Design controls | Live draft of chord, taper, thickness, sweep, rise, twist, washout and geometric pitch with one-step undo | Geometric pitch sets station angles. No aerodynamic performance claims |
+| Propellers | Two- and four-blade starters alongside the tri-blade, upper boss and bolt pattern | [Quad example](../samples/quad-hub.katana) exercises the boss, bore, four mounting holes and root blends |
 
-Next priority is to run the native receiver checks, then resolve the curved example's parting geometry. Maintain solver scope. Propeller assemblies support CAD export but are deliberately excluded from single-blade tooling.
+**Deferred by request.** Native SolidWorks acceptance and multi-body receiver automation are parked. Maintain local CAD readback, dimensional comparisons and automated desktop tests.
 
-### Starred-repository integration increment
+## Next acceptance gates
 
-Implemented as a reviewable PR stack, without expanding numerical analysis:
+1. [ ] **Nonplanar manufacturing surfaces.** Measure local cavity-to-STEP deviations, flag hidden overhangs and check the withdrawal sweep against the original B-rep. Develop editable STEP halves with matching flange surfaces. Retain the mesh review fallback and the planar rejection test.
+2. [ ] **Physical layer geometry.** Build inner offsets and bounded core solids with local thickness limits, edge closeouts and tapered ply drops. Compare calculated mass against independently measured volumes. Add property sources and revisions before sharing material values with other tools.
+3. [ ] **CAD robustness.** Sweep transition radii, tangent values and tip combinations. Extend blends to external helicopter root shoulders and test cap continuity. Reject failed surfaces before publication.
+4. [ ] **Propeller authoring.** Add independent pitch distributions, handedness and hub transitions. Evaluate closed-loop toroidal topology with separate watertightness tests.
+5. [ ] **Manufacturing qualification.** Check cutter access, draft, vents, shrinkage, stock and pin fits. Require calibrated sheets and a measured fixture trial before shop release.
+6. [ ] **Distribution.** Repeat on a clean Windows device, test graphics and file recovery, then document signing. Review the open stack in dependency order before treating it as released.
 
-- Curved swept blade as a selectable starting preset, with editable stations and the existing CAD path.
-- OpenVSP station/airfoil reconstruction package; no solver integration or claim of exact receiver loft equivalence.
-- Single-blade manufacturing package with independently checked finished and stock STEP, full-scale construction profiles, hole table, BOM and setup datums. Normal machining allowances, sacrificial supports and fixtures remain open.
-- nTop profile/section/rail CSVs and checked STEP/BREP, plus optional NVIDIA converter/validator invocation. Live receiver acceptance remains open.
-- User-supplied STL/STEP inspection with explicit units, bounded parsing and current-design envelope comparison. No asset redistribution, mesh repair or automatic registration.
+## Audit of December 17, 2026
 
-Each package retains source geometry and pose identity and publishes only as a new complete folder. These increments partially deliver milestones 2 and 4; they do not complete mold design, dimensioned manufacturing drawings, toolpaths or release acceptance.
+KATANA owns blade and rotor geometry, CAD exchange, manufacturing preparation and geometric checks. Maintain the existing hover BEMT, polar data and CFD handoff. Keep new solvers, structural sizing and optimization outside this application.
 
-## Milestones and acceptance
+**Development baseline.** GitHub main was at [#20](https://github.com/jcricha007/Katana/pull/20) (`c67ff0c`). The table distinguishes the ten open changes from what ships on main. All 38 changed files in the local stack matched the GitHub blob IDs at [#30](https://github.com/jcricha007/Katana/pull/30) (`649e5cd`). Local history uses different commit IDs. Windows, Python 3.12.10, Gmsh 4.15.2 and CadQuery 2.8.0 passed 224 discovered tests with Tk and CAD enabled plus four legacy tests before this iteration.
 
-| Milestone | Foundation implemented in 0.2 | Acceptance work that follows |
+| Scope | Working behavior at baseline | Audit findings before this iteration |
 | --- | --- | --- |
-| 1. Application foundation | Installable `katana_app` package; explicit model, session, geometry, analysis, jobs, UI, and CLI boundaries; dependency diagnostics; Windows/Linux CI. | Confirm clean installations and CI results for each release; keep the public CLI and file schema compatible. |
-| 2. Desktop CAD workflow | Preset selection, station editing, file operations, mm/in display, undo/redo, wireframe/shaded inspection, standard views, and background operations. | Expand real-device usability checks and failure/recovery scenarios; preserve the last accepted design during invalid edits and interrupted jobs. |
-| 3. Parametric blade model | Canonical span stations, imported airfoil coordinates, chord/twist/thickness/offset controls, and root or hub/assembly dimensions. The same sections drive preview and STEP generation. | Broaden shape and root options only with representative regression cases. Add smoother section/loft strategies when their fidelity and robustness are demonstrated. |
-| 4. Dependable CAD export | Isolated Gmsh/OpenCASCADE solid generation, STEP readback, body/bounds/volume checks, and publication after validation. | Native SolidWorks import, independent downstream geometry intake, and large parameter-range checks remain explicit acceptance gates. |
-| 5. Usable CAD release | Python wheel metadata, Windows launcher, sample generation, file recovery infrastructure, and a native packaging script with frozen CLI/CAD smoke checks. | Produce and test the actual Windows bundle on a clean device; validate GUI behavior in that bundle; establish release/signing/distribution practices. |
-| 6. Numerical analysis (maintenance only) | Headless hover BEMT, static polar grids, convergence information and provenance. | Preserve existing behavior and limitations; further models and benchmark campaigns belong in the separate analysis tool. |
-| 7. External-analysis handoff | Geometry/operating-point manifests and CFD export with comparison identity checks. | Maintain export compatibility and revision identity; downstream solves and optimization remain external. |
+| Main through #20 | Editable blades and props, hardware, posed STEP, 1:1 profiles, reference inspection, OpenVSP and nTop exchange | Native receiver acceptance and physical templates still need review |
+| #21–22 | Planform handles and bounded C1/C2 lofts with legacy ruled mode | Cap continuity, local transitions and root fillets need parameter sweeps |
+| #23–25 | Clearance-checked blank, stock, planar mold, removable core and registered drill fixture | Swept preset fails the planar pull test. Four sampled translations cannot prove continuous release |
+| #26–27 | A3 drawings, DXF sections and 16 or 19 review files | A changed setup origin, guide diameter or solid record each passed verification in a reproduced test |
+| #28 | Windows packaging, distribution checks and receiver scripts | Preparation loads SolidWorks interop unnecessarily. No live SolidWorks session during audit. The regular CAD test install omits the tooling extra |
+| #29–30 | Custom rings and a static linked head with a 17-body component and 27-body rotor | Lower eyes have no mounts. The stationary pickup has no guide. Preserve the existing examples |
 
-## Release sequence
+## Earlier 0.5 development results
 
-1. **Foundation PR:** review the architecture and run the automated model, session, geometry, analysis, UI, and exchange checks. Keep the original calibration block as a regression fixture.
-2. **CAD acceptance:** on Windows, load both examples, edit stations in mm and inches, save/reopen, undo/redo, and export. Import the STEP files into SolidWorks; verify expected solid count, envelope, bore dimensions, and absence of repair requests.
-3. **Desktop release:** run the frozen-bundle workflow, smoke-test the executable and graphical editor, then publish a versioned artifact with its validation record.
-4. **Manufacturing release:** produce revision-linked blanks, tooling and drawing packages as those milestones land. Keep existing numerical regression checks, without adding analysis features.
-5. **External handoff:** verify exported geometry identity and units at the separate tool boundary. Solver validation and performance claims are that tool's responsibility.
+- [x] **Review package integrity.** Revision 2 covers the complete manifest and keeps the individual file checks. Tests reject modified setup, fixture, drawing and solid records. Older archives require explicit limited verification. See [tooling](TOOLING.md).
+- [x] **Receiver preparation.** All three presets passed preparation without COM. The receiver and tooling readers now reject extra STEP roots. A prepared file still needs native acceptance.
+- [x] **Stationary head interfaces.** The [guided example](../samples/guided-three-blade-head.katana) adds an adjustable base, lower control mounts and anti-rotation guide. The original linked head remains available. All eight sample projects reopened. Independent STEP inspection found 18 component solids and 28 rotor solids. The default guide and lower socket gaps measured 0.25 mm and 0.13 mm respectively. These are static model dimensions.
+- [x] **Mold diagnosis.** The swept example interferes with the lower half at the first 5% pull. The [diagnostic](TOOLING.md#swept-blade-mold-diagnosis) identifies side, displacement, overlap and span. Failure leaves no output folder.
+- [x] **Installed distribution.** The Windows wheel and standalone Windows executable each passed 31 checks including desktop startup, guided STEP inspection, straight mold and swept machining packages, and invalid assembly refusal. The workflow now requests the tooling extra. GitHub Actions was not run.
+
+## Local acceptance
+
+For 0.6, the application code at `c0625e4` passed 237 tests with native CAD and Tk enabled plus four legacy checks. The installed wheel and standalone Windows executable each passed 35 distribution commands, including the full 20-file nonplanar review, material query and filleted quad export. All ten sample projects reopened. The two-, three- and four-blade propellers each exported one valid solid after changing pitch, chord, taper, thickness, sweep, rise and washout together. The packaging warnings listed below also appeared in 0.6. No GitHub Actions or native SolidWorks tests ran.
+
+The earlier 0.5 development run passed 231 discovered tests and four legacy tests. Keep Tk and native CAD enabled so a skipped integration cannot count as acceptance.
+
+The Windows packages used the application code at local commit `5c8dbb0`. PyInstaller warned about collection of `OCP.TopoDS.TopoDS`, `scipy.special._cdflib` and Numba's `tbb12.dll` dependency. The exercised workflows passed on this machine. Keep these warnings on the clean-device checklist.
+
+Install `.[tooling]` in a Python 3.12 environment with Tk. From the repository root run these checks in PowerShell.
+
+```powershell
+$env:KATANA_REQUIRE_CAD = "1"
+$env:KATANA_UI_TESTS = "1"
+python -m unittest discover -s tests -v
+python -m unittest test_katana -v
+```
+
+Check [lofts](LOFT.md), [swashplates](SWASHPLATE.md), [tooling](TOOLING.md) and [exchange](INTEGRATION_ACCEPTANCE.md) for the individual workflows. A passing geometric check does not qualify a design for fabrication or flight.
 
 ## Data rules
 

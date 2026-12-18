@@ -22,7 +22,7 @@ def _chord_poles(points):
             *result[1:-1], tuple((2*x+y)/3 for x,y in zip(result[-1],result[-2])), result[-1]]
 
 
-def _rail(r, values, degree):
+def _rail(r, values, degree, scales=None):
     slopes = _slopes(r, values)
     for i in range(len(r)-1):
         limit = 2*abs(values[i+1]-values[i])/(r[i+1]-r[i])
@@ -32,6 +32,9 @@ def _rail(r, values, degree):
     for i, (a,b) in enumerate(zip(values,values[1:])):
         h = (r[i+1]-r[i])/degree
         u, v = h*slopes[i], h*slopes[i+1]
+        if scales is not None:
+            u *= scales[i]
+            v *= scales[i+1]
         # Quintic end triples have zero second derivative on both sides.
         poles.extend([a+u, a+2*u, b-2*v, b-v, b] if degree == 5 else [a+u, b-v, b])
     return poles
@@ -41,6 +44,8 @@ def build(occ, project, sections, leading, finite_te):
     if len(sections)*len(sections[0]) > 60000:
         raise ValueError("Reduce loft samples or profile points for a smooth surface.")
     r = [s.radius_fraction for s in effective_stations(project)]
+    authored = {s.radius_fraction for s in project.stations}
+    scales = [project.tangent_scale if radius in authored else 1. for radius in r]
     degree = {"C1":3, "C2":5}[project.loft_mode]
     caps = [[], []]
     faces = []
@@ -54,7 +59,9 @@ def build(occ, project, sections, leading, finite_te):
         du = 1 if width == 2 else 3
         ku = list(range(width-du+1))
         mu = [du+1]+[1]*(len(ku)-2)+[du+1]
-        columns = [list(zip(*(_rail(r, v, degree) for v in zip(*column))))
+        # Leave the span parameter regular even with flattened X/Z tangency.
+        columns = [list(zip(*(_rail(r, v, degree, None if axis == 1 else scales)
+                              for axis, v in enumerate(zip(*column)))))
                    for column in zip(*rows)]
         tags = [occ.addPoint(*p) for row in zip(*columns) for p in row]
         faces.append(occ.addBSplineSurface(tags, width, degreeU=du, degreeV=degree,

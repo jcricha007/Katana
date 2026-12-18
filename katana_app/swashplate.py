@@ -22,7 +22,7 @@ class PlateFile:
         data = record.pop("plate", None)
         version = record.get("schema_version")
         if (record != {"type": "Katana.Swashplate", "schema_version": version, "units": "mm"}
-                or type(version) is not int or version not in (1, 2)):
+                or type(version) is not int or version not in (1, 2, 3)):
             raise ValueError("Unsupported Katana swashplate file.")
         plate = plate_from_dict(data)
         if plate.version != version:
@@ -146,9 +146,23 @@ class LinkedPlate(PlateFile):
             raise ValueError("Lengthen the mast to reach below the lower link eyes.")
 
 
+@dataclass(frozen=True)
+class GuidedPlate(LinkedPlate):
+    """Static display base with three lower pickups and a two-post guide."""
+    version = 3
+    base_thickness_mm: float
+    guide_gap_mm: float
+
+    def __post_init__(self):
+        from .model import finite
+        super().__post_init__()
+        finite(self.base_thickness_mm, "Base thickness", 3, 12)
+        finite(self.guide_gap_mm, "Guide gap per side", .05, 1.5)
+
+
 def plate_from_dict(data):
     if isinstance(data, dict):
-        for kind in (Swashplate, LinkedPlate):
+        for kind in (Swashplate, LinkedPlate, GuidedPlate):
             if set(data) == set(kind.__dataclass_fields__):
                 return kind(**data)
     raise ValueError("Unsupported swashplate fields.")
@@ -161,7 +175,9 @@ THREE_BLADE = LinkedPlate(
     pitch_pcd_mm=57, servo_pcd_mm=55, pitch_phase_deg=-35, servo_phase_deg=0,
     upper_link_mm=36, lower_link_mm=40.35,
 )
-PRESETS = {THREE_BLADE.name: THREE_BLADE}
+GUIDED_HEAD = GuidedPlate(**{**asdict(THREE_BLADE), "name": "Guided three-blade head"},
+                          base_thickness_mm=5, guide_gap_mm=.25)
+PRESETS = {p.name: p for p in (THREE_BLADE, GUIDED_HEAD)}
 
 
 @dataclass(frozen=True)

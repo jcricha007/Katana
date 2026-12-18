@@ -55,6 +55,11 @@ class PlanformEditor(tk.Toplevel):
         ttk.Combobox(loft_row, width=10, textvariable=self.loft,
                      values=("ruled", "C1", "C2"), state="readonly").pack(side="right")
         self.subdivisions = tk.StringVar(value=str(self.project.curve_subdivisions))
+        self.tangent = tk.StringVar(value=str(self.project.tangent_scale))
+        row = ttk.Frame(panel)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="C1/C2 tangent scale (0-1)").pack(side="left")
+        ttk.Entry(row, textvariable=self.tangent, width=9).pack(side="right")
         row = ttk.Frame(panel)
         row.pack(fill="x", pady=5)
         ttk.Label(row, text="Samples per interval (2–8)").pack(side="left")
@@ -134,6 +139,7 @@ class PlanformEditor(tk.Toplevel):
             tip = None if self.tip_mode.get()=="flat" else TipShape(mode=self.tip_mode.get(), length_mm=float(self.tip_length.get())*self.factor,
                 end_scale=float(self.tip_end.get()), custom_points=self.custom_tip_points if self.tip_mode.get()=="custom" else ())
             candidate = replace(self.project, stations=tuple(stations), tip_shape=tip, loft_mode=self.loft.get(),
+                tangent_scale=float(self.tangent.get()),
                 planform_interpolation=self.interpolation.get(), curve_subdivisions=int(self.subdivisions.get()),
                 tip_rake_deg=float(self.values["rake"].get()))
             from .geometry import preview_geometry

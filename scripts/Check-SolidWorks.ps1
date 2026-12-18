@@ -6,14 +6,14 @@ param(
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = "Stop"
-if (-not $Interop) {
+if (-not $PrepareOnly -and -not $Interop) {
     $roots = @("$env:ProgramFiles\Dassault Systemes", "$env:ProgramFiles\SOLIDWORKS Corp")
     $Interop = Get-ChildItem -Path $roots -Recurse -Filter SolidWorks.Interop.sldworks.dll -ErrorAction SilentlyContinue |
         Where-Object { $_.Directory.Name -eq 'redist' } |
         Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
-if (-not $Interop) { throw "Specify the SOLIDWORKS API redist interop DLL using -Interop." }
-if (-not ("KatanaReceiver" -as [type])) {
+if (-not $PrepareOnly -and -not ("KatanaReceiver" -as [type])) {
+    if (-not $Interop) { throw "Specify the SOLIDWORKS API redist interop DLL using -Interop." }
     Add-Type -Path $Interop
     Add-Type -ReferencedAssemblies $Interop -TypeDefinition @"
 using System;

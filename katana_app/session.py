@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -200,7 +200,27 @@ class Document:
             if record["project"].get("swashplate") is not None:
                 raise ValueError("Unexpected swashplate in an earlier project.")
             record["project"]["swashplate"] = None
-            record["schema_version"] = SCHEMA_VERSION
+            record["schema_version"] = 12
+        if type(record.get("schema_version")) is int and record["schema_version"] == 12:
+            record = dict(record)
+            if not isinstance(record.get("project"), dict):
+                raise ValueError("Missing or invalid project data.")
+            mount = record["project"].get("swashplate")
+            plate = mount.get("plate") if isinstance(mount, dict) else None
+            if isinstance(plate, dict) and {"guide_gap_mm", "base_thickness_mm"}.intersection(plate):
+                raise ValueError("Unexpected guided head in an earlier project.")
+            record["schema_version"] = 13
+        if type(record.get("schema_version")) is int and record["schema_version"] == 13:
+            if not isinstance(record.get("project"), dict):
+                raise ValueError("Missing or invalid project data.")
+            project = dict(record["project"])
+            for key in ("layers", "fill_material", "fill_density_kg_m3", "root_fillet_mm", "tangent_scale", "boss_radius_mm",
+                        "boss_height_mm", "bolt_count", "bolt_pcd_mm", "bolt_diameter_mm", "bolt_phase_deg"):
+                default = Project.__dataclass_fields__[key].default
+                if project.get(key, default) != default and not (key == "layers" and project[key] == []):
+                    raise ValueError(f"Unexpected {key} in an earlier project.")
+                project[key] = default
+            record = dict(record, project=project, schema_version=SCHEMA_VERSION)
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"

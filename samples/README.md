@@ -1,5 +1,11 @@
 # Editable workflow examples
 
+- [layered-swept.katana](layered-swept.katana) contains a swept blade, an illustrative core and three skin entries. Use the nonplanar review export.
+- [quad-hub.katana](quad-hub.katana) includes a swept four-blade propeller, mounting boss, four bolt holes and 0.15 mm hub junction fillets.
+
+- [three-blade-linked-head.katana](three-blade-linked-head.katana) pairs three curved blades with a linked head and open lower control eyes. The rotor exports 27 solids.
+- [guided-three-blade-head.katana](guided-three-blade-head.katana) adds a stationary control base and two-post anti-rotation guide. The rotor exports 28 solids.
+
 - `helicopter-blade.katana`: original single-blade example, migrated on open.
 - `curved-swept-blade.katana`: selectable curved swept single blade; same local blade geometry as the swept-tip rotor study. Generic dimensions, not a calibrated photo reconstruction.
 - `fpv-tri-blade.katana`: original fused propeller example, migrated on open.

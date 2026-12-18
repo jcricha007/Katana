@@ -163,8 +163,8 @@ def _validate_assembly(gmsh, solids):
     return solids
 
 
-def _measure_bodies(gmsh, solids):
-    measurements = [_measure(gmsh, solid) for solid in solids]
+def _measure_bodies(gmsh, solids, *, checked_blend=False):
+    measurements = [_measure(gmsh, solid, checked_blend=checked_blend) for solid in solids]
     bounds = tuple(min(m[1][i] for m in measurements) for i in range(3)) + tuple(
         max(m[1][i] for m in measurements) for i in range(3, 6))
     bodies = [{"volume_mm3": volume, "bounds_mm": list(body_bounds), "face_count": faces}
@@ -200,9 +200,9 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
         faces.append(tuple(offset + i for i in reversed(range(n))))
         faces.append(tuple(offset + (len(sections) - 1) * n + i for i in range(n)))
 
-    def ring(radius, z, cy=0.0, segments=48, blade_index=None):
+    def ring(radius, z, cy=0.0, segments=48, blade_index=None, cx=0.0):
         start = len(vertices)
-        vertices.extend((radius * math.cos(2 * math.pi * i / segments),
+        vertices.extend((cx + radius * math.cos(2 * math.pi * i / segments),
                          cy + radius * math.sin(2 * math.pi * i / segments), z)
                         for i in range(segments))
         if blade_index is not None:
@@ -225,6 +225,19 @@ inspection rendering is not evidence of watertight CAD or export acceptance.
                           (outer_high + i, outer_high + j, inner_high + j, inner_high + i),
                           (outer_low + j, outer_low + i, inner_low + i, inner_low + j)))
         edges.extend((outer_low + i, outer_high + i) for i in range(0, segments, 12))
+        if project.boss_height_mm:
+            lo = ring(project.boss_radius_mm, top)
+            hi = ring(project.boss_radius_mm, top+project.boss_height_mm)
+            inner = ring(bore, top+project.boss_height_mm)
+            for i in range(segments):
+                j = (i+1)%segments
+                faces.extend(((lo+i, lo+j, hi+j, hi+i), (hi+i, hi+j, inner+j, inner+i),
+                              (inner_high+j, inner_high+i, inner+i, inner+j)))
+            edges.extend((lo+i, hi+i) for i in range(0, segments, 12))
+        for x, y in project.bolt_centers():
+            x, y, _ = _rotate((x, y, 0), math.radians(project.azimuth_deg))
+            for level in (bottom, top):
+                ring(project.bolt_diameter_mm/2, level, y, cx=x)
     else:
         # Root-hole outlines on nominal root thickness. Exact intersection is
         # calculated by the CAD boolean and visible in cad_preview_geometry.
@@ -260,6 +273,40 @@ def _load_gmsh():
         raise RuntimeError("STEP export requires Gmsh 4.15.2. Install Katana's CAD dependencies. "
                            f"Gmsh could not load: {exc}") from exc
     return gmsh
+
+
+def _root_blend(gmsh, project, solid):
+    """Blend blade/hub seams on props or both rims of the helicopter root bore."""
+    occ = gmsh.model.occ
+    occ.synchronize()
+    prop = project.family == "fpv-tri-blade"
+    curves = set()
+    for dim, tag in gmsh.model.getBoundary([solid], oriented=False):
+        if gmsh.model.getType(dim, tag) != "Cylinder":
+            continue
+        for _, edge in gmsh.model.getBoundary([(dim, tag)], oriented=False):
+            if gmsh.model.getType(1, edge) == "Line":
+                continue
+            a, b = gmsh.model.getParametrizationBounds(1, edge)
+            x, y, z = gmsh.model.getValue(1, edge, (a+b)/2)
+            if prop:
+                if (abs(math.hypot(x, y)-project.hub_radius_mm) > 1.e-4 or
+                        abs(abs(z)-project.hub_thickness_mm/2) < 1.e-5):
+                    continue
+            elif abs(math.hypot(x, y-project.root_bore_offset_mm)-project.bore_diameter_mm/2) > 1.e-4:
+                continue
+            curves.add(edge)
+    if not curves:
+        raise ValueError("No suitable root edges for a fillet. Check the hub and blade overlap.")
+    original = occ.getMass(*solid)
+    try:
+        result = occ.fillet([solid[1]], sorted(curves), [project.root_fillet_mm])
+    except Exception as exc:
+        raise ValueError("Root fillet failed. Reduce the radius or adjust the root section.") from exc
+    if (len(result) != 1 or result[0][0] != 3 or
+            abs(occ.getMass(*result[0])-original) < 1.e-8):
+        raise ValueError("Root fillet did not form one changed solid. Reduce the radius.")
+    return result
 
 
 def _build_solid(gmsh, project, collective_deg=0):
@@ -312,13 +359,19 @@ def _build_solid(gmsh, project, collective_deg=0):
         hub = occ.addCylinder(0, 0, -project.hub_thickness_mm / 2,
                               0, 0, project.hub_thickness_mm, project.hub_radius_mm)
         solids, _ = occ.fuse([(3, hub)], blades)
+        if len(solids) == 1 and project.root_fillet_mm:
+            solids = _root_blend(gmsh, project, solids[0])
+        if project.boss_height_mm:
+            boss = occ.addCylinder(0, 0, project.hub_thickness_mm/2, 0, 0,
+                                   project.boss_height_mm, project.boss_radius_mm)
+            solids, _ = occ.fuse(solids, [(3, boss)])
         bore_y = 0.0
     else:
         solids = blade
         bore_y = project.root_bore_offset_mm
     if len(solids) != 1 or solids[0][0] != 3:
         raise RuntimeError("Blades must overlap the hub and form a single connected solid.")
-    extent = max(project.span_mm, project.hub_thickness_mm,
+    extent = max(project.span_mm, project.hub_thickness_mm + project.boss_height_mm,
                  *(abs(p[2]) for section in sections for p in section)) + 10
     before_cut = occ.getMass(*solids[0])
     bore = occ.addCylinder(0, bore_y, -extent, 0, 0, 2 * extent,
@@ -328,7 +381,23 @@ def _build_solid(gmsh, project, collective_deg=0):
         raise RuntimeError("The mounting bore split or removed the solid. Check root and bore sizes.")
     after_cut = occ.getMass(*solids[0])
     if before_cut - after_cut <= max(1e-8, abs(before_cut) * 1e-10):
-        raise RuntimeError("The mounting bore misses the solid. Adjust its position or root geometry.")
+        # Different integration partitions on a high-order trimmed surface
+        # can obscure a small cut. Verify the cylindrical wall and open axis.
+        occ.synchronize()
+        walls = [tag for dim, tag in gmsh.model.getBoundary(solids, oriented=False)
+                 if gmsh.model.getType(dim, tag) == "Cylinder"]
+        if (project.family != "rc-heli-blade" or project.loft_mode == "ruled" or
+                not walls or not any(occ.getMass(2, tag) > 1.e-6 for tag in walls) or
+                gmsh.model.isInside(3, solids[0][1], [0, bore_y, project.stations[0].dihedral_mm])):
+            raise RuntimeError("The mounting bore misses the solid. Adjust its position or root geometry.")
+    if project.family == "rc-heli-blade" and project.root_fillet_mm:
+        solids = _root_blend(gmsh, project, solids[0])
+    if project.bolt_count:
+        drills = [(3, occ.addCylinder(x, y, -extent, 0, 0, 2*extent, project.bolt_diameter_mm/2))
+                  for x, y in project.bolt_centers()]
+        solids, _ = occ.cut(solids, drills)
+        if len(solids) != 1 or solids[0][0] != 3:
+            raise ValueError("Hub drilling split the propeller.")
     occ.synchronize()
     if gmsh.model.getEntities(3) != solids:
         raise RuntimeError("Unexpected extra solid bodies remain after CAD construction.")
@@ -347,7 +416,7 @@ def _build_solid(gmsh, project, collective_deg=0):
     return solids[0]
 
 
-def _measure(gmsh, solid):
+def _measure(gmsh, solid, *, checked_blend=False):
     volume = gmsh.model.occ.getMass(*solid)
     bounds = tuple(gmsh.model.occ.getBoundingBox(*solid))
     if not math.isfinite(volume) or volume <= 0 or not all(math.isfinite(v) for v in bounds):
@@ -365,7 +434,7 @@ def _measure(gmsh, solid):
         ends = gmsh.model.getBoundary([(dim, edge)], combined=False)
         if (dim == 1 and len(ends) == 2 and ends[0] == ends[1]
                 and gmsh.model.getType(1, edge) == "Unknown"
-                and abs(gmsh.model.occ.getMass(1, edge)) < 1e-10):
+                and abs(gmsh.model.occ.getMass(1, edge)) < (3.e-5 if checked_blend else 1.e-10)):
             continue
         raise RuntimeError("CAD solid contains unpaired boundary edges.")
     return volume, bounds, len(faces)
@@ -393,16 +462,18 @@ not change geometry or STEP units.
         layout += ", " + ", ".join(plate_bodies(project.swashplate.plate, paired=True))
     collective = collective_angle(operating_point)
     metadata = {"geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project, operating_point),
-                "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout}
+                "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout,
+                "root_fillet_mm": project.root_fillet_mm, "tangent_scale": project.tangent_scale,
+                "bolt_count": project.bolt_count}
     return _checked_step(path, overwrite, lambda gmsh: _build_bodies(gmsh, project, collective),
                          expected_solid_count(project), project.span_mm, metadata)
 
 
 def plate_bodies(plate, paired=False):
-    from .swashplate import LinkedPlate
+    from .swashplate import GuidedPlate, LinkedPlate
     if isinstance(plate, LinkedPlate):
         from .linked_head import part_names
-        return part_names(paired)
+        return part_names(paired, guided=isinstance(plate, GuidedPlate))
     return ("rotating ring", "bearing envelope", "stationary ring")
 
 
@@ -431,6 +502,17 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             solids = build(gmsh)
             source_volume, source_bounds, _, source_bodies = _measure_bodies(gmsh, solids)
             gmsh.write(str(staged))
+            blend = bool(metadata.get("root_fillet_mm"))
+            if blend:
+                from .tooling import kernel
+                # Require closed, valid shells before accepting the tiny closed
+                # pole trims OCCT creates at rolling-ball blend corners.
+                check = kernel().importers.importStep(str(staged)).solids().vals()
+                if (len(check) != count or any(not s.isValid() or s.Volume() <= 0 or
+                        not all(shell.Closed() for shell in s.Shells()) for s in check)):
+                    raise ValueError("Invalid fillet on STEP readback. Change the radius or loft mode.")
+                metadata["fillet_readback"] = "CadQuery valid solids and closed shells"
+            relative = 1.e-5 if blend else 1.e-7
             # A fresh CAD model reads the exchange file, never the source tags.
             gmsh.model.add("katana-readback")
             gmsh.model.occ.importShapes(str(staged), highestDimOnly=True)
@@ -438,15 +520,15 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             volumes = gmsh.model.getEntities(3)
             if len(volumes) != count:
                 raise RuntimeError("STEP readback changed the expected body count.")
-            volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes)
-            if not math.isclose(volume, source_volume, rel_tol=1e-7, abs_tol=1e-6):
+            volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes, checked_blend=blend)
+            if not math.isclose(volume, source_volume, rel_tol=relative, abs_tol=1e-6):
                 raise RuntimeError("STEP readback changed the solid volume.")
-            tolerance = max(1e-5, size_mm * 1e-7)
+            tolerance = max(.0002 if blend else 1e-5, size_mm * 1e-7)
             if any(abs(a - b) > tolerance for a, b in zip(bounds, source_bounds)):
                 raise RuntimeError("STEP readback changed the solid bounds.")
             unmatched = list(bodies)
             for original in source_bodies:
-                match = next((body for body in unmatched if math.isclose(body["volume_mm3"], original["volume_mm3"], rel_tol=1e-7, abs_tol=1e-6)
+                match = next((body for body in unmatched if math.isclose(body["volume_mm3"], original["volume_mm3"], rel_tol=relative, abs_tol=1e-6)
                               and all(abs(a-b) <= tolerance for a,b in zip(body["bounds_mm"], original["bounds_mm"]))), None)
                 if match is None:
                     raise RuntimeError("STEP readback changed an individual body.")
@@ -497,7 +579,7 @@ does not replace STEP readback or receiving-CAD acceptance.
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
             gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.05, project.span_mm / 180))
             gmsh.option.setNumber("Mesh.MeshSizeMax", max(0.2, project.span_mm / 45))
-            if project.swashplate and project.swashplate.plate.version == 2:
+            if project.swashplate and project.swashplate.plate.version >= 2:
                 # Preserve short socket rims even when the blade span is large.
                 gmsh.option.setNumber("Mesh.MeshSizeMin", .12)
                 gmsh.option.setNumber("Mesh.MeshSizeMax", 3)
