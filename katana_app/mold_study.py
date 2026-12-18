@@ -47,11 +47,14 @@ def make_study(stage, part, options, record, plane, project):
         raise ValueError("Widen the flange for the selected alignment pins.")
     pins = [(x-f/2,y-f/2),(X+f/2,y-f/2),(x-f/2,Y+f/2)]
     offset = options.split_offset_mm
-    fitted = record["operation"] == "mold-fit"
+    continuous = record["operation"] == "mold-sweep"
+    fitted = continuous or record["operation"] == "mold-fit"
     master = part
     if fitted:
         from .parting import fitted_master
-        master,face = fitted_master(project, options.relief_mm, x-f,X+f,y-f,Y+f)
+        allowance = dict(root_clearance=options.root_clearance_mm,
+                         cap_clearance=options.cap_clearance_mm) if continuous else {}
+        master,face = fitted_master(project, options.relief_mm, x-f,X+f,y-f,Y+f,**allowance)
         missed = part.cut(master)
         lost = sum(abs(s.Volume(1.e-8)) for s in missed.Solids())
         if not missed.isValid() or not math.isfinite(lost) or lost > 1.e-5:
@@ -106,8 +109,31 @@ def make_study(stage, part, options, record, plane, project):
     if fitted:
         record["mold"].update(chord_relief_mm=options.relief_mm, height_factor=1.0018,
                               missed_volume_mm3=lost, method="Projected edge rails with local cap relief")
+    if continuous:
+        from .withdrawal import triangles, sweep
+        blade = triangles(part)
+        results = {}
+        for label,half,sign in zip(("lower","upper"),halves,(-1,1)):
+            b = bounds(half)
+            travel = (b[5]-z if sign<0 else Z-b[2])+options.axial_gap_mm+1
+            results[label] = sweep(blade,triangles(half),sign,travel,options.axial_gap_mm)
+            result = results[label]
+            if result["flagged_pairs"]:
+                distance = (result["witness_start_mm"]+result["last_contact_mm"])/2
+                witness = half.translate((0,0,sign*distance)).intersect(part)
+                if not witness.isValid():
+                    raise ValueError("Invalid STEP intersection at the mesh witness.")
+                result["witness_step"] = dict(setup_z_mm=sign*distance,
+                    overlap_mm3=sum(abs(s.Volume(1.e-8)) for s in witness.Solids()))
+        record["mold"]["continuous"] = results
+        if any(r["flagged_pairs"] for r in results.values()):
+            record["status"] = "HOLD - possible mesh contact or insufficient axial clearance"
+        elif not record["status"].startswith("HOLD"):
+            record["status"] = "Study only - triangle sweep and sampled STEP checks passed"
     (stage/"READ-ME-FIRST.txt").write_text(
         record["status"] + "\nEngineering study only. Remove core and pins before opening.\n"
         "See manifest.json for the signed Z pulls and deviations.csv for local edge samples.\n"
-        "The clearance checks are discrete. No draft, shrinkage or continuous withdrawal qualification.\n",
+        + ("Continuous sweep uses tessellated surfaces. Contact includes sliding and mesh error. "
+           "Negative travel tests axial clearance. Inspect the continuous report.\n" if continuous else "")
+        + "STEP pulls are discrete. No physical draft, shrinkage or process qualification.\n",
         encoding="utf8")

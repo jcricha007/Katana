@@ -6,7 +6,7 @@ from .planform import effective_stations
 from .tooling import kernel, single
 
 
-def fitted_master(project, relief, left, right, bottom, top):
+def fitted_master(project, relief, left, right, bottom, top, *, root_clearance=0, cap_clearance=None):
     import numpy as np
     from scipy.optimize import minimize_scalar
     cq = kernel()
@@ -16,6 +16,8 @@ def fitted_master(project, relief, left, right, bottom, top):
             or any(not 0 <= s.twist_deg <= 25 for s in stations)):
         raise ValueError("Fit requires an untrimmed ruled blade, 0–25 degree twist, flat or back-raked tip.")
     wires, nose, tail = [], [], []
+    if cap_clearance is None:
+        cap_clearance = relief*4/7
     start = project.stations[-2].radius_fraction
     for st, row, (profile,_) in zip(stations, sample_sections(project), section_profiles(project)):
         mid = len(row)//2
@@ -38,10 +40,12 @@ def fitted_master(project, relief, left, right, bottom, top):
             # Stretch along the chord, with additional room over the raked cap.
             dx = relief*(px-.32)
             height = z-row[mid][2]+(x-row[mid][0])*slope
-            points.append(cq.Vector(x+dx,y+relief*4/7*rake*(1-px),
+            points.append(cq.Vector(x+dx,y+cap_clearance*rake*(1-px),
                                     z-dx*slope+.0018*height))
         wires.append(cq.Wire.assembleEdges([cq.Edge.makeSpline(points[:mid+1]),
                      cq.Edge.makeSpline(points[mid:]), cq.Edge.makeLine(points[-1],points[0])]))
+    if root_clearance:
+        wires.insert(0,wires[0].translate((0,-root_clearance,0)))
     master = single(cq.Solid.makeLoft(wires,ruled=True),"Relieved master")
     # Raked leading and trailing edges have different span coordinates.
     a,b = np.array(nose), np.array(tail)

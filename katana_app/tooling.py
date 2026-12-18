@@ -26,6 +26,9 @@ class ToolOptions:
     loop_spacing_mm: float = 7.
     loop_chord_mm: float = 3.
     relief_mm: float = .07
+    root_clearance_mm: float = .02
+    cap_clearance_mm: float = .04
+    axial_gap_mm: float = 0.
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -33,6 +36,9 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "root_clearance_mm": ("Root end clearance", 0, .5),
+    "cap_clearance_mm": ("Raked tip span allowance", 0, .5),
+    "axial_gap_mm": ("Minimum axial separation", 0, .25),
     "relief_mm": ("Total chord relief", .01, .2),
     "loop_spacing_mm": ("Loop arm spacing", 1, 200),
     "loop_chord_mm": ("Loop section chord", .5, 100),
@@ -50,7 +56,7 @@ DIMENSIONS = {
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-study", "mold-fit", "layer-solids", "layer-normal", "toroidal"):
+    if operation in ("mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -247,6 +253,7 @@ def make_release(*args):
 OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
               "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study,
+              "mold-sweep": make_study,
               "layer-solids": make_layers, "layer-normal": make_layers}
 
 

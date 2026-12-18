@@ -4,6 +4,8 @@ from importlib import import_module
 
 RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","tolerance_mm")
 TOOL_PACKAGES = {
+    "mold-sweep": ("Continuous mold withdrawal study", ("flange_mm","wall_mm","pin_mm","fit_mm",
+                    "relief_mm","root_clearance_mm","cap_clearance_mm","axial_gap_mm","tolerance_mm")),
     "layer-normal": ("Normal thickness ply STEP study", ("drop_length_mm",)),
     "mold-fit": ("Edge-fitted STEP mold study", ("flange_mm","wall_mm","pin_mm","fit_mm","relief_mm","tolerance_mm")),
     "toroidal": ("Toroidal propeller STEP study", ("loop_spacing_mm","loop_chord_mm")),
