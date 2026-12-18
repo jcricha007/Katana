@@ -350,7 +350,6 @@ def _round_shoulders(gmsh, project, blade, sections, extent):
         slope = side*(extreme(next_row)[0]-x)/dy
         if slope > 1.e-8:
             raise ValueError("Shoulder rounds need an outward flaring or straight root.")
-        before = occ.getMass(*blade[0])
         if project.shoulder_style == "quintic":
             from .shoulder import make_cutter
             cutter = make_cutter(occ, x, side, slope, radius, extent)
@@ -366,8 +365,16 @@ def _round_shoulders(gmsh, project, blade, sections, extent):
             box = occ.addBox(start, -1, -extent, width, end+1, 2*extent)
             keep = occ.addCylinder(cx,inset,-extent-1,0,0,2*extent+2,radius)
             cutter,_ = occ.cut([(3,box)],[(3,keep)])
+        # A small trim can change the integration error on a long spline
+        # more than the volume removed. Measure the corner itself instead.
+        corner,_ = occ.intersect(occ.copy(blade), occ.copy(cutter))
+        removed = sum(occ.getMass(dim, tag) for dim,tag in corner if dim == 3)
+        if corner:
+            occ.remove(corner, recursive=True)
+        if not math.isfinite(removed) or removed <= 1.e-9:
+            raise ValueError("Shoulder cutter misses the blade. Adjust the radius.")
         blade,_ = occ.cut(blade,cutter)
-        if len(blade) != 1 or blade[0][0] != 3 or not 0 < occ.getMass(*blade[0]) < before:
+        if len(blade) != 1 or blade[0][0] != 3:
             raise ValueError("Shoulder trim failed. Reduce the radius.")
     occ.synchronize()
     walls = [tag for _,tag in gmsh.model.getBoundary(blade, oriented=False)
