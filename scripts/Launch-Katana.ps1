@@ -31,7 +31,7 @@ try {
         (Get-Content -LiteralPath $readyMarker -Raw).Trim()
     } else { "" }
     if (-not $SkipInstall -and $installedHash -ne $dependencyHash) {
-        & $venvPython -m pip install --editable ".[cad]"
+        & $venvPython -m pip install --editable ".[tooling]"
         if ($LASTEXITCODE -ne 0) {
             throw "Katana dependencies did not install. Check network access and the pip message above."
         }

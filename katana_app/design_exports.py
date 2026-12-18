@@ -2,6 +2,10 @@
 from importlib import import_module
 
 
+TOOL_PACKAGES = {
+    "blank": ("Machining blank and stock", ("allowance_mm", "raw_margin_mm")),
+}
+
 BUNDLE_EXPORTS = {
     "openvsp": {
         "label": "OpenVSP blade exchange",
@@ -24,8 +28,20 @@ BUNDLE_EXPORTS = {
 }
 
 
+for key, (label, dimensions) in TOOL_PACKAGES.items():
+    BUNDLE_EXPORTS[key] = dict(label=label, help="Create " + label.lower(),
+                               module="tooling", function="export_tooling")
+
+
 def capture_export_options(kind, options=None):
     """Validate live options and return an independent JSON-ready snapshot."""
+    if kind in TOOL_PACKAGES:
+        from dataclasses import asdict
+        from .tooling import ToolOptions
+        options = ToolOptions() if options is None else options
+        if not isinstance(options, ToolOptions):
+            raise ValueError("Use validated tooling options.")
+        return {k:v for k,v in asdict(options).items() if k in TOOL_PACKAGES[kind][1]}
     if kind == "manufacturing":
         from dataclasses import asdict
         from .manufacturing import ManufacturingOptions
@@ -40,6 +56,11 @@ def capture_export_options(kind, options=None):
 
 def restore_export_options(kind, values):
     """Validate worker option records before constructing any output."""
+    if kind in TOOL_PACKAGES:
+        from .tooling import ToolOptions
+        if not isinstance(values, dict) or set(values) != set(TOOL_PACKAGES[kind][1]):
+            raise ValueError("Incomplete tooling options.")
+        return ToolOptions(**values)
     if kind == "manufacturing":
         from .manufacturing import ManufacturingOptions
         if not isinstance(values, dict):
@@ -61,6 +82,8 @@ def export_design_bundle(kind, project, output, operating_point=None, options=No
     module = import_module("." + spec["module"], package=__package__)
     captured = capture_export_options(kind, options)
     kwargs = {"operating_point": operating_point}
-    if kind == "manufacturing":
+    if kind in TOOL_PACKAGES:
+        kwargs["operation"] = kind
+    if kind == "manufacturing" or kind in TOOL_PACKAGES:
         kwargs["options"] = restore_export_options(kind, captured)
     return getattr(module, spec["function"])(project, output, **kwargs)
