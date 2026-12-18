@@ -231,6 +231,7 @@ class Project:
     bolt_diameter_mm: float = 0
     bolt_phase_deg: float = 0
     shoulder_radius_mm: float = 0
+    shoulder_style: str = "circular"
     prop_hand: str = "right"
     loop_spacing_mm: float = 0
     loop_chord_mm: float = 0
@@ -256,9 +257,11 @@ class Project:
         finite(self.tangent_scale, "Loft tangent scale", 0, 1)
         finite(self.root_fillet_mm, "Root fillet", 0, 20)
         finite(self.shoulder_radius_mm, "Shoulder radius", 0, 100)
+        if self.shoulder_style not in ("circular", "quintic"):
+            raise ValueError("Select circular or quintic shoulders.")
         if self.shoulder_radius_mm:
-            if self.family != "rc-heli-blade" or self.blade_count != 1 or self.hardware:
-                raise ValueError("Shoulder rounds require a single helicopter blade without hardware.")
+            if self.family != "rc-heli-blade" or self.hardware:
+                raise ValueError("Use detached helicopter blades for shoulder rounds.")
             if self.shoulder_radius_mm >= self.root_bore_offset_mm-self.bore_diameter_mm/2:
                 raise ValueError("Shoulder rounds must stay inboard of the bore.")
         for key in ("boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm"):
@@ -448,10 +451,12 @@ class Project:
         data.pop("fill_material")
         data.pop("fill_density_kg_m3")
         for key in ("loop_spacing_mm", "loop_chord_mm", "return_twist_deg", "prop_hand",
-                    "shoulder_radius_mm", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
+                    "shoulder_radius_mm", "shoulder_style", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
                     "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
             if data[key] == self.__dataclass_fields__[key].default:
                 data.pop(key)
+        if not self.shoulder_radius_mm:
+            data.pop("shoulder_style", None)
         if self.loft_mode == "ruled":
             data.pop("loft_mode")
             data.pop("tangent_scale", None)

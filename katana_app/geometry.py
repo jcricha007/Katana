@@ -350,24 +350,29 @@ def _round_shoulders(gmsh, project, blade, sections, extent):
         slope = side*(extreme(next_row)[0]-x)/dy
         if slope > 1.e-8:
             raise ValueError("Shoulder rounds need an outward flaring or straight root.")
-        norm = math.hypot(1, slope)
-        # Clear exact tangencies by 0.1 micron so both cutters intersect the
-        # loft transversally. Keep the requested cylinder radius unchanged.
-        inset = radius-.0001
-        cx = x+side*inset*(norm+slope)
-        end = inset*(1+slope/norm)
-        start = min(cx, x-side*(radius+1))
-        width = abs(cx-x)+radius+1
-        box = occ.addBox(start, -1, -extent, width, end+1, 2*extent)
-        keep = occ.addCylinder(cx,inset,-extent-1,0,0,2*extent+2,radius)
-        cutter,_ = occ.cut([(3,box)],[(3,keep)])
+        before = occ.getMass(*blade[0])
+        if project.shoulder_style == "quintic":
+            from .shoulder import make_cutter
+            cutter = make_cutter(occ, x, side, slope, radius, extent)
+        else:
+            norm = math.hypot(1, slope)
+            # Clear exact tangencies by 0.1 micron so both cutters intersect the
+            # loft transversally. Keep the requested cylinder radius unchanged.
+            inset = radius-.0001
+            cx = x+side*inset*(norm+slope)
+            end = inset*(1+slope/norm)
+            start = min(cx, x-side*(radius+1))
+            width = abs(cx-x)+radius+1
+            box = occ.addBox(start, -1, -extent, width, end+1, 2*extent)
+            keep = occ.addCylinder(cx,inset,-extent-1,0,0,2*extent+2,radius)
+            cutter,_ = occ.cut([(3,box)],[(3,keep)])
         blade,_ = occ.cut(blade,cutter)
-        if len(blade) != 1 or blade[0][0] != 3:
+        if len(blade) != 1 or blade[0][0] != 3 or not 0 < occ.getMass(*blade[0]) < before:
             raise ValueError("Shoulder trim failed. Reduce the radius.")
     occ.synchronize()
     walls = [tag for _,tag in gmsh.model.getBoundary(blade, oriented=False)
              if gmsh.model.getType(2,tag) == "Cylinder"]
-    if len(walls) < 2:
+    if project.shoulder_style == "circular" and len(walls) < 2:
         raise ValueError("Both shoulder rounds must create cylindrical faces.")
     return blade
 
@@ -529,6 +534,7 @@ not change geometry or STEP units.
     metadata = {"geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project, operating_point),
                 "collective_deg": collective, "loft_mode": project.loft_mode, "body_layout": layout,
                 "shoulder_radius_mm": project.shoulder_radius_mm,
+                "shoulder_style": project.shoulder_style if project.shoulder_radius_mm else None,
                 "root_strip": "ruled with matched span derivative" if project.shoulder_radius_mm and project.loft_mode!="ruled" else None,
                 "prop_hand": project.prop_hand if project.family == "fpv-tri-blade" else None,
                 "root_fillet_mm": project.root_fillet_mm, "tangent_scale": project.tangent_scale,
@@ -558,6 +564,33 @@ def export_swashplate_step(plate, path, *, overwrite=False):
                          len(names), max(plate.outer_mm, plate.height_mm), metadata)
 
 
+def _integrate_bodies(solids, records):
+    """Use adaptive integration for every trimmed body, independent of import order."""
+    from .tooling import bounds
+    if not records or len(solids) != len(records):
+        raise ValueError("Body count changed during mass integration.")
+    remaining = list(records)
+    for solid in solids:
+        if not solid.isValid() or not all(shell.Closed() for shell in solid.Shells()):
+            raise ValueError("Adaptive integration requires a valid closed body.")
+        volume = solid.Volume(1.e-8)
+        if not math.isfinite(volume) or volume <= 0:
+            raise ValueError("Invalid integrated body volume.")
+        box = bounds(solid)
+        def error(item):
+            return max(abs(a-b) for a,b in zip(box, item["bounds_mm"]))
+        item = min(remaining, key=error)
+        # These records describe the same shapes through two kernel bindings.
+        # Reject a questionable association before comparing STEP and source.
+        scale = max(box[i+3]-box[i] for i in range(3))
+        if len(records) > 1 and (error(item) > .05*scale or
+                any(other is not item and error(other) <= error(item)+1.e-6 for other in remaining)):
+            raise ValueError("Cannot match the integrated body to its CAD bounds.")
+        item["volume_mm3"] = volume
+        remaining.remove(item)
+    return math.fsum(item["volume_mm3"] for item in records)
+
+
 def _checked_step(path, overwrite, build, count, size_mm, metadata):
     output = Path(path)
     if output.suffix.lower() not in {".step", ".stp"}:
@@ -578,11 +611,11 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             if adaptive:
                 # Trimmed spline integration depends on the kernel's face partition.
                 # Compare adaptive mass properties on both sides of STEP transfer.
-                from .tooling import kernel, single
+                from .tooling import kernel
                 brep = Path(folder)/"reference.brep"
                 gmsh.write(str(brep))
-                reference = single(kernel().Shape.importBrep(str(brep)), "CAD reference")
-                source_volume = source_bodies[0]["volume_mm3"] = reference.Volume(1.e-8)
+                reference = kernel().Shape.importBrep(str(brep))
+                source_volume = _integrate_bodies(reference.Solids(), source_bodies)
             gmsh.write(str(staged))
             blend = bool(metadata.get("root_fillet_mm") or metadata.get("shoulder_radius_mm"))
             if blend or adaptive:
@@ -610,7 +643,7 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
                 raise RuntimeError("STEP readback changed the expected body count.")
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes, checked_blend=blend)
             if adaptive:
-                volume = bodies[0]["volume_mm3"] = check[0].Volume(1.e-8)
+                volume = _integrate_bodies(check, bodies)
             if not math.isclose(volume, source_volume, rel_tol=relative, abs_tol=1e-6):
                 raise RuntimeError("STEP readback changed the solid volume.")
             tolerance = max(.0002 if blend else 1e-5, size_mm * 1e-7)
