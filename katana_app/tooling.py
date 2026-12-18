@@ -50,7 +50,7 @@ DIMENSIONS = {
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-study", "mold-fit", "layer-solids", "toroidal"):
+    if operation in ("mold-study", "mold-fit", "layer-solids", "layer-normal", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -246,7 +246,8 @@ def make_release(*args):
 
 OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
-              "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study, "layer-solids": make_layers}
+              "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study,
+              "layer-solids": make_layers, "layer-normal": make_layers}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -265,7 +266,7 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         report = export_step(project, step, operating_point=operating)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         release = operation.startswith("release")
-        identity = dict(operation=operation, revision=2 if release else 1, geometry_hash=project.geometry_hash(),
+        identity = dict(operation=operation, revision=2 if release or operation=="layer-solids" else 1, geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()

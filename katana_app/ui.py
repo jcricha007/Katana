@@ -76,7 +76,7 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
         if kind == "toroidal":
             self.note = "Concept only. Uses propeller hub, span, hand, count and pitch. Replaces the original blades with elliptical-section loops."
-        if kind == "layer-solids":
+        if kind in ("layer-solids", "layer-normal"):
             self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
         if kind in ("mold-study", "mold-fit"):
             self.note = "Study only. STEP halves may have undercuts. Check READ-ME-FIRST.txt and the pull report."

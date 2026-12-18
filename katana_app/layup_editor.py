@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog
 import csv
 
-from .layup import Ply, schedule
+from .layup import Ply, PROPERTIES, schedule
 from .theme import palette_for
 
 
@@ -41,7 +41,7 @@ class LayupEditor(tk.Toplevel):
                   ("thickness_mm", "Ply ("+self.original.display_units+")", 10),
                   ("angle_deg", "Angle (°)", 9), ("start", "Start r/R", 10),
                   ("end", "End r/R", 10), ("side", "Skin", 9))
-        self.table = ttk.Treeview(body, columns=(*Ply.__dataclass_fields__, "mass"),
+        self.table = ttk.Treeview(body, columns=(*(k for k,_,_ in fields), "mass"),
                                   show="headings", height=7, selectmode="browse")
         self.table.pack(fill="both", expand=True)
         self.table.bind("<<TreeviewSelect>>", self.select)
@@ -66,6 +66,15 @@ class LayupEditor(tk.Toplevel):
         self.values["start"].set(str(self.project.stations[0].radius_fraction))
         self.values["end"].set("1")
         self.values["side"].set("both")
+        properties = ttk.LabelFrame(body,text="Optional cured lamina data",padding=6)
+        properties.pack(fill="x",pady=4)
+        self.props = {}
+        for i,(key,label) in enumerate(zip(PROPERTIES,("Source", "Revision", "E1 (GPa)", "E2 (GPa)", "G12 (GPa)", "ν12"))):
+            self.props[key] = tk.StringVar(self)
+            ttk.Label(properties,text=label).grid(row=0,column=i,sticky="w")
+            ttk.Entry(properties,textvariable=self.props[key],width=26 if i==0 else 12).grid(
+                row=1,column=i,sticky="ew",padx=3)
+            properties.columnconfigure(i, weight=1)
         actions = ttk.Frame(body)
         actions.pack(fill="x")
         for label, action in (("Add ply", "add"), ("Update selected", "edit"), ("Move up", "up"),
@@ -92,6 +101,9 @@ class LayupEditor(tk.Toplevel):
             i = int(self.table.selection()[0])
             for var, value in zip(self.values.values(), self.display(self.project.layers[i])):
                 var.set(value)
+            for key,var in self.props.items():
+                value = getattr(self.project.layers[i],key)
+                var.set("" if value is None else str(value))
         self.draw()
 
     def update_fill(self):
@@ -123,6 +135,9 @@ class LayupEditor(tk.Toplevel):
                         values[k] = self.app._parse_or_original(raw, getattr(layers[i], k), k == "thickness_mm")
                     else:
                         values[k] = self.app._number(raw, k == "thickness_mm")
+                for key,var in self.props.items():
+                    raw = var.get().strip()
+                    values[key] = raw if key in ("source","revision") else (float(raw) if raw else None)
                 if action == "add":
                     i = len(layers)
                 layers[i:i+1] = [Ply(**values)]

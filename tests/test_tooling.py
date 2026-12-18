@@ -34,7 +34,11 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(report["solids"]["ply-02-upper.step"]["angle_deg"], 0)
         self.assertGreater(report["laminate"]["compressed_samples"], 0)
         self.assertLess(report["laminate"]["volume_error"], .01)
-        self.assertAlmostEqual(report["laminate"]["measured_mass_g"], 11.59, delta=.06)
+        self.assertAlmostEqual(report["laminate"]["measured_mass_g"], 11.30, delta=.04)
+        normal = self.run_tool("layer-normal")
+        self.assertAlmostEqual(normal["laminate"]["measured_mass_g"], 11.42, delta=.04)
+        self.assertLess(normal["laminate"]["volume_error"], .001)
+        self.assertGreater(normal["laminate"]["measured_mass_g"],report["laminate"]["measured_mass_g"])
         self.assertIn("layers.csv", report["files"])
 
     def test_fitted_swept_master(self):
