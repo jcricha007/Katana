@@ -23,6 +23,19 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(manifest["geometry_hash"], self.project.geometry_hash())
         return manifest
 
+    def test_swept_split_records_interference_and_probes(self):
+        target = self.root/"split"
+        report = export_design_bundle("mold-study", Project.default("curved-swept-blade"), target)
+        data = json.loads((target/"manifest.json").read_text())
+        self.assertEqual(set(data["solids"]), {"study-upper.step", "study-lower.step",
+                                              "study-core.step", "finished-blade.step"})
+        self.assertIn("HOLD", report["status"])
+        self.assertEqual(len(data["mold"]["pulls"]), 8)
+        self.assertLess(data["mold"]["relative_volume_error"], .005)
+        self.assertLess(data["mold"]["max_sample_gap_mm"], .1)
+        self.assertGreater(data["mold"]["sample_count"], 0)
+        self.assertIn("deviations.csv", data["files"])
+
     def test_posed_blank_and_no_clobber(self):
         report = self.run_tool("blank",ToolOptions(1.25,5))
         self.assertAlmostEqual(report["blank"]["minimum_clearance_mm"],1.25,places=3)
