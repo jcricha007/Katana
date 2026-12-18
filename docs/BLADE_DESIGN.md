@@ -6,7 +6,11 @@ Open [layered-swept.katana](../samples/layered-swept.katana) for a curved blade 
 
 Open [three-loop.katana](../samples/three-loop.katana) or start from a plain propeller with no material assignments. In **Design → Shape and pitch controls**, select **Use closed loops**. Edit spacing between the two arm centerlines, the elliptical chord or the return arm twist offset. The editor previews changes as you type. Apply the draft to save those dimensions and the current hand. Turning loops off restores the conventional station geometry. Undo restores the previous loop settings.
 
-The two arms follow the station twist and thickness ratio. The return offset blends through the bend and reaches its full value on the way back to the hub. Both arms use the same constant chord. Conventional profile, planform, sweep, tip and loft settings remain stored for switching back. Use a plain cylindrical hub. Bolt holes, bosses, root fillets and ply assignments are unsupported on loops.
+The two elliptical arms follow station twist. The return offset blends through the bend. Each arm can have its own root chord, tip chord and thickness ratio. Zero return root uses the outbound root. Zero tip uses that arm's root. Zero thickness ratio follows the stations. Hub flare adds chord to each root and fades over the first quarter of the straight arm. A sampled cubic taper varies chord to the bend. The sections blend through the semicircular bend. The wider tip sets the bend clearance envelope.
+
+For a two-blade starter in mm try 7 spacing, 3 and 3.4 root chords, 2 and 2.6 tip chords, thickness ratios 0.15 and 0.21 and 0.4 flare. Inspect the fused hub transitions in Solid preview. The flare uses ruled intervals. Exact surface continuity and continuous clearance require further checks.
+
+Conventional profile, planform, sweep, tip and loft settings remain stored for switching back. Use a plain cylindrical hub. Bolt holes, bosses, root fillets and ply assignments are unsupported on loops.
 
 Use regular STEP export for the current loop design. Solid preview tessellates the fused CAD body. The STEP reader checks a single body, its bore, closed shell and one window cross-section per loop. Hover analysis, layer scheduling and conventional section exchanges are disabled for these projects. The separate toroidal study command below can still explore other dimensions without editing the active project.
 
@@ -68,4 +72,4 @@ python -m katana_app layer-normal samples/layered-swept.katana --output normal-s
 python -m katana_app mold-fit samples/layered-swept.katana --output fitted-study
 ```
 
-Projects use schema 20. Earlier projects open with their existing assignments, blank optional lamina properties and closed loops disabled. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.
+Projects use schema 21. Earlier projects preserve existing loop dimensions, circular shoulders and skin assignments. Missing arm profiles inherit the original section settings. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.

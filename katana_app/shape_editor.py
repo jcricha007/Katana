@@ -79,16 +79,25 @@ class ShapeEditor(tk.Toplevel):
             self.dimensions = {}
             for i,(key,label,default) in enumerate((
                     ("loop_spacing_mm",f"Arm spacing ({unit})",7.),
-                    ("loop_chord_mm",f"Loop chord ({unit})",3.),
-                    ("return_twist_deg","Return offset (deg)",0.))):
+                    ("loop_chord_mm",f"Out root ({unit})",3.),
+                    ("return_chord_mm",f"Return root ({unit})",0.),
+                    ("loop_flare_mm",f"Hub flare ({unit})",0.),
+                    ("outbound_tip_mm",f"Out tip ({unit})",0.),
+                    ("return_tip_mm",f"Return tip ({unit})",0.),
+                    ("return_twist_deg","Return offset (deg)",0.),
+                    ("outbound_ratio","Out thickness / chord",0.),
+                    ("return_ratio","Return thickness / chord",0.))):
                 value = getattr(self.original,key) or default
-                self.dimensions[key] = tk.StringVar(self,app._display(value,i<2))
-                ttk.Label(loop,text=label).grid(row=1,column=i,sticky="w")
-                ttk.Entry(loop,textvariable=self.dimensions[key],width=13).grid(row=2,column=i,sticky="ew",padx=3)
-                loop.columnconfigure(i,weight=1)
-            ttk.Label(loop,text="Uses station pitch and thickness with elliptical sections. "
-                      "Conventional chord, taper, sweep, rise and tip settings are retained for switching back.",
-                      wraplength=445,style="Muted.TLabel").grid(row=3,column=0,columnspan=3,sticky="w",pady=5)
+                self.dimensions[key] = tk.StringVar(self,app._display(value,key.endswith("_mm")))
+                row,col = 1+2*(i//3),i%3
+                ttk.Label(loop,text=label).grid(row=row,column=col,sticky="w")
+                ttk.Entry(loop,textvariable=self.dimensions[key],width=13).grid(
+                    row=row+1,column=col,sticky="ew",padx=3)
+                loop.columnconfigure(col,weight=1)
+            ttk.Label(loop,text="Enter chord lengths at each root and tip. Zero return root inherits the outbound "
+                      "root. Zero tips inherit each arm’s root. Zero ratios follow the stations. "
+                      "Hub flare adds chord at both roots.",
+                      wraplength=445,style="Muted.TLabel").grid(row=7,column=0,columnspan=3,sticky="w",pady=5)
             self.hand = tk.StringVar(self, self.original.prop_hand)
             ttk.Label(panel, text="Propeller hand").pack(anchor="w")
             ttk.Combobox(panel, textvariable=self.hand, state="readonly", values=("right","left")).pack(fill="x")
