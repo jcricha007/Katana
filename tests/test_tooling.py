@@ -23,6 +23,27 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(manifest["geometry_hash"], self.project.geometry_hash())
         return manifest
 
+    def test_bonded_core_and_closeouts(self):
+        from dataclasses import replace
+        from katana_app.layup import Ply
+        from katana_app.session import Document
+        path = Path(__file__).resolve().parents[1]/"samples"/"layered-swept.katana"
+        blade = Document.open(path).project
+        self.project = blade
+        with self.assertRaisesRegex(RuntimeError, "full-span adhesive"):
+            self.run_tool("layer-bonded")
+        film = Ply("Example adhesive", 1150, .05, kind="adhesive")
+        self.project = replace(blade, layers=blade.layers+(film,))
+        report = self.run_tool("layer-bonded")
+        stats = report["laminate"]
+        self.assertGreater(stats["normal_samples"], 0)
+        self.assertGreater(stats["adhesive_mass_g"], 0)
+        self.assertLess(stats["volume_error"], .01)
+        for edge in ("leading", "trailing"):
+            part = report["solids"][f"closeout-{edge}.step"]
+            self.assertEqual(part["material"], film.material)
+            self.assertGreater(part["mass_g"], 0)
+
     def test_ply_comparison(self):
         from katana_app.session import Document
         path = Path(__file__).resolve().parents[1]/"samples"/"layered-swept.katana"

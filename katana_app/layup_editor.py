@@ -40,7 +40,7 @@ class LayupEditor(tk.Toplevel):
         fields = (("material", "Material / grade", 22), ("density_kg_m3", "kg/m³", 10),
                   ("thickness_mm", "Ply ("+self.original.display_units+")", 10),
                   ("angle_deg", "Angle (°)", 9), ("start", "Start r/R", 10),
-                  ("end", "End r/R", 10), ("side", "Skin", 9))
+                  ("end", "End r/R", 10), ("side", "Skin", 9), ("kind", "Role", 10))
         self.table = ttk.Treeview(body, columns=(*(k for k,_,_ in fields), "mass"),
                                   show="headings", height=7, selectmode="browse")
         self.table.pack(fill="both", expand=True)
@@ -53,7 +53,10 @@ class LayupEditor(tk.Toplevel):
             self.table.column(key, width=width*8, anchor="center")
             ttk.Label(controls, text=label).grid(row=0, column=i, sticky="w")
             self.values[key] = var = tk.StringVar(self)
-            if key == "side":
+            if key == "kind":
+                widget = ttk.Combobox(controls, state="readonly", values=("skin", "adhesive"),
+                                      textvariable=var, width=width)
+            elif key == "side":
                 widget = ttk.Combobox(controls, state="readonly", values=("both", "upper", "lower"),
                                       textvariable=var, width=width)
             else:
@@ -66,6 +69,7 @@ class LayupEditor(tk.Toplevel):
         self.values["start"].set(str(self.project.stations[0].radius_fraction))
         self.values["end"].set("1")
         self.values["side"].set("both")
+        self.values["kind"].set("skin")
         properties = ttk.LabelFrame(body,text="Optional cured lamina data",padding=6)
         properties.pack(fill="x",pady=4)
         self.props = {}
@@ -93,7 +97,7 @@ class LayupEditor(tk.Toplevel):
         self.refresh()
 
     def display(self, ply):
-        return [getattr(ply, k) if k in ("material", "side") else
+        return [getattr(ply, k) if k in ("material", "side", "kind") else
                 self.app._display(getattr(ply, k), k == "thickness_mm") for k in self.values]
 
     def select(self, event=None):
@@ -129,7 +133,7 @@ class LayupEditor(tk.Toplevel):
                 values = {}
                 for k, var in self.values.items():
                     raw = var.get().strip()
-                    if k in ("material", "side"):
+                    if k in ("material", "side", "kind"):
                         values[k] = raw
                     elif i is not None:
                         values[k] = self.app._parse_or_original(raw, getattr(layers[i], k), k == "thickness_mm")

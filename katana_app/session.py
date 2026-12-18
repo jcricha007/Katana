@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -244,6 +244,12 @@ class Document:
             if not isinstance(project,dict) or any(project.get(k,0)!=0 for k in defaults):
                 raise ValueError("Invalid earlier propeller loop settings.")
             record = dict(record,project=dict(project,**defaults),schema_version=18)
+        if type(record.get("schema_version")) is int and record["schema_version"] == 18:
+            project = record.get("project")
+            if not isinstance(project, dict) or not isinstance(project.get("layers"), (tuple, list)) or any(
+                    not isinstance(p, dict) or "kind" in p for p in project["layers"]):
+                raise ValueError("Invalid earlier layer role.")
+            record = dict(record, schema_version=19)
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"

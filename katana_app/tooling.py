@@ -29,6 +29,7 @@ class ToolOptions:
     root_clearance_mm: float = .02
     cap_clearance_mm: float = .04
     axial_gap_mm: float = 0.
+    closeout_mm: float = .8
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -42,6 +43,7 @@ DIMENSIONS = {
     "relief_mm": ("Total chord relief", .01, .2),
     "loop_spacing_mm": ("Loop arm spacing", 1, 200),
     "loop_chord_mm": ("Loop section chord", .5, 100),
+    "closeout_mm": ("Closeout width at root", .1, 50),
     "drop_length_mm": ("Ply drop taper length", .1, 1000),
     "split_offset_mm": ("Parting surface Z offset", -5, 5),
     "tolerance_mm": ("Proposed linear tolerance", .001, 5),
@@ -56,7 +58,7 @@ DIMENSIONS = {
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "toroidal"):
+    if operation in ("mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -254,7 +256,8 @@ OPERATIONS = {"release": make_release, "release-mold": make_release, "release-co
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
               "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study,
               "mold-sweep": make_study,
-              "layer-solids": make_layers, "layer-normal": make_layers}
+              "layer-solids": make_layers, "layer-normal": make_layers,
+              "layer-bonded": make_layers}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):

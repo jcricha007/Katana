@@ -21,14 +21,20 @@ class Ply:
     g12_gpa: float | None = None
     nu12: float | None = None
 
+    kind: str = "skin"
+
     def record(self):
         data = asdict(self)
+        if self.kind == "skin":
+            data.pop("kind")
         if not self.source:
             for key in PROPERTIES:
                 data.pop(key)
         return data
 
     def __post_init__(self):
+        if self.kind not in ("skin", "adhesive"):
+            raise ValueError("Choose skin or adhesive for the layer role.")
         from .model import finite
         if (not isinstance(self.material, str) or not self.material.isprintable() or
                 not self.material.strip() or len(self.material) > 80 or

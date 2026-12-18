@@ -26,7 +26,7 @@ def depth_factors(points, depth):
     return 1/np.clip(cosine,.5,1.)
 
 
-def interfaces(project, length, normal=False):
+def interfaces(project, length, normal=False, evidence=None):
     """Build all boundaries on one span grid in blade coordinates."""
     import numpy as np
     radii = [s.radius_fraction for s in effective_stations(project)]
@@ -65,8 +65,16 @@ def interfaces(project, length, normal=False):
         height = np.linalg.norm(gap, axis=1)
         thickness = [p.thickness_mm*fraction(p,r,taper,root) for p in project.layers]
         up,down = ((1-t)*f[i-1]+t*f[i] for f in factors)
-        total = sum(h*((up if p.side != "lower" else 0)+(down if p.side != "upper" else 0))
-                    for p,h in zip(project.layers,thickness))
+        top = [h if p.side != "lower" else 0 for p,h in zip(project.layers, thickness)]
+        bottom = [h if p.side != "upper" else 0 for p,h in zip(project.layers, thickness)]
+        if evidence is not None:
+            from .section_offsets import offsets
+            top = offsets(upper, gap, top, evidence)
+            bottom = offsets(lower, -gap, bottom, evidence)
+        else:
+            top = [h*up for h in top]
+            bottom = [h*down for h in bottom]
+        total = sum(top) + sum(bottom)
         if min(height[:-1]) <= 1.e-6 or total[height.argmax()] >= max(height):
             raise ValueError("No clearance for the core at this section.")
         # Reserve 15% of local section depth for the core at thin edges.
@@ -76,21 +84,22 @@ def interfaces(project, length, normal=False):
             if not p.start <= r <= p.end:
                 continue
             if p.side != "lower":
-                inner = upper + h*up[:,None]*direction
+                inner = upper + top[n-1][:,None]*direction
                 bodies.setdefault(f"ply-{n:02}-upper",[]).append((upper,inner))
                 upper = inner
             if p.side != "upper":
-                inner = lower - h*down[:,None]*direction
+                inner = lower - bottom[n-1][:,None]*direction
                 bodies.setdefault(f"ply-{n:02}-lower",[]).append((lower,inner))
                 lower = inner
         bodies["core"].append((upper,lower))
     return bodies, clipped
 
 
-def enclose(rows, name):
+def enclose(rows, name, interval=None):
     cq = kernel()
     def curve(points):
-        return cq.Edge.makeSpline([cq.Vector(*p) for p in points], parameters=list(range(len(points))))
+        edge = cq.Edge.makeSpline([cq.Vector(*p) for p in points], parameters=list(range(len(points))))
+        return edge.trim(*interval) if interval else edge
     pairs = [(curve(a),curve(b)) for a,b in rows]
     ruled = cq.Face.makeRuledSurface
     faces = []
@@ -98,6 +107,9 @@ def enclose(rows, name):
         faces.extend((ruled(a,c), ruled(b,d)))
         faces.append(ruled(cq.Edge.makeLine(a.startPoint(),c.startPoint()),
                            cq.Edge.makeLine(b.startPoint(),d.startPoint())))
+        if (a.endPoint()-b.endPoint()).Length > 1.e-7:
+            faces.append(ruled(cq.Edge.makeLine(a.endPoint(),c.endPoint()),
+                               cq.Edge.makeLine(b.endPoint(),d.endPoint())))
     for a,b in (pairs[0],pairs[-1]):
         if (a.startPoint()-b.startPoint()).Length > 1.e-7:
             faces.append(ruled(a,b))
@@ -112,7 +124,29 @@ def make_layers(stage, part, options, record, plane, project):
     if not project.layers or project.loft_mode != "ruled" or project.root_fillet_mm or project.shoulder_radius_mm:
         raise ValueError("Select a ruled layered blade without fillets.")
     normal = record["operation"] == "layer-normal"
-    bodies, clipped = interfaces(project, options.drop_length_mm, normal)
+    bonded = record["operation"] == "layer-bonded"
+    stats = dict(normal_samples=0, fallback_samples=0)
+    intervals = {}
+    if bonded:
+        import numpy as np
+        film = project.layers[-1]
+        if (not project.fill_material or len(project.layers) < 2 or film.kind != "adhesive" or
+                film.side != "both" or film.start != 0 or film.end != 1):
+            raise ValueError("Assign a core and finish with a full-span adhesive layer on both sides.")
+        ratio = options.closeout_mm/project.stations[0].chord_mm
+        if ratio >= .4:
+            raise ValueError("Reduce closeout width below 40% of the root chord.")
+        profile = section_profiles(project)[0][0]
+        mid = len(profile)//2
+        x = [pt[0] for pt in profile[mid::-1]]
+        if min(np.diff(x)) <= 0:
+            raise ValueError("Closeouts require ordered chord samples.")
+        a,b = np.interp([ratio, 1-ratio], x, np.arange(mid,-1,-1))
+        intervals = {"core": (b,a), "closeout-leading": (a,mid), "closeout-trailing": (0,b)}
+    bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None)
+    if bonded:
+        for label in ("closeout-leading", "closeout-trailing"):
+            bodies[label] = bodies["core"]
     cq = kernel()
     box = bounds(part)
     bore = cq.Solid.makeCylinder(project.bore_diameter_mm/2, box[5]-box[2]+2,
@@ -122,15 +156,18 @@ def make_layers(stage, part, options, record, plane, project):
     gross = write_schedule(stage, project, net)
     mass = volume = 0.
     for name, rows in bodies.items():
-        shape = single(enclose(rows,name).cut(bore),name)
+        shape = single(enclose(rows,name,intervals.get(name)).cut(bore),name)
         checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
         item = record["solids"][name+".step"]
         if name == "core":
             item.update(material=project.fill_material or "unassigned void",density_kg_m3=project.fill_density_kg_m3)
+        elif name.startswith("closeout"):
+            item.update(material=film.material, density_kg_m3=film.density_kg_m3, kind="closeout")
         else:
             ply = project.layers[int(name.split("-")[1])-1]
             item.update(material=ply.material,density_kg_m3=ply.density_kg_m3, angle_deg=ply.angle_deg)
             item["ply"] = ply.record()
+            item["kind"] = ply.kind
         item["mass_g"] = item["volume_mm3"]*item["density_kg_m3"]*1.e-6
         mass += item["mass_g"]
         volume += item["volume_mm3"]
@@ -144,3 +181,10 @@ def make_layers(stage, part, options, record, plane, project):
     if normal:
         record["laminate"].update(method="Local outer normal projection, capped at twice nominal depth. "
                                    "15% depth reserved for core. No drape or fit certification.")
+    if bonded:
+        record["laminate"].update(
+            **stats, closeout_fraction=ratio,
+            method="Section spline normal offsets with bounded fallback, 15% residual depth at thin edges. "
+                   "Closeout bands follow root chord fractions.",
+            adhesive_mass_g=sum(item["mass_g"] for item in record["solids"].values()
+                                if item.get("kind") in ("adhesive", "closeout")))
