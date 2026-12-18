@@ -112,12 +112,13 @@ def verify_release(folder, *, allow_legacy=False):
         if files[name] != {"bytes":p.stat().st_size,"sha256":digest}:
             raise ValueError(f"Changed release file: {name}")
     doc = Document.from_dict(read_record(folder/"project.katana"))
-    if not isinstance(data.get("options"),dict) or set(data["options"]) != set(ToolOptions.__dataclass_fields__)-{"split_offset_mm"}:
+    if not isinstance(data.get("options"),dict) or set(data["options"]) != set(ToolOptions.__dataclass_fields__)-{"split_offset_mm", "drop_length_mm"}:
         raise ValueError("Invalid release dimensions.")
     options = ToolOptions(**data["options"])
     identity = dict(operation=data["operation"], revision=revision, geometry_hash=doc.project.geometry_hash(),
                     cad_pose_hash=cad_pose_hash(doc.project,doc.operating_point), options=asdict(options))
     identity["options"].pop("split_offset_mm")
+    identity["options"].pop("drop_length_mm")
     if doc.project.layers or doc.project.fill_material:
         identity["layup_hash"] = doc.project.material_hash()
     elif "layup_hash" in data:

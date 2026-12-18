@@ -1,0 +1,121 @@
+"""Section-depth laminate study with shared interfaces and tapered drops."""
+from bisect import bisect_left
+import math
+
+from .geometry import sample_sections, section_profiles
+from .planform import effective_stations
+from .tooling import checked_step, kernel, single, bounds
+from .layup import write_schedule
+
+
+def fraction(ply, r, taper, root):
+    return max(0., min(1., (r-ply.start)/taper if ply.start > root else 1.,
+                       (ply.end-r)/taper if ply.end < 1 else 1.))
+
+
+def interfaces(project, length):
+    """Build all boundaries on one span grid in blade coordinates."""
+    import numpy as np
+    radii = [s.radius_fraction for s in effective_stations(project)]
+    grid = set(radii)
+    root = radii[0]
+    taper = length/project.span_mm
+    for ply in project.layers:
+        grid.update((ply.start, ply.end))
+        ramps = (ply.start > root) + (ply.end < 1)
+        if ramps*taper >= ply.end-ply.start:
+            raise ValueError("Shorten the taper to fit inside the ply span.")
+        if ply.start > root:
+            grid.add(ply.start+taper)
+        if ply.end < 1:
+            grid.add(ply.end-taper)
+    for profile, _ in section_profiles(project):
+        if len(profile)%2 != 1 or any(abs(a[0]-b[0]) > 1.e-8 for a,b in zip(profile, reversed(profile))):
+            raise ValueError("Use paired upper and lower samples with a finite trailing edge.")
+    rows = np.asarray(sample_sections(project))
+    mid = rows.shape[1]//2
+    bodies = {"core":[]}
+    clipped = 0
+    previous = None
+    for r in sorted(grid):
+        if previous is not None and (r-previous)*project.span_mm < .001:
+            raise ValueError("Move a ply drop or taper at least 0.001 mm from adjacent stations.")
+        previous = r
+        i = max(1, bisect_left(radii,r))
+        t = (r-radii[i-1])/(radii[i]-radii[i-1])
+        row = (1-t)*rows[i-1]+t*rows[i]
+        upper, lower = row[:mid+1], row[:mid-1:-1]
+        gap = lower-upper
+        height = np.linalg.norm(gap, axis=1)
+        thickness = [p.thickness_mm*fraction(p,r,taper,root) for p in project.layers]
+        total = sum(h*(2 if p.side == "both" else 1) for p,h in zip(project.layers,thickness))
+        if min(height[:-1]) <= 1.e-6 or total >= max(height):
+            raise ValueError("No clearance for the core at this section.")
+        # Reserve 15% of local section depth for the core at thin edges.
+        clipped += int(np.sum(height[:-1]*.85 < total))
+        direction = gap/np.maximum(height, max(total/.85,1.e-9))[:,None]
+        for n,(p,h) in enumerate(zip(project.layers, thickness),1):
+            if not p.start <= r <= p.end:
+                continue
+            if p.side != "lower":
+                inner = upper + h*direction
+                bodies.setdefault(f"ply-{n:02}-upper",[]).append((upper,inner))
+                upper = inner
+            if p.side != "upper":
+                inner = lower - h*direction
+                bodies.setdefault(f"ply-{n:02}-lower",[]).append((lower,inner))
+                lower = inner
+        bodies["core"].append((upper,lower))
+    return bodies, clipped
+
+
+def enclose(rows, name):
+    cq = kernel()
+    def curve(points):
+        return cq.Edge.makeSpline([cq.Vector(*p) for p in points], parameters=list(range(len(points))))
+    pairs = [(curve(a),curve(b)) for a,b in rows]
+    ruled = cq.Face.makeRuledSurface
+    faces = []
+    for (a,b),(c,d) in zip(pairs,pairs[1:]):
+        faces.extend((ruled(a,c), ruled(b,d)))
+        faces.append(ruled(cq.Edge.makeLine(a.startPoint(),c.startPoint()),
+                           cq.Edge.makeLine(b.startPoint(),d.startPoint())))
+    for a,b in (pairs[0],pairs[-1]):
+        if (a.startPoint()-b.startPoint()).Length > 1.e-7:
+            faces.append(ruled(a,b))
+    shell = cq.Shell.makeShell(faces)
+    from OCP.BRep import BRep_Tool
+    if not BRep_Tool.IsClosed_s(shell.wrapped):
+        raise ValueError(f"{name} has an open seam.")
+    return single(cq.Solid.makeSolid(shell), name)
+
+
+def make_layers(stage, part, options, record, plane, project):
+    if not project.layers or project.loft_mode != "ruled" or project.root_fillet_mm:
+        raise ValueError("Select a ruled layered blade without fillets.")
+    bodies, clipped = interfaces(project, options.drop_length_mm)
+    cq = kernel()
+    box = bounds(part)
+    bore = cq.Solid.makeCylinder(project.bore_diameter_mm/2, box[5]-box[2]+2,
+                                 (0,project.root_bore_offset_mm,box[2]-1))
+    gross = write_schedule(stage, project, part.Volume())
+    mass = volume = 0.
+    for name, rows in bodies.items():
+        shape = single(enclose(rows,name).cut(bore),name)
+        measured = checked_step(stage,name,shape.transformShape(plane.rG),record)
+        item = record["solids"][name+".step"]
+        if name == "core":
+            item.update(material=project.fill_material or "unassigned void",density_kg_m3=project.fill_density_kg_m3)
+        else:
+            ply = project.layers[int(name.split("-")[1])-1]
+            item.update(material=ply.material,density_kg_m3=ply.density_kg_m3, angle_deg=ply.angle_deg)
+        item["mass_g"] = measured.Volume()*item["density_kg_m3"]*1.e-6
+        mass += item["mass_g"]
+        volume += measured.Volume()
+    error = abs(volume/part.Volume()-1)
+    if not math.isfinite(error) or error > .01:
+        raise ValueError(f"Layer volume differs from finished STEP by {error:.3%}.")
+    record["laminate"] = dict(volume_error=error, measured_mass_g=mass, nominal_mass_g=gross["blade_mass_g"],
+                              compressed_samples=clipped, method="Depth along matched section pairs, tapered drops, "
+                              "15% depth reserved for core. Edge thinning is illustrative. No drape or fit certification.")
+    record["status"] = "Layer study - inspect edge thinning and mass comparison"

@@ -4,6 +4,7 @@ from importlib import import_module
 
 RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","tolerance_mm")
 TOOL_PACKAGES = {
+    "layer-solids": ("Ply and core STEP study", ("drop_length_mm",)),
     "mold-study": ("Nonplanar STEP study (inspect pull report)", ("flange_mm","wall_mm","pin_mm","fit_mm","split_offset_mm","tolerance_mm")),
     "release": ("Manufacturing review package", RELEASE_FIELDS),
     "release-mold": ("Manufacturing review with mold", RELEASE_FIELDS+("flange_mm",)),

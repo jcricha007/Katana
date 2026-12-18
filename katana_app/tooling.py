@@ -22,6 +22,7 @@ class ToolOptions:
     fit_mm: float = .1
     tolerance_mm: float = .1
     split_offset_mm: float = .018
+    drop_length_mm: float = 6.
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -29,6 +30,7 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "drop_length_mm": ("Ply drop taper length", .1, 1000),
     "split_offset_mm": ("Parting surface Z offset", -5, 5),
     "tolerance_mm": ("Proposed linear tolerance", .001, 5),
     "flange_mm": ("Parting flange width", 6, 150),
@@ -196,6 +198,11 @@ def make_mold(stage, part, options, record, plane, project):
         limitations="No shrinkage, draft compensation, vents or casting process allowance.")
 
 
+def make_layers(*args):
+    from .layer_solids import make_layers as generate
+    generate(*args)
+
+
 def make_study(*args):
     from .mold_study import make_study as generate
     generate(*args)
@@ -223,7 +230,7 @@ def make_release(*args):
 
 OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
-              "fixture": make_fixture, "mold-study": make_study}
+              "fixture": make_fixture, "mold-study": make_study, "layer-solids": make_layers}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -246,6 +253,8 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
                         cad_pose_hash=cad_pose_hash(project, operating), options=asdict(options))
         if operation != "mold-study":
             identity["options"].pop("split_offset_mm")
+        if operation != "layer-solids":
+            identity["options"].pop("drop_length_mm")
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()
         plane = frame(project, operating)

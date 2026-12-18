@@ -23,6 +23,20 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(manifest["geometry_hash"], self.project.geometry_hash())
         return manifest
 
+    def test_ply_comparison(self):
+        from katana_app.session import Document
+        path = Path(__file__).resolve().parents[1]/"samples"/"layered-swept.katana"
+        self.project = Document.open(path).project
+        with self.assertRaisesRegex(RuntimeError, "Shorten"):
+            self.run_tool("layer-solids", ToolOptions(drop_length_mm=250))
+        report = self.run_tool("layer-solids")
+        self.assertEqual(len(report["solids"]), 8)
+        self.assertEqual(report["solids"]["ply-02-upper.step"]["angle_deg"], 0)
+        self.assertGreater(report["laminate"]["compressed_samples"], 0)
+        self.assertLess(report["laminate"]["volume_error"], .01)
+        self.assertAlmostEqual(report["laminate"]["measured_mass_g"], 11.59, delta=.06)
+        self.assertIn("layers.csv", report["files"])
+
     def test_swept_split_records_interference_and_probes(self):
         target = self.root/"split"
         report = export_design_bundle("mold-study", Project.default("curved-swept-blade"), target)
