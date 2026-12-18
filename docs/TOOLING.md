@@ -8,6 +8,12 @@ Read the manifest alongside layers.csv. The CSV uses gross area and nominal thic
 
 ## Nonplanar STEP study
 
+**Edge-fitted STEP mold study** (`mold-fit`) is an alternative for ruled, untrimmed blades with paired upper and lower samples, finite trailing edge, nonnegative twist up to 25 degrees and flat or back-raked tips. Each rail follows the span coordinates of its own projected edge. The reference blade stays unchanged. The cavity master grows by the requested chord relief around 32% chord, gains 0.18% section height and receives extra spanwise room at a raked cap, up to four sevenths of chord relief. These are study assumptions. They require process-specific review.
+
+The tool checks master containment, reopened half volumes, paired interference and signed pulls at 0.25, 1, 5, 25 and 100% of blade height. A 0.5% cavity volume limit still applies. Check the local distances and signed pulls in the manifest. Passing discrete samples leaves continuous withdrawal and process qualification open.
+
+### Nominal cavity
+
 Choose **Nonplanar STEP study** or use `mold-study` on a single blade. Set the parting offset along local Z. Two spline rails following the twist stations define a shared ruled flange. The blade is subtracted from drilled stock before splitting. The two STEP halves and nominal removable core are editable boundary solids without a feature history.
 
 Check READ-ME-FIRST.txt. The swept starter is on **HOLD**. With the default offset, the upper half overlaps about 1.10 mm³ at 5% travel. Both halves reopen and match the cavity volume within 0.5%, which alone cannot establish release. The manifest records local bounds at four signed pulls per half. The CSV measures distances from selected blade edge midpoints to the nearest mold shell. These samples cannot bound the full surface error or rule out intermediate interference. This command is separate from all release packages.

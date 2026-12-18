@@ -25,6 +25,7 @@ class ToolOptions:
     drop_length_mm: float = 6.
     loop_spacing_mm: float = 7.
     loop_chord_mm: float = 3.
+    relief_mm: float = .07
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -32,6 +33,7 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "relief_mm": ("Total chord relief", .01, .2),
     "loop_spacing_mm": ("Loop arm spacing", 1, 200),
     "loop_chord_mm": ("Loop section chord", .5, 100),
     "drop_length_mm": ("Ply drop taper length", .1, 1000),
@@ -48,7 +50,7 @@ DIMENSIONS = {
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-study", "layer-solids", "toroidal"):
+    if operation in ("mold-study", "mold-fit", "layer-solids", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -244,7 +246,7 @@ def make_release(*args):
 
 OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
-              "fixture": make_fixture, "mold-study": make_study, "layer-solids": make_layers}
+              "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study, "layer-solids": make_layers}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):

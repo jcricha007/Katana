@@ -37,6 +37,19 @@ class ToolTests(unittest.TestCase):
         self.assertAlmostEqual(report["laminate"]["measured_mass_g"], 11.59, delta=.06)
         self.assertIn("layers.csv", report["files"])
 
+    def test_fitted_swept_master(self):
+        target = self.root/"fit"
+        export_design_bundle("mold-fit", Project.default("curved-swept-blade"), target)
+        data = json.loads((target/"manifest.json").read_text())
+        mold = data["mold"]
+        self.assertEqual(len(mold["pulls"]), 10)
+        self.assertTrue(all(p["overlap_mm3"] <= 1.e-5 for p in mold["pulls"]))
+        self.assertLessEqual(mold["missed_volume_mm3"], 1.e-5)
+        self.assertLess(mold["relative_volume_error"], .005)
+        self.assertLess(mold["max_sample_gap_mm"], .1)
+        self.assertNotIn("HOLD", data["status"])
+        self.assertEqual(data["options"]["relief_mm"], .07)
+
     def test_swept_split_records_interference_and_probes(self):
         target = self.root/"split"
         report = export_design_bundle("mold-study", Project.default("curved-swept-blade"), target)
