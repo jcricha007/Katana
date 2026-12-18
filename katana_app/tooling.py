@@ -16,6 +16,10 @@ from .session import Document, json_bytes
 class ToolOptions:
     allowance_mm: float = .75
     raw_margin_mm: float = 3.
+    flange_mm: float = 16.
+    wall_mm: float = 10.
+    pin_mm: float = 5.
+    fit_mm: float = .1
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -23,6 +27,10 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "flange_mm": ("Parting flange width", 6, 150),
+    "wall_mm": ("Backing thickness", 3, 100),
+    "pin_mm": ("Alignment pin diameter", 1, 25),
+    "fit_mm": ("Diametral guide clearance", .01, 1),
     "allowance_mm": ("Minimum blank allowance", .05, 25),
     "raw_margin_mm": ("Stock outside blank", .1, 500),
 }
@@ -123,7 +131,54 @@ def make_blank(stage, part, options, record, plane, project):
         "stock_clearance_mm":verify_clearance(blank, raw, margin)}
 
 
-OPERATIONS = {"blank": make_blank}
+def volume(shape):
+    return sum(s.Volume() for s in shape.Solids())
+
+
+def make_mold(stage, part, options, record, plane, project):
+    cq = kernel()
+    f, wall = options.flange_mm, options.wall_mm
+    drill = (options.pin_mm + options.fit_mm)/2
+    if f < 3*drill:
+        raise ValueError("Widen the flange for the selected alignment pins.")
+    x,y,z,X,Y,Z = bounds(part)
+    if not z < 0 < Z:
+        raise ValueError("The Z=0 parting plane must cross the blade.")
+    # The matching planar flange carries three non-symmetric through guides.
+    pins = [(x-f/2,y-f/2), (X+f/2,y-f/2), (x-f/2,Y+f/2)]
+    lo, hi = z-wall, Z+wall
+    width, length = X-x+2*f, Y-y+2*f
+    axes = [(*point,drill) for point in pins]+[(0,project.root_bore_offset_mm,project.bore_diameter_mm/2)]
+    holes = [cq.Solid.makeCylinder(radius,hi-lo+2,(a,b,lo-1)) for a,b,radius in axes]
+    halves = []
+    for side, bottom, top, sign in (("lower",lo,0,-1),("upper",0,hi,1)):
+        block = cq.Solid.makeBox(width,length,top-bottom,(x-f,y-f,bottom))
+        block = single(block.cut(*holes),"Drilled mold")
+        half = single(block.cut(part),"Cavity")
+        if half.Volume() >= block.Volume():
+            raise ValueError("The cavity did not intersect both mold halves.")
+        checked = checked_step(stage, "mold-"+side, half.transformShape(plane.rG), record)
+        local = checked.transformShape(plane.fG)
+        halves.append(local)
+        for travel in (.05, .25, .5, 1.):
+            distance = travel*(Z-z)
+            if volume(local.translate((0,0,sign*distance)).intersect(part)) > 1e-5:
+                raise ValueError("Planar mold has an undercut. Change the blade or choose separate tooling.")
+    if volume(halves[0].intersect(halves[1])) > 1e-5:
+        raise ValueError("Mold halves interfere.")
+    if max(abs(bounds(halves[0])[5]),abs(bounds(halves[1])[2])) > .001:
+        raise ValueError("Mold faces missed the split plane.")
+    # A removable central core runs through the finished root hole.
+    core = cq.Solid.makeCylinder(project.bore_diameter_mm/2,hi-lo,(0,project.root_bore_offset_mm,lo))
+    checked_step(stage, "bore-core", core.transformShape(plane.rG), record)
+    record["mold"] = dict(parting_plane="setup Z = 0", alignment_xy_mm=pins,
+        guide_diameter_mm=2*drill, pin_diameter_mm=options.pin_mm,
+        core="Nominal through core. Withdraw before opening. Specify fit before use.",
+        pull_check="sampled at 5, 25, 50 and 100 percent of blade height along +/-Z",
+        limitations="No shrinkage, draft compensation, vents or casting process allowance.")
+
+
+OPERATIONS = {"blank": make_blank, "mold": make_mold}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):

@@ -3,6 +3,7 @@ from importlib import import_module
 
 
 TOOL_PACKAGES = {
+    "mold": ("Split mold and bore core", ("flange_mm", "wall_mm", "pin_mm", "fit_mm")),
     "blank": ("Machining blank and stock", ("allowance_mm", "raw_margin_mm")),
 }
 
