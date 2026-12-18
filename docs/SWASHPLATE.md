@@ -4,13 +4,38 @@ Use the **Swashplate** and **Rotor assembly** tabs at the top of the main window
 
 Use **Save as** on the Swashplate tab to save a standalone component. Save the project after applying to store the mounted component with the blades. If the blade design changes while an assembly draft is pending, Katana asks before discarding that draft.
 
+## Two-blade cyclic head
+
+Open [two-blade-cyclic-head.katana](../samples/two-blade-cyclic-head.katana) for a complete rotor with two 325 mm blades and a 42 mm root offset. **Rotor assembly > Head detail** frames the grips and links. **Fit** shows both blades. Switch to **Swashplate** to edit the mechanism. To use your own blade, select **Two-blade cyclic head** and choose **Pair with blades**. Check the dimensions and choose **Apply rotor assembly** before exporting the complete rotor from the main window.
+
+Single-blade and two-blade projects without a mounted head start here. Three stationary servos spaced 120 degrees apart drive three control rods. Two independent pitch pickups and a pair of slotted scissors rotate with the head. The servo output axes point radially, so each arm sweeps vertically at its neutral position. The anti-rotation fork and three-armed carrier stay fixed when rotor azimuth changes.
+
+Use the **Full head** menu beside the view controls to inspect **Ring stack**, **Pitch drive** or **Servo bank**. Each selection fits that group to the viewport. **Pair with blades**, **Apply rotor assembly** and **Export plate STEP** always use the complete model. Switch to **Surface** to see the slots and bearing shoulders. Wireframe follows the active theme.
+
+| Control | Default | What changes |
+| --- | ---: | --- |
+| Servo arm length | 18 mm | Tangential distance from output axis to lower eye center. The case and its mount move with the shaft. |
+| Servo case width, depth, height | 20, 21, 32 mm | Body envelope along the tangent, radius and mast. The cover, flange and fasteners extend beyond the case. |
+| Control rod diameter | 2.5 mm | Rod stock and adjustment flats between the socket shoulders. |
+| Control circle diameter | 58 mm | Three lower pickups, links and their servo positions. |
+| Pitch circle diameter | 60 mm | Opposing upper pickups and slotted links. |
+| Mast and bore diameters | 8 and 8.3 mm | Shaft, bearing and gimbal opening. Existing grip hardware must clear the shaft. |
+
+The standalone STEP contains 40 bodies. The paired rotor replaces the display yoke with a spindle yoke, two separate bored grips, two pitch horns, two blades and two socket-head retention pins for 48 bodies. The spindles align with the blade pitch axes. Each horn meets the underside of its own grip and the two ball centers sit 180 degrees apart. **Blade design > Hardware** controls the grip width, gap, plate thickness, bore and pin clearances. Use **Solid preview** to see the machined pockets, bores and sockets.
+
+The horns adapt to the current blade pose. Each export describes one static pose. The model does not solve servo travel, linkage motion, bearing retention or strength. Check physical fits separately.
+
+The reference photos guided the slotted arms and pivots. The [SAB Goblin 700 manual, chapter 8](https://sabitaly.ams3.digitaloceanspaces.com/media/wI8BUYKylB4mGN7bfpPfDMjmlLzh5pK3rd0L0y3p.pdf#page=18) informed the three-servo arrangement and 18 mm arm choice. The [TRON 7.0 Advance manual, page 13](https://tronhelicopters.com/wp-content/uploads/2024/04/1.0.4_manual_tron_7.0_ADVANCE.pdf#page=13) informed the pivot and bearing details. The case, fasteners, clearances and support dimensions are editable design assumptions or simplified representations.
+
+The new component uses format 5. This build saves projects in schema 23. Older projects retain their stored geometry. Save a separate copy to keep using an earlier build.
+
 ## Two-blade servo head
 
-New single-blade and two-blade projects start with **Two-blade servo head** in the Swashplate tab. Existing mounted heads reopen with their saved settings. Choose **Pair with blades**, then **Head detail** to inspect the links against your grips. Use **Blade design > Hardware** to adjust the grips, shaft bore and pins in the main window.
+The earlier **Two-blade servo head** preset remains available for comparison. Existing mounted heads reopen with their saved settings. Choose **Pair with blades**, then **Head detail** to inspect the links against your grips. Use **Blade design > Hardware** to adjust the grips, shaft bore and pins in the main window.
 
 Two opposing pitch links and two drive scissors rotate with the yoke. Three control links, servo cases, arms and the guide stay in the stationary frame. The servo cases are 22 mm high by default (14 to 36 mm). The arm length is 13 mm from spindle to ball center (10 to 22 mm). These are editable concept dimensions inferred from the layout in the reference photos. The model represents a static neutral pose. Servo travel, loads and physical fit are unverified.
 
-The standalone STEP has 29 bodies. In the paired rotor, the project's hub and grips replace the display yoke. Two pitch horns, two blades and two pins complete the 35-body assembly. The standalone component uses format 4. Projects saved in this build use schema 22. Keep a separate copy for older builds.
+The standalone STEP has 29 bodies. In the paired rotor, the project's hub and grips replace the display yoke. Two pitch horns, two blades and two pins complete the 35-body assembly. The standalone component uses format 4.
 
 ## Three-blade linked head
 

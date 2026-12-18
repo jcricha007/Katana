@@ -80,4 +80,4 @@ python -m katana_app layer-normal samples/layered-swept.katana --output normal-s
 python -m katana_app mold-fit samples/layered-swept.katana --output fitted-study
 ```
 
-Projects use schema 22, which adds the two-blade servo head. Earlier projects preserve existing loop dimensions, circular shoulders and skin assignments. Missing arm profiles inherit the original section settings. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.
+Projects use schema 23, which adds the three-servo cyclic head and its case and rod dimensions. Earlier projects preserve existing loop dimensions, circular shoulders and skin assignments. Missing arm profiles inherit the original section settings. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.

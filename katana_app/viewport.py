@@ -212,7 +212,7 @@ class ModelViewport(tk.Canvas):
             u, depth = x * cy - y * sy, x * sy + y * cy
             v, depth = z * cp - depth * sp, z * sp + depth * cp
             projected.append((width / 2 + self.pan_x + (u - self._fit_offset[0]) * scale,
-                              height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth))
+                              height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth * scale))
         p = palette_for(self)
         step = self._scale_step(scale)
         grid = []
@@ -279,8 +279,11 @@ class ModelViewport(tk.Canvas):
                 nx,ny,nz = uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx
                 length = math.hypot(nx,ny,nz)
                 if length:
-                    light = abs(-.36*nx-.48*ny+.8*nz)/length
-                    shade = int(68+126*light)
+                    # Match the XY pixel scale in depth so zooming does not
+                    # flatten the lighting on cylindrical parts.
+                    light = (-.48*nx - .64*ny + .6*nz) / length
+                    light = max(0., light if nz >= 0 else -light)
+                    shade = int(48 + 148*light + 35*light**12)
                     pen.polygon([xy[i] for i in face], fill=(shade,shade+9,shade+17))
         if mode != "Surface" or not self.faces:
             wire = ImageColor.getrgb(p["wire"])

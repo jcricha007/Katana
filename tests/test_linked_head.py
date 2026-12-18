@@ -15,7 +15,7 @@ from katana_app.hardware import RotorHardware
 from katana_app.model import Project
 from katana_app.swashplate import SwashplateMount
 from katana_app.session import Document
-from katana_app.swashplate import PRESETS, THREE_BLADE, TWO_BLADE, Swashplate, preview_plate
+from katana_app.swashplate import CYCLIC_HEAD, PRESETS, THREE_BLADE, TWO_BLADE, Swashplate, preview_plate
 from test_geometry import _cad_available
 
 
@@ -150,8 +150,13 @@ class LinkedHeadTests(unittest.TestCase):
         app = KatanaWindow(root, Document(blade))
         try:
             editor = app.show_page("swashplate")
-            self.assertEqual(editor.plate(), TWO_BLADE)
+            self.assertEqual(editor.plate(), CYCLIC_HEAD)
             self.assertEqual(editor.candidate().blade_count, 2)
+            self.assertTrue(editor.cyclic_form.grid_info())
+            editor.preset.set(TWO_BLADE.name)
+            editor.choose_preset()
+            self.assertEqual(editor.plate(), TWO_BLADE)
+            self.assertFalse(editor.cyclic_form.grid_info())
             self.assertTrue(editor.servo_form.grid_info())
             editor.new()
             self.assertFalse(editor.servo_form.grid_info())

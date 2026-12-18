@@ -5,9 +5,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .geometry import preview_geometry
-from .swashplate import (PRESETS, THREE_BLADE, TWO_BLADE, GuidedPlate, LinkedPlate, Swashplate,
-                         TwoBladeHead,
-                         SwashplateMount, preview_plate)
+from .linked_head import INSPECTIONS, inspect_parts, layout, preview
+from .swashplate import (CYCLIC_HEAD, PRESETS, THREE_BLADE, CyclicHead, GuidedPlate,
+                         LinkedPlate, Swashplate, SwashplateMount, TwoBladeHead, preview_plate)
 from .viewport import ModelViewport
 
 
@@ -119,8 +119,13 @@ class SwashplateEditor(ttk.Frame):
         self.servo_form.columnconfigure(1, weight=1)
         self.field(self.servo_form, "servo_height_mm", "Servo case height", 0)
         self.field(self.servo_form, "servo_arm_mm", "Servo arm length", 1)
-        self.hint(self.servo_form, "Two opposed pitch links and three stationary controls. "
-                  "Servo cases show the space required at neutral.", 2)
+        self.cyclic_form = ttk.Frame(head)
+        self.cyclic_form.columnconfigure(1, weight=1)
+        self.field(self.cyclic_form, "servo_width_mm", "Servo case width", 0)
+        self.field(self.cyclic_form, "servo_depth_mm", "Servo case depth", 1)
+        self.field(self.cyclic_form, "rod_diameter_mm", "Control rod diameter", 2)
+        self.hint(self.cyclic_form, "Three servos at 120 degrees. Arm length runs from shaft "
+                  "to ball center in the horn plane. Static neutral pose.", 3)
         ttk.Button(bar, text="Pair with blades", command=lambda: self.app.show_page("rotor")
                    ).pack(side="right", padx=2)
         self.heading(rotor_form, "Active blade design", 0)
@@ -150,7 +155,17 @@ class SwashplateEditor(ttk.Frame):
             view = ModelViewport(center, width=480, height=300)
             self.views[page] = view
             view.units = units
+            if page == self.design or project.blade_count <= 2:
+                view.VIEWS = {"Head": (-1.24, .28), **view.VIEWS}
+                view.orientation.set("Head")
+                view.yaw, view.pitch = view.VIEWS["Head"]
             toolbar = view.toolbar(center)
+            if page == self.design:
+                self.inspection = tk.StringVar(self, INSPECTIONS[0])
+                self.selector = ttk.Combobox(toolbar, state="readonly", width=13,
+                                             textvariable=self.inspection, values=INSPECTIONS)
+                self.selector.pack(side="right", padx=4)
+                self.selector.bind("<<ComboboxSelected>>", self._inspect)
             if page == self.rotor:
                 self.focus_head = ttk.Button(toolbar, text="Head detail", command=self.head_detail)
                 self.focus_head.pack(side="right", padx=3)
@@ -163,7 +178,7 @@ class SwashplateEditor(ttk.Frame):
         self.fill_number("blade_count", project.blade_count if project.blade_count > 1 else None)
         self.fill_number("root_offset_mm", project.root_offset_mm or None)
         self.fill_number("drop_mm", mount.drop_mm if mount else None)
-        default = TWO_BLADE if project.blade_count <= 2 else THREE_BLADE
+        default = CYCLIC_HEAD if project.blade_count <= 2 else THREE_BLADE
         self.fill_plate(mount.plate if mount else default)
         self.saved_mount = self.mount_text()
         for key, var in self.values.items():
@@ -173,6 +188,10 @@ class SwashplateEditor(ttk.Frame):
     @property
     def viewport(self):
         return self.views[self.rotor if self.tabs.select() == str(self.rotor) else self.design]
+
+    def _inspect(self, _event=None):
+        self._fitted.discard(self.views[self.design])
+        self.refresh()
 
     def _preview(self, *geometry):
         view = self.viewport
@@ -228,6 +247,12 @@ class SwashplateEditor(ttk.Frame):
         self.kind = type(plate) if plate else Swashplate
         for form in self.forms.values():
             form.grid_remove()
+        self.inspection.set(INSPECTIONS[0])
+        self.selector.configure(state="readonly" if isinstance(plate, LinkedPlate) else "disabled")
+        if isinstance(plate, CyclicHead):
+            self.cyclic_form.grid(row=15, columnspan=3, sticky="ew")
+        else:
+            self.cyclic_form.grid_remove()
         if isinstance(plate, TwoBladeHead):
             self.servo_form.grid(row=14, columnspan=3, sticky="ew")
         else:
@@ -251,8 +276,12 @@ class SwashplateEditor(ttk.Frame):
             offset = self.original.root_offset_mm
             self.fill_number("root_offset_mm", offset if restore else max(offset, 42))
             self.fill_number("drop_mm", mounted.drop_mm if restore else plate.suggested_drop)
-            self.hardware_note.set("Uses the current hub and grips." if self.original.hardware else
-                                   "Applying this head adds hub and grip hardware with a bore matching the gimbal bore.")
+            if isinstance(plate, CyclicHead):
+                self.hardware_note.set("Two separate grips share a spindle yoke. "
+                                       "Edit grip and pin dimensions in Blade design > Hardware.")
+            else:
+                self.hardware_note.set("Uses the current hub and grips." if self.original.hardware else
+                                       "Applying this head adds hub and grip hardware with a bore matching the gimbal bore.")
         else:
             self.hardware_note.set("Hub and grip hardware is optional for custom rings.")
             if not self.original.swashplate:
@@ -332,8 +361,16 @@ class SwashplateEditor(ttk.Frame):
                 self.focus_head.configure(state="normal")
                 self.note.set(f"{rotor.blade_count} blades with {plate.name}")
             else:
-                self._preview(*preview_plate(plate))
-                if isinstance(plate, TwoBladeHead):
+                if isinstance(plate, LinkedPlate):
+                    parts = inspect_parts(layout(plate), self.inspection.get())
+                    self._preview(*preview(parts))
+                else:
+                    self._preview(*preview_plate(plate))
+                if self.inspection.get() != INSPECTIONS[0]:
+                    self.note.set(f"{self.inspection.get()} only  /  STEP includes the full head")
+                elif isinstance(plate, CyclicHead):
+                    self.note.set("Two pitch links  /  Three servos at 120 degrees  /  Neutral pose")
+                elif isinstance(plate, TwoBladeHead):
                     self.note.set("Two pitch links, twin drive scissors and three servo arms at neutral")
                 elif isinstance(plate, GuidedPlate):
                     self.note.set("Stationary base with three lower ball mounts and a two-post guide")

@@ -118,7 +118,7 @@ Open **CAD & manufacturing** and choose a **Design packages** entry for OpenVSP,
 
 OpenVSP/nTop/NVIDIA runtimes are optional and are not launched by package export. Representative native OpenVSP geometry and nTop profile imports have been checked; direct OpenVSP Python-binding loading, full nTop blade reconstruction and live NVIDIA conversion remain unvalidated. See the [acceptance record](docs/INTEGRATION_ACCEPTANCE.md). The manufacturing package provides a rectangular stock envelope and sampled construction profiles; molds, fixtures, dimensioned drawings and CAM remain future work. No third-party rotor CAD assets are bundled.
 
-Use **Swashplate > Two-blade servo head** for the [detailed neutral assembly](docs/SWASHPLATE.md) with three servo envelopes and twin drive scissors.
+Open the [two-blade rotor example](samples/two-blade-cyclic-head.katana) or choose **Swashplate > Two-blade cyclic head** for the [three-servo assembly](docs/SWASHPLATE.md). Use the **Full head** selector to isolate the ring stack, pitch drive or servo bank.
 
 Use **Stations > Edit planform and tip** for edge coordinates, smooth distributions and angled tips. Use **Blade > Spanwise airfoils and camber** for embedded airfoil keyframes. Blade controls also provide helicopter blade count, root offset, precone, azimuth and section twist-axis placement. Open `samples/swept-tip-rotor.katana` for a combined example. Use **Blade design > Hardware** in the right inspector to edit hub, grip and pin dimensions alongside the model. These inputs share the blade's validation and undo history. Helicopter assemblies can include checked hub/fork/pin hardware; operating collective is captured in STEP and CFD exports. See [design controls and remaining roadmap](docs/DESIGN_UPGRADES.md).
 
