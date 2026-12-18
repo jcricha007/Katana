@@ -64,9 +64,25 @@ def build(occ, project, sections, leading, finite_te):
                               for axis, v in enumerate(zip(*column)))))
                    for column in zip(*rows)]
         tags = [occ.addPoint(*p) for row in zip(*columns) for p in row]
-        faces.append(occ.addBSplineSurface(tags, width, degreeU=du, degreeV=degree,
-            knotsU=ku, multiplicitiesU=mu, knotsV=r,
-            multiplicitiesV=[degree+1]+[degree]*(len(r)-2)+[degree+1]))
+        if project.shoulder_radius_mm:
+            # Isolate the root strip so that the shoulder cutters trim a local
+            # ruled face. Match its spanwise derivative at the first smooth knot.
+            end = degree*width
+            faces.append(occ.addBSplineSurface(tags[:width]+tags[end:end+width], width, degreeU=du, degreeV=1,
+                knotsU=ku, multiplicitiesU=mu))
+            skin = tags[end:]
+            if len(r) > 2:
+                for i,(a,b) in enumerate(zip(rows[0],rows[1])):
+                    for j in range(1, 3 if degree == 5 else 2):
+                        t = j*(r[2]-r[1])/(degree*(r[1]-r[0]))
+                        skin[j*width+i] = occ.addPoint(*(v+t*(v-u) for u,v in zip(a,b)))
+                faces.append(occ.addBSplineSurface(skin, width, degreeU=du, degreeV=degree,
+                    knotsU=ku, multiplicitiesU=mu, knotsV=r[1:],
+                    multiplicitiesV=[degree+1]+[degree]*(len(r)-3)+[degree+1]))
+        else:
+            faces.append(occ.addBSplineSurface(tags, width, degreeU=du, degreeV=degree,
+                knotsU=ku, multiplicitiesU=mu, knotsV=r,
+                multiplicitiesV=[degree+1]+[degree]*(len(r)-2)+[degree+1]))
         for cap, edge in zip(caps, (tags[:width],tags[-width:])):
             cap.append(occ.addBSpline(edge, degree=du, knots=ku, multiplicities=mu))
     for cap in caps:

@@ -157,6 +157,21 @@ class BladeDesign(unittest.TestCase):
 
 @unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "Tooling required")
 class BladeCAD(unittest.TestCase):
+    def test_twisted_root_strip_and_smooth_lofts(self):
+        from katana_app.tooling import read_single_step
+        with tempfile.TemporaryDirectory() as tmp:
+            for preset in ("rc-heli-blade", "curved-swept-blade"):
+                base = Project.default(preset)
+                stations = tuple(replace(s,twist_deg=6) if i<2 else s for i,s in enumerate(base.stations))
+                for mode in ("ruled","C1","C2"):
+                    p = replace(base,stations=stations,loft_mode=mode,shoulder_radius_mm=1)
+                    path = Path(tmp)/(preset+mode+".step")
+                    with self.subTest(preset=preset,mode=mode):
+                        report = export_step(p,path)
+                        self.assertEqual(bool(report["root_strip"]),mode!="ruled")
+                        solid = read_single_step(path)
+                        self.assertGreaterEqual(sum(f.geomType()=="CYLINDER" for f in solid.Faces()),3)
+
     def test_toroidal_and_mirrored_step(self):
         from katana_app.model import OperatingPoint
         from katana_app.tooling import ToolOptions
