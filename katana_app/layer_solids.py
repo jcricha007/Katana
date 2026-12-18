@@ -13,7 +13,20 @@ def fraction(ply, r, taper, root):
                        (ply.end-r)/taper if ply.end < 1 else 1.))
 
 
-def interfaces(project, length):
+def depth_factors(points, depth):
+    """Project section depths onto the sampled outer surface normals."""
+    import numpy as np
+    span = np.gradient(points, axis=0)
+    chord = np.gradient(points, axis=1)
+    normal = np.cross(span, chord)
+    den = np.linalg.norm(normal,axis=2)*np.linalg.norm(depth,axis=2)
+    projection = np.abs((normal*depth).sum(axis=2))
+    cosine = np.divide(projection,den,out=np.ones_like(den),where=den>1.e-12)
+    # Limit grazing corrections to avoid a singular offset at a sharp edge.
+    return 1/np.clip(cosine,.5,1.)
+
+
+def interfaces(project, length, normal=False):
     """Build all boundaries on one span grid in blade coordinates."""
     import numpy as np
     radii = [s.radius_fraction for s in effective_stations(project)]
@@ -34,6 +47,9 @@ def interfaces(project, length):
             raise ValueError("Use paired upper and lower samples with a finite trailing edge.")
     rows = np.asarray(sample_sections(project))
     mid = rows.shape[1]//2
+    outer,inner = rows[:,:mid+1],rows[:,:mid-1:-1]
+    factors = [depth_factors(surface,inner-outer) if normal else np.ones(outer.shape[:2])
+               for surface in (outer,inner)]
     bodies = {"core":[]}
     clipped = 0
     previous = None
@@ -48,21 +64,23 @@ def interfaces(project, length):
         gap = lower-upper
         height = np.linalg.norm(gap, axis=1)
         thickness = [p.thickness_mm*fraction(p,r,taper,root) for p in project.layers]
-        total = sum(h*(2 if p.side == "both" else 1) for p,h in zip(project.layers,thickness))
-        if min(height[:-1]) <= 1.e-6 or total >= max(height):
+        up,down = ((1-t)*f[i-1]+t*f[i] for f in factors)
+        total = sum(h*((up if p.side != "lower" else 0)+(down if p.side != "upper" else 0))
+                    for p,h in zip(project.layers,thickness))
+        if min(height[:-1]) <= 1.e-6 or total[height.argmax()] >= max(height):
             raise ValueError("No clearance for the core at this section.")
         # Reserve 15% of local section depth for the core at thin edges.
-        clipped += int(np.sum(height[:-1]*.85 < total))
-        direction = gap/np.maximum(height, max(total/.85,1.e-9))[:,None]
+        clipped += int(np.sum(height[:-1]*.85 < total[:-1]))
+        direction = gap/np.maximum(height, np.maximum(total/.85,1.e-9))[:,None]
         for n,(p,h) in enumerate(zip(project.layers, thickness),1):
             if not p.start <= r <= p.end:
                 continue
             if p.side != "lower":
-                inner = upper + h*direction
+                inner = upper + h*up[:,None]*direction
                 bodies.setdefault(f"ply-{n:02}-upper",[]).append((upper,inner))
                 upper = inner
             if p.side != "upper":
-                inner = lower - h*direction
+                inner = lower - h*down[:,None]*direction
                 bodies.setdefault(f"ply-{n:02}-lower",[]).append((lower,inner))
                 lower = inner
         bodies["core"].append((upper,lower))
@@ -93,29 +111,36 @@ def enclose(rows, name):
 def make_layers(stage, part, options, record, plane, project):
     if not project.layers or project.loft_mode != "ruled" or project.root_fillet_mm or project.shoulder_radius_mm:
         raise ValueError("Select a ruled layered blade without fillets.")
-    bodies, clipped = interfaces(project, options.drop_length_mm)
+    normal = record["operation"] == "layer-normal"
+    bodies, clipped = interfaces(project, options.drop_length_mm, normal)
     cq = kernel()
     box = bounds(part)
     bore = cq.Solid.makeCylinder(project.bore_diameter_mm/2, box[5]-box[2]+2,
                                  (0,project.root_bore_offset_mm,box[2]-1))
-    gross = write_schedule(stage, project, part.Volume())
+    net = part.Volume(1.e-8)
+    record["solids"]["finished-blade.step"]["volume_mm3"] = net
+    gross = write_schedule(stage, project, net)
     mass = volume = 0.
     for name, rows in bodies.items():
         shape = single(enclose(rows,name).cut(bore),name)
-        measured = checked_step(stage,name,shape.transformShape(plane.rG),record)
+        checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
         item = record["solids"][name+".step"]
         if name == "core":
             item.update(material=project.fill_material or "unassigned void",density_kg_m3=project.fill_density_kg_m3)
         else:
             ply = project.layers[int(name.split("-")[1])-1]
             item.update(material=ply.material,density_kg_m3=ply.density_kg_m3, angle_deg=ply.angle_deg)
-        item["mass_g"] = measured.Volume()*item["density_kg_m3"]*1.e-6
+            item["ply"] = ply.record()
+        item["mass_g"] = item["volume_mm3"]*item["density_kg_m3"]*1.e-6
         mass += item["mass_g"]
-        volume += measured.Volume()
-    error = abs(volume/part.Volume()-1)
+        volume += item["volume_mm3"]
+    error = abs(volume/net-1)
     if not math.isfinite(error) or error > .01:
         raise ValueError(f"Layer volume differs from finished STEP by {error:.3%}.")
     record["laminate"] = dict(volume_error=error, measured_mass_g=mass, nominal_mass_g=gross["blade_mass_g"],
                               compressed_samples=clipped, method="Depth along matched section pairs, tapered drops, "
                               "15% depth reserved for core. Edge thinning is illustrative. No drape or fit certification.")
     record["status"] = "Layer study - inspect edge thinning and mass comparison"
+    if normal:
+        record["laminate"].update(method="Local outer normal projection, capped at twice nominal depth. "
+                                   "15% depth reserved for core. No drape or fit certification.")

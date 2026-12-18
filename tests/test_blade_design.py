@@ -55,6 +55,18 @@ class BladeDesign(unittest.TestCase):
         self.assertAlmostEqual(report["layers"][0]["mass_g"], report["layers"][0]["area_mm2"]*.12*.0015)
         self.assertEqual(Document.from_dict(json.loads(json.dumps(Document(p).to_dict()))).project, p)
 
+    def test_lamina_source_and_constants(self):
+        ply = Ply("Test",1450,.12,source="Coupon series",revision="R1",e1_gpa=110,
+                  e2_gpa=7.5,g12_gpa=4.5,nu12=.27)
+        p = replace(Project.default(),layers=(ply,))
+        q = replace(p,layers=(replace(ply,revision="R2"),))
+        self.assertNotEqual(p.material_hash(),q.material_hash())
+        self.assertEqual(p.geometry_hash(),q.geometry_hash())
+        self.assertEqual(Document.from_dict(Document(p).to_dict()).project,p)
+        for change in (dict(revision=""),dict(e2_gpa=None),dict(g12_gpa=-1),dict(e1_gpa=.01)):
+            with self.assertRaises(ValueError):
+                replace(ply,**change)
+
     def test_stack_and_hub_guards(self):
         for bad in (dict(fill_material="core"), dict(fill_density_kg_m3=20),
                     dict(layers=(Ply("weave", 1500, 1.5),)), dict(boss_radius_mm=3),
@@ -111,6 +123,8 @@ class BladeDesign(unittest.TestCase):
             for k, v in dict(material="Demo", density_kg_m3="1550", thickness_mm=".003",
                              angle_deg="45", start=".1").items():
                 dialog.values[k].set(v)
+            dialog.props["source"].set("Example")
+            dialog.props["revision"].set("A")
             self.assertTrue(dialog.modify("add"), dialog.error.get())
             preview = dialog.view_ply()
             root.update()
@@ -119,6 +133,7 @@ class BladeDesign(unittest.TestCase):
             dialog.apply()
             root.update()
             self.assertAlmostEqual(app.document.project.layers[0].thickness_mm, .0762)
+            self.assertEqual(app.document.project.layers[0].source, "Example")
             self.assertEqual(app.document.project.fill_material, "Bulk")
             dialog = app.open_shape_editor()
             dialog.values["pitch"].set("2")

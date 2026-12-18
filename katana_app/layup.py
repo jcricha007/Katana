@@ -2,6 +2,8 @@
 from dataclasses import dataclass, asdict
 import math
 
+PROPERTIES = ("source", "revision", "e1_gpa", "e2_gpa", "g12_gpa", "nu12")
+
 
 @dataclass(frozen=True)
 class Ply:
@@ -12,6 +14,19 @@ class Ply:
     start: float = 0
     end: float = 1
     side: str = "both"
+    source: str = ""
+    revision: str = ""
+    e1_gpa: float | None = None
+    e2_gpa: float | None = None
+    g12_gpa: float | None = None
+    nu12: float | None = None
+
+    def record(self):
+        data = asdict(self)
+        if not self.source:
+            for key in PROPERTIES:
+                data.pop(key)
+        return data
 
     def __post_init__(self):
         from .model import finite
@@ -26,6 +41,20 @@ class Ply:
         finite(self.end, "Outboard fraction", 0, 1)
         if self.end <= self.start or self.side not in ("both", "upper", "lower"):
             raise ValueError("Select a skin and a positive span interval.")
+        for text in (self.source, self.revision):
+            if not isinstance(text,str) or (text and (not text.strip() or not text.isprintable()
+                    or text.lstrip()[0] in "=+-@" or len(text)>160)):
+                raise ValueError("Use printable source and revision identifiers.")
+        if bool(self.source) != bool(self.revision):
+            raise ValueError("Enter source and revision together.")
+        if any(getattr(self,k) is not None for k in PROPERTIES[2:]):
+            if not self.source:
+                raise ValueError("Record a source and revision for elastic properties.")
+            for key in PROPERTIES[2:5]:
+                finite(getattr(self,key), key, .000001, 10000.)
+            finite(self.nu12,"Major Poisson ratio", -1., 1.)
+            if self.nu12**2*self.e2_gpa >= self.e1_gpa:
+                raise ValueError("Inconsistent in-plane elastic constants.")
 
 
 def validate(project):

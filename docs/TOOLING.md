@@ -4,7 +4,11 @@
 
 Open the [layered blade](../samples/layered-swept.katana), choose **Ply and core STEP study** (`layer-solids`) and set the drop length. Each internal ply boundary ramps to zero over this span. The stack follows paired upper and lower coordinates on a ruled blade with a finite trailing edge and no fillets. Each side receives its own STEP file. The core represents the remaining space and has zero mass if unassigned.
 
-Read the manifest alongside layers.csv. The CSV uses gross area and nominal thickness. The manifest multiplies each reopened solid volume by cured density after drilling. The example gives 11.59 g versus 11.95 g nominal with a 6 mm taper. These values use illustrative materials. At thin sections the algorithm proportionally reduces the stack to reserve 15% of local depth for core. Inspect compressed sample counts before drawing conclusions. This is a depth-based approximation. Summed volume must agree within 1% but cannot prove absence of local gaps, overlaps or drape problems.
+Read the manifest alongside layers.csv. The CSV uses gross area and nominal thickness. The manifest multiplies each reopened solid volume by cured density after drilling. The example gives 11.30 g with a 6 mm taper after adaptive integration of individual trimmed solids. This supersedes the earlier 11.59 g estimate. These values use illustrative materials. At thin sections the algorithm proportionally reduces the stack to reserve 15% of local depth for core. Inspect compressed sample counts before drawing conclusions. Summed volume must agree within 1% but cannot prove absence of local gaps, overlaps or drape problems.
+
+**Normal thickness ply STEP study** (`layer-normal`) estimates upper and lower surface normals from the span and chord samples. Depth along the matched section direction increases by the reciprocal absolute projection onto the local normal, limited to twice the nominal thickness before edge thinning. It gives 11.42 g on the same blade. This first-order correction still uses the outer normal for buried plies.
+
+In the layer editor enter a source and revision together. Optional in-plane constants are longitudinal E1, transverse E2 and shear G12 in GPa plus dimensionless major Poisson ratio. All four are required together if any is set. Values travel with the ply, CSV and STEP manifest. Changing the source or properties changes the material identity while leaving the outer geometry identity intact. No strength or load prediction is made.
 
 ## Nonplanar STEP study
 

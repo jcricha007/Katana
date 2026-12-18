@@ -340,7 +340,7 @@ class Project:
                                for i in range(self.bolt_count)))
 
     def material_hash(self):
-        return fingerprint(dict(layers=[asdict(p) for p in self.layers],
+        return fingerprint(dict(layers=[p.record() for p in self.layers],
                                 fill=self.fill_material, density_kg_m3=self.fill_density_kg_m3))
 
     @classmethod
@@ -378,7 +378,7 @@ class Project:
 
     def to_dict(self):
         data=asdict(self)
-        data["layers"] = [asdict(p) for p in self.layers]
+        data["layers"] = [p.record() for p in self.layers]
         data["stations"]=[s.to_dict() for s in self.stations]
         data["airfoil"]=self.airfoil.to_dict()
         return data
