@@ -21,6 +21,7 @@ class ToolOptions:
     pin_mm: float = 5.
     fit_mm: float = .1
     tolerance_mm: float = .1
+    split_offset_mm: float = .018
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -28,6 +29,7 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "split_offset_mm": ("Parting surface Z offset", -5, 5),
     "tolerance_mm": ("Proposed linear tolerance", .001, 5),
     "flange_mm": ("Parting flange width", 6, 150),
     "wall_mm": ("Backing thickness", 3, 100),
@@ -194,6 +196,11 @@ def make_mold(stage, part, options, record, plane, project):
         limitations="No shrinkage, draft compensation, vents or casting process allowance.")
 
 
+def make_study(*args):
+    from .mold_study import make_study as generate
+    generate(*args)
+
+
 def make_conformal(*args):
     from .conformal import make_conformal as generate
     generate(*args)
@@ -216,7 +223,7 @@ def make_release(*args):
 
 OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
-              "fixture": make_fixture}
+              "fixture": make_fixture, "mold-study": make_study}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -237,6 +244,8 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         release = operation.startswith("release")
         identity = dict(operation=operation, revision=2 if release else 1, geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=asdict(options))
+        if operation != "mold-study":
+            identity["options"].pop("split_offset_mm")
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()
         plane = frame(project, operating)
@@ -261,5 +270,5 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
             from .release import verify_release
             verify_release(stage)
         _publish_directory(stage, dest)
-    return dict(output=str(dest),package_hash=record["package_hash"],geometry_hash=identity["geometry_hash"],
+    return dict(output=str(dest),status=record["status"],package_hash=record["package_hash"],geometry_hash=identity["geometry_hash"],
                 cad_pose_hash=identity["cad_pose_hash"],units="mm")

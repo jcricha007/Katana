@@ -1,5 +1,11 @@
 # Blade tooling and manufacturing review
 
+## Nonplanar STEP study
+
+Choose **Nonplanar STEP study** or use `mold-study` on a single blade. Set the parting offset along local Z. Two spline rails following the twist stations define a shared ruled flange. The blade is subtracted from drilled stock before splitting. The two STEP halves and nominal removable core are editable boundary solids without a feature history.
+
+Check READ-ME-FIRST.txt. The swept starter is on **HOLD**. With the default offset, the upper half overlaps about 1.10 mm³ at 5% travel. Both halves reopen and match the cavity volume within 0.5%, which alone cannot establish release. The manifest records local bounds at four signed pulls per half. The CSV measures distances from selected blade edge midpoints to the nearest mold shell. These samples cannot bound the full surface error or rule out intermediate interference. This command is separate from all release packages.
+
 Install with Python 3.12 and pip install ".[tooling]" or use the Windows launcher. CAD-only installs retain the earlier manufacturing command. Select one helicopter blade with grip hardware disabled. The project stays editable. Tool dimensions are independent of the design, shown in the current display units and captured in millimetres.
 
 ## Try the two routes

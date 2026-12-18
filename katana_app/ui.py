@@ -74,6 +74,8 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.caption, keys = TOOL_PACKAGES[kind]
         self.FIELDS = [(k, *DIMENSIONS[k]) for k in keys]
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
+        if kind == "mold-study":
+            self.note = "Study only. STEP halves may have undercuts. Check READ-ME-FIRST.txt and the pull report."
         super().__init__(parent, units, options or ToolOptions())
 
 
@@ -1057,7 +1059,8 @@ class KatanaWindow(ttk.Frame):
                         destination = result.get("output") or result.get("path") or result.get("directory") or "Selected destination"
                         self.export_details.set(f"Export complete\n{destination}\nGeometry revision: {self._job_sources.get(event.get('id'), '')[:12]}")
                         kind = event.get("kind")
-                        self.status.set("Swashplate STEP verified and saved" if kind == "plate-step" else
+                        self.status.set(result["status"] if kind == "mold-study" else
+                                        "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else
                                         "CFD handoff created")
