@@ -71,7 +71,7 @@ class PlanformEditor(tk.Toplevel):
         self.tip_end = tk.StringVar(value=str(self.project.tip_shape.end_scale if self.project.tip_shape else max(.02,min(.5,.11/self.project.stations[-1].chord_mm))))
         self.custom_tip_points = self.project.tip_shape.custom_points if self.project.tip_shape else ()
         ttk.Label(panel, text="Tip termination (rake must be zero)").pack(anchor="w", pady=(8,3))
-        ttk.Combobox(panel, textvariable=self.tip_mode, values=("flat", "rounded", "custom"), state="readonly").pack(fill="x")
+        ttk.Combobox(panel, textvariable=self.tip_mode, values=("flat", "rounded", "smooth", "custom"), state="readonly").pack(fill="x")
         for label, var in ((f"Tip length ({unit})", self.tip_length), ("Closing chord scale", self.tip_end)):
             row = ttk.Frame(panel); row.pack(fill="x", pady=3)
             ttk.Label(row, text=label).pack(side="left")

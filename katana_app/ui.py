@@ -207,7 +207,7 @@ class KatanaWindow(ttk.Frame):
     """Native desktop editor with an explicit accepted-model/draft boundary."""
 
     LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm",
-                     "root_bore_offset_mm", "root_offset_mm", "root_fillet_mm",
+                     "root_bore_offset_mm", "root_offset_mm", "root_fillet_mm", "shoulder_radius_mm",
                      "boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm")
     STATION_LENGTHS = ("chord_mm", "sweep_mm", "dihedral_mm")
     STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
@@ -441,6 +441,7 @@ class KatanaWindow(ttk.Frame):
             self._field(page, key, label)
         ttk.Button(page, text="Hub and grip hardware...", command=self.open_hardware_editor).pack(fill="x", pady=6)
         self._field(page, "root_fillet_mm", "Root fillet radius")
+        self._field(page, "shoulder_radius_mm", "Heli shoulder radius (plan view)")
         self.blend_note = tk.StringVar()
         ttk.Label(page, textvariable=self.blend_note, style="Muted.TLabel", wraplength=310).pack(fill="x")
         self.prop_panel = ttk.Frame(page)

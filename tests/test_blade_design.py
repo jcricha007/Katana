@@ -25,6 +25,25 @@ def layered():
 
 
 class BladeDesign(unittest.TestCase):
+    @unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "CAD required")
+    def test_shoulder_step_and_smooth_tip(self):
+        from katana_app.tips import TipShape
+        from katana_app.tooling import read_single_step
+        tip = TipShape("smooth")
+        self.assertAlmostEqual(tip.rows()[-1][1], tip.end_scale)
+        self.assertAlmostEqual(tip.rows()[6][1], .51)
+        with tempfile.TemporaryDirectory() as folder:
+            for p in (replace(Project.default(), tip_shape=tip, shoulder_radius_mm=2),
+                      replace(Project.default("curved-swept-blade"), shoulder_radius_mm=1)):
+                path = Path(folder)/(p.name+".step")
+                report = export_step(p,path)
+                self.assertIn("closed shells", report["fillet_readback"])
+                part = read_single_step(path)
+                self.assertGreaterEqual(sum(f.geomType()=="CYLINDER" for f in part.Faces()),3)
+                self.assertEqual(Document.from_dict(Document(p).to_dict()).project,p)
+        with self.assertRaises(ValueError):
+            replace(Project.default(), shoulder_radius_mm=7)
+
     def test_material_identity_and_units(self):
         p = layered()
         q = replace(p, layers=p.layers[::-1])

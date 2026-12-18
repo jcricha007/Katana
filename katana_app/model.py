@@ -219,6 +219,7 @@ class Project:
     bolt_pcd_mm: float = 0
     bolt_diameter_mm: float = 0
     bolt_phase_deg: float = 0
+    shoulder_radius_mm: float = 0
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -237,6 +238,12 @@ class Project:
             raise ValueError("Choose ruled, C1 or C2 loft continuity.")
         finite(self.tangent_scale, "Loft tangent scale", 0, 1)
         finite(self.root_fillet_mm, "Root fillet", 0, 20)
+        finite(self.shoulder_radius_mm, "Shoulder radius", 0, 100)
+        if self.shoulder_radius_mm:
+            if self.family != "rc-heli-blade" or self.loft_mode != "ruled" or self.blade_count != 1 or self.hardware:
+                raise ValueError("Shoulder rounds require a single ruled helicopter blade without hardware.")
+            if self.shoulder_radius_mm >= self.root_bore_offset_mm-self.bore_diameter_mm/2:
+                raise ValueError("Shoulder rounds must stay inboard of the bore.")
         for key in ("boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm"):
             finite(getattr(self, key), key, 0, 500)
         finite(self.bolt_phase_deg, "Bolt phase", -360, 360)
@@ -413,7 +420,7 @@ class Project:
         data.pop("layers")
         data.pop("fill_material")
         data.pop("fill_density_kg_m3")
-        for key in ("boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
+        for key in ("shoulder_radius_mm", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
                     "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
             if data[key] == self.__dataclass_fields__[key].default:
                 data.pop(key)
