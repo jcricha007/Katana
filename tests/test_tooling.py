@@ -31,6 +31,14 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.run_tool("blank")
 
+    def test_swept_drill_guide(self):
+        self.project = Project.default("curved-swept-blade")
+        report = self.run_tool("fixture")
+        self.assertEqual(report["fixture"]["guide_center_xy_mm"], [0,self.project.root_bore_offset_mm])
+        self.assertAlmostEqual(report["fixture"]["guide_diameter_mm"], self.project.bore_diameter_mm+.1)
+        self.assertIn("tabbed-carrier.step",report["solids"])
+        self.assertIn("drill-guide.step",report["solids"])
+
     def test_split_mold(self):
         report = self.run_tool("mold")
         self.assertEqual(len(report["mold"]["alignment_xy_mm"]),3)
