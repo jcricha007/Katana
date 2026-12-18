@@ -5,3 +5,13 @@ Open Stations > Edit planform and tip. Edge circles resize chord while holding t
 Spanwise transitions control section sampling. CAD loft continuity separately controls the surface through those samples. Ruled retains the historical STEP path and geometry identity. C1 uses cubic Hermite rails with shared first derivatives. C2 uses quintics with shared first derivatives and zero second derivatives at each station. Both limit rail controls to adjacent coordinate ranges and interpolate the sampled section points with cubic chordwise curves. These continuity choices apply along the span inside each skin, excluding the end caps, trailing edge joins, bores and hub intersections. Use Solid preview for the actual skin. The fast wireframe shows the input sections.
 
 Schema 11 stores loft_mode. Older documents open as ruled. Save a new copy for compatibility with older installations.
+
+## Tangency and root fillets in 0.6
+
+**C1/C2 tangent scale** multiplies the bounded chordwise and height derivatives at authored stations. A value of 1 preserves the original loft. Zero flattens those derivatives while leaving the radial parameter regular. Additional interpolation samples keep their own slopes. Ruled mode ignores the scale.
+
+**Blade & hub → Root fillet radius** rounds both mounting-bore rims on helicopter blades. For propellers it blends the root into the cylindrical hub. Zero disables the operation. Use **Solid preview** and a checked STEP export to inspect the result. The fast preview shows section geometry. The local sweep passed at 0.15 mm on the two helicopter presets using C2 and the three propeller presets using ruled lofts. Check each new combination independently. Thin seams and oversized radii can fail.
+
+Filleted STEP export requires the tooling extra. CadQuery checks validity and closed shells on the staged file. Only after that check, reimport permits collapsed, same-vertex OCCT trims shorter than 0.00003 mm, relative volume drift up to 0.00001 and bounds drift up to the larger of 0.0002 mm and span times 0.0000001. These are file exchange checks. Original tolerances remain in effect for unfilleted models.
+
+For highly subdivided smooth skins the integration domain may change after trimming. When mass subtraction cannot resolve a helicopter bore, the exporter checks for a cylindrical wall and an empty axis. Recheck the bore location and fit in the receiver.

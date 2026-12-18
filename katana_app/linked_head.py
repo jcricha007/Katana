@@ -40,18 +40,22 @@ class Part:
     cuts: list = field(default_factory=list)
 
 
-def part_names(paired):
+def part_names(paired, guided=False):
     names = ["Mast", "Gimbal ball", "Rotating plate and pitch balls", "Stationary plate and control balls",
              "Bearing envelope"]
     for i in range(1, 4):
         names.extend([f"Pitch link {i}", f"Control link {i}"])
         if paired:
             names.append(f"Pitch horn {i}")
-    return (*names, "Drive collar", "Lower scissor", "Upper scissor", "Plate pivot", "Knee pivot", "Collar pivot")
+    names.extend(("Drive collar", "Lower scissor", "Upper scissor", "Plate pivot", "Knee pivot", "Collar pivot"))
+    if guided:
+        names.append("Control base and anti-rotation guide")
+    return tuple(names)
 
 
 def layout(plate, drop=0, azimuth=0, project=None, collective=0):
     """Describe the plate-centered assembly or its placement under the active hub."""
+    from .swashplate import GuidedPlate
     p = plate
     parts = []
     high, low = -drop + p.spacing_mm / 2, -drop - p.spacing_mm / 2
@@ -173,6 +177,30 @@ def layout(plate, drop=0, azimuth=0, project=None, collective=0):
     for label, point in (("Plate pivot", bottom), ("Knee pivot", knee), ("Collar pivot", top)):
         pin = part(label)
         pin.solids.extend([across(drive, *point, 7.6, 1.3), across(drive, *point, .8, 2.2, 3.7)])
+    if isinstance(p, GuidedPlate):
+        # All features below stay in the stationary frame, including the fork
+        # on either side of the 6 mm anti-rotation pickup.
+        base = part("Control base and anti-rotation guide")
+        eye_z = low - p.lower_link_mm
+        deck = eye_z - 9
+        floor = deck - p.base_thickness_mm
+        control_r = p.servo_pcd_mm / 2
+        post_r = control_r + 7
+        base.solids.append(axial(floor, deck, post_r + 5))
+        base.cuts.append(axial(floor - 1, deck + 1, outer - 3))
+        for i in range(3):
+            angle = p.servo_phase_deg + 120 * i
+            eye = radial(angle, control_r, eye_z)
+            shoulder = radial(angle, post_r, eye_z)
+            base.solids.extend([
+                Cylinder(radial(angle, post_r, deck - 1), radial(angle, post_r, eye_z + 2), 2.5),
+                Cylinder(shoulder, eye, 1.25), Ball(eye, ball)])
+            base.cuts.append(Cylinder(radial(angle + 30, post_r, floor - 1),
+                                      radial(angle + 30, post_r, deck + 1), 1.75))
+        for direction in (-1, 1):
+            lateral = direction * (3 + p.guide_gap_mm + 2)
+            base.solids.append(Cylinder(radial(stop, outer + 5, deck - 1, lateral),
+                                        radial(stop, outer + 5, low + 4, lateral), 2))
     return parts
 
 

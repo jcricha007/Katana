@@ -6,9 +6,11 @@ RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","to
 TOOL_PACKAGES = {
     "release": ("Manufacturing review package", RELEASE_FIELDS),
     "release-mold": ("Manufacturing review with mold", RELEASE_FIELDS+("flange_mm",)),
+    "release-conformal": ("Manufacturing review with nonplanar mold", RELEASE_FIELDS+("flange_mm",)),
     "drawing": ("Dimensioned drawing and sections", ("tolerance_mm",)),
     "fixture": ("Carrier and drill jig", ("allowance_mm", "raw_margin_mm", "wall_mm", "pin_mm", "fit_mm")),
     "mold": ("Split mold and bore core", ("flange_mm", "wall_mm", "pin_mm", "fit_mm")),
+    "mold-conformal": ("Nonplanar mold meshes and bore core", ("flange_mm", "wall_mm", "pin_mm", "fit_mm")),
     "blank": ("Machining blank and stock", ("allowance_mm", "raw_margin_mm")),
 }
 

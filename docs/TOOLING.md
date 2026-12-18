@@ -25,9 +25,25 @@ Use a fresh destination for each run. In the desktop, select the same operations
 | drawing | A3 PDF/SVG with plan, side and three physical sections. DXF section loops use millimetres at 1:1 with a separate layer for each cut. Sheet X translations are recorded in the manifest. The root cut intersects the through hole. Check the 100 mm bar after printing. |
 | release | Combine blank, fixture, drawings, project snapshot, original construction profiles, hole table, inspection worksheet and BOM. |
 | release-mold | Include the split mold and core as well. Any failed check stops the entire export. |
-| verify-release | Recheck expected filenames, lengths, hashes, geometry and pose against the project snapshot. This detects changes against the included manifest. It is not a digital signature. |
+| verify-release | Recheck the manifest checksum, exact inventory, file sizes and hashes, project geometry and pose. Revision 2 covers setup, drawing, fixture and solid metadata. This detects accidental edits. Anyone able to replace both data and checksums can recompute them. |
+
+Regenerate older review folders from the saved project for full coverage. For a revision 1 archive, `verify-release FOLDER --allow-legacy` checks the original file and project evidence and reports `manifest_verified: false`. This option never bypasses revision 2 checks.
 
 The manifest setup stores the blade-local origin and unit basis in STEP coordinates. All tooling shares the finished pose. Construction profiles are untwisted, unlike the physical cuts. The sheet tolerance is an editable proposal. Copy the inspection worksheet elsewhere before entering measurements. Review materials, stock alternatives, tool access, mold process compensation, inspection criteria and safety before any shop release. No cutting paths are generated.
+
+## Swept-blade mold diagnosis
+
+At the default pose, the curved swept preset fails on the lower half at the first sampled translation, 5% of blade height. The measured setup Z displacement is -0.306 mm and the intersection volume is about 740 cubic millimeters. The intersection bounds extend from setup Y 20.224 to 318.860 mm. These are the limits of the combined interference regions, not proof of continuous contact between them. KATANA reports the first failed sample and discards the staged output. Use the machining review route for this example while the nonplanar split remains open.
+
+## Nonplanar mold review
+
+Use **Nonplanar mold meshes and bore core** for an isolated tool set or **Manufacturing review with nonplanar mold** for the complete package. The equivalent commands are `mold-conformal` and `release-conformal`. The latter includes the [material schedule](BLADE_DESIGN.md) when a blade has assigned materials. The registration dimensions, flange, backing thickness and fit use the same inputs as the planar route.
+
+KATANA tessellates the reopened finished STEP. It projects the triangles onto the setup XY plane and computes lower and upper Z envelopes at shared mesh vertices. The two surfaces share connectivity and coincide outside the sampled footprint. Linear interpolation preserves their vertical ordering within every triangle. This construction supports separation of the mesh halves along setup Z after the core is removed. A projection can bridge an overhang in the actual blade.
+
+Both binary STL meshes are in millimeters in the same captured pose as the finished blade and nominal STEP core. KATANA checks the four hole loops, triangle area, opposing edge pairs, orientation, volume and binary readback. It rejects a relative cavity-volume difference above 0.5% against the completed blade. This is an internal review threshold. It cannot bound local surface error. For the layered swept sample the unposed cavity measured about 26,991 cubic millimeters versus 27,074 for the blade.
+
+Before machining or printing production tooling, inspect local normal deviations, trapped regions on the source solid, core extraction, guide fit, draft, shrinkage and ventilation. The mesh halves are faceted. Editable B-rep halves remain open. The planar STEP route is unchanged.
 
 ## Receiver and distribution checks
 
@@ -37,4 +53,4 @@ On Windows, open SolidWorks, finish sign-in, then run the following from the che
 .\scripts\Check-SolidWorks.ps1 -Python .\.venv\Scripts\python.exe
 ~~~
 
-The optional -PrepareOnly switch compares each original file with itself and records prepared status. It cannot establish a receiver pass. Review any repair prompts independently. For distribution tests, use scripts/Check-Distribution.py with --tooling and either --python or --executable, plus --output pointing to a new folder. The Windows build runs this automatically. A local isolated environment does not establish clean-machine or signed-installer acceptance.
+The optional `-PrepareOnly` switch needs the Python tooling environment and skips SolidWorks interop. It compares each original file with itself and records prepared status. It cannot establish a receiver pass. Review any repair prompts independently. For distribution tests, use scripts/Check-Distribution.py with --tooling and either --python or --executable, plus --output pointing to a new folder. The Windows build runs this automatically. A local isolated environment does not establish clean-machine or signed-installer acceptance.

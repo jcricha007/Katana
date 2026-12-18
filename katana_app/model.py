@@ -9,6 +9,7 @@ from pathlib import Path
 from .reference import ReferenceImage
 from .tips import TipShape
 from .hardware import RotorHardware
+from .layup import Ply
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -17,7 +18,8 @@ from .polars import PolarTable
 
 FAMILIES = ("rc-heli-blade", "fpv-tri-blade")
 PRESET_LABELS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-blade",
-                 "Curved swept blade": "curved-swept-blade"}
+                 "Curved swept blade": "curved-swept-blade", "Two-blade propeller": "prop-twin",
+                 "Swept quad propeller": "prop-quad"}
 PRESETS = tuple(PRESET_LABELS.values())
 GEOMETRY_REVISION = 1
 
@@ -206,6 +208,17 @@ class Project:
     polar_data: PolarTable | None = None
     loft_mode: str = "ruled"
     swashplate: SwashplateMount | None = None
+    layers: tuple[Ply, ...] = ()
+    fill_material: str = ""
+    fill_density_kg_m3: float = 0
+    root_fillet_mm: float = 0
+    tangent_scale: float = 1
+    boss_radius_mm: float = 0
+    boss_height_mm: float = 0
+    bolt_count: int = 0
+    bolt_pcd_mm: float = 0
+    bolt_diameter_mm: float = 0
+    bolt_phase_deg: float = 0
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -222,6 +235,26 @@ class Project:
             finite(getattr(self,key),key.replace("_"," "),low,high)
         if self.loft_mode not in ("ruled", "C1", "C2"):
             raise ValueError("Choose ruled, C1 or C2 loft continuity.")
+        finite(self.tangent_scale, "Loft tangent scale", 0, 1)
+        finite(self.root_fillet_mm, "Root fillet", 0, 20)
+        for key in ("boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm"):
+            finite(getattr(self, key), key, 0, 500)
+        finite(self.bolt_phase_deg, "Bolt phase", -360, 360)
+        if type(self.bolt_count) is not int or self.bolt_count not in (0, *range(2, 13)):
+            raise ValueError("Choose zero or 2 to 12 hub holes.")
+        if self.family != "fpv-tri-blade" and any((self.boss_radius_mm, self.boss_height_mm,
+                self.bolt_count, self.bolt_pcd_mm, self.bolt_diameter_mm, self.bolt_phase_deg)):
+            raise ValueError("Hub boss and bolt pattern apply to propellers only.")
+        if self.boss_height_mm or self.boss_radius_mm:
+            if not self.bore_diameter_mm/2 < self.boss_radius_mm <= self.hub_radius_mm or not self.boss_height_mm:
+                raise ValueError("Give the boss a height and a radius between bore and hub.")
+        if self.bolt_count:
+            d, pcd = self.bolt_diameter_mm, self.bolt_pcd_mm
+            if (d <= 0 or pcd-d <= max(self.bore_diameter_mm, 2*self.boss_radius_mm)
+                    or pcd+d >= 2*self.hub_radius_mm or pcd*math.sin(math.pi/self.bolt_count) <= d):
+                raise ValueError("Bolt holes must clear the bore, boss, hub rim and each other.")
+        elif self.bolt_pcd_mm or self.bolt_diameter_mm or self.bolt_phase_deg:
+            raise ValueError("Set a bolt count or clear all bolt dimensions.")
         if self.planform_interpolation not in ("linear", "smooth"):
             raise ValueError("Planform interpolation must be linear or smooth.")
         if type(self.curve_subdivisions) is not int or not 2 <= self.curve_subdivisions <= 8:
@@ -285,6 +318,20 @@ class Project:
             if not isinstance(self.swashplate, SwashplateMount):
                 raise ValueError("Invalid swashplate mount.")
             self.swashplate.validate(self)
+        from .layup import validate
+        if not isinstance(self.layers, (tuple, list)):
+            raise ValueError("Layers must be an ordered sequence.")
+        object.__setattr__(self, "layers", tuple(self.layers))
+        validate(self)
+
+    def bolt_centers(self):
+        return tuple((-self.bolt_pcd_mm/2*math.sin(a), self.bolt_pcd_mm/2*math.cos(a))
+                     for a in (math.radians(self.bolt_phase_deg + i*360/self.bolt_count)
+                               for i in range(self.bolt_count)))
+
+    def material_hash(self):
+        return fingerprint(dict(layers=[asdict(p) for p in self.layers],
+                                fill=self.fill_material, density_kg_m3=self.fill_density_kg_m3))
 
     @classmethod
     def default(cls,preset="rc-heli-blade"):
@@ -303,6 +350,15 @@ class Project:
                        airfoil_sections=(AirfoilSection(0,parametric_airfoil(0)),
                                          AirfoilSection(.3,parametric_airfoil(.015)),
                                          AirfoilSection(1,parametric_airfoil(0))))
+        if preset in ("prop-twin", "prop-quad"):
+            twin = preset == "prop-twin"
+            return cls(name="Two-blade propeller" if twin else "Swept quad propeller",
+                       family="fpv-tri-blade", blade_count=2 if twin else 4, span_mm=90 if twin else 70,
+                       bore_diameter_mm=5, hub_radius_mm=9, hub_thickness_mm=7,
+                       stations=(Station(.06, 7, .26), Station(.2, 10, .19, 14),
+                                 Station(.5, 14 if twin else 11, .13, 12, 0 if twin else 1.5),
+                                 Station(.82, 10, .11, 8, 1 if twin else 4),
+                                 Station(1, 4, .12, 4, 2 if twin else 8)))
         if preset != "fpv-tri-blade":
             raise ValueError("Unknown preset.")
         return cls(name="FPV tri-blade",family=preset,span_mm=64.75,blade_count=3,
@@ -312,6 +368,7 @@ class Project:
 
     def to_dict(self):
         data=asdict(self)
+        data["layers"] = [asdict(p) for p in self.layers]
         data["stations"]=[s.to_dict() for s in self.stations]
         data["airfoil"]=self.airfoil.to_dict()
         return data
@@ -324,6 +381,7 @@ class Project:
             raise ValueError("Project fields do not match the supported schema.")
         try:
             values=dict(data)
+            values["layers"] = tuple(Ply(**row) for row in values["layers"])
             if values["polar_data"] is not None:
                 values["polar_data"] = PolarTable(**values["polar_data"])
             if values["swashplate"] is not None:
@@ -352,8 +410,16 @@ class Project:
 
     def geometry_hash(self):
         data=self.to_dict()
+        data.pop("layers")
+        data.pop("fill_material")
+        data.pop("fill_density_kg_m3")
+        for key in ("boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
+                    "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
+            if data[key] == self.__dataclass_fields__[key].default:
+                data.pop(key)
         if self.loft_mode == "ruled":
             data.pop("loft_mode")
+            data.pop("tangent_scale", None)
         data.pop("reference_image")
         data.pop("polar_data")
         if self.swashplate is None:

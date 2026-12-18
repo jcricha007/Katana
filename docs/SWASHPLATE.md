@@ -33,6 +33,23 @@ Each main pattern has three positions at 120-degree intervals. Angles start on +
 
 This static model uses simplified arms, socket cuts, a plain mast, a bearing envelope and KATANA grip hardware. The pitch horn posts adapt to the posed grip faces. The lower control eyes are open for an external interface. Servo bodies, the print stand, gears, rack drive, detailed fasteners, internal bearing elements and snap-fit features are excluded. KATANA does not solve cyclic motion, travel, assembly sequence or physical fits. The display geometry has no flight or manufacturing qualification.
 
+## Guided three-blade head
+
+Open [guided-three-blade-head.katana](../samples/guided-three-blade-head.katana) or select **Guided three-blade head** in **Swashplate**. The original linked head remains the default. Choose **Pair with blades**, then **Head detail** to inspect the stationary interfaces. Apply the rotor and use **Solid preview** to check the actual cuts and intersections.
+
+The new preset adds one continuous stationary base. Three outboard posts hold the lower balls at the control eye centers. Two vertical posts flank the 6 mm anti-rotation pickup. Changing control phase turns all five posts together. Changing rotor azimuth leaves them fixed. The component exports 18 solids and the sample rotor exports 28.
+
+| Dimension | Default | Editable range |
+| --- | --- | --- |
+| Base thickness | 5 mm | 3 to 12 mm |
+| Guide gap per side | 0.25 mm | 0.05 to 1.5 mm |
+
+The default clear opening between the two 4 mm guide posts is 6.5 mm. The deck sits 9 mm below the lower eye centers. The mounting circle radius equals half the control circle diameter plus 7 mm. Three 3.5 mm through holes sit 30 degrees ahead of the control posts on that circle. The base extends another 5 mm beyond the mounting circle.
+
+These dimensions are assumptions for a static display. The base fixes the lower ball centers. Servo motion, travel, assembly sequence, tolerances and fit have no physical validation. Use the original open-eye preset for external controls.
+
+Guided components use swashplate format 3. Saved projects use schema 13. This build reads the previous components and projects without adding a base. Save a separate copy if you need to reopen the original in an older build.
+
 ## Custom concentric rings
 
 Select **Custom** or **New** for a blank three-body design. Enter four concentric diameters, from shaft bore to overall diameter, and a common stack height. Each pickup pattern supports 2 to 8 equally spaced through holes. Circle diameters go through the hole centers. The patterns must leave material between holes and at both ring edges.

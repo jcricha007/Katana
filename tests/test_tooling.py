@@ -41,6 +41,36 @@ class ToolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"bom.csv"):
             verify_release(folder)
 
+    def test_manifest_integrity_and_explicit_legacy_check(self):
+        from copy import deepcopy
+        from katana_app.model import fingerprint
+        from katana_app.release import verify_release
+        report = self.run_tool("release")
+        folder = self.root / "release"
+        path = folder / "manifest.json"
+        self.assertTrue(verify_release(folder)["manifest_verified"])
+        for area, key, value in (("setup", "origin", [100, 200, 300]),
+                                 ("fixture", "guide_diameter_mm", 999),
+                                 ("solids", "finished-blade.step", {}),
+                                 ("drawing", "sections", [])):
+            with self.subTest(area=area):
+                changed = deepcopy(report)
+                changed[area][key] = value
+                path.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "checksum"):
+                    verify_release(folder, allow_legacy=True)
+        report.pop("manifest_sha256")
+        path.write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            verify_release(folder)
+        report["revision"] = 1
+        report["package_hash"] = fingerprint({k: report[k] for k in
+            ("operation", "revision", "geometry_hash", "cad_pose_hash", "options")})
+        path.write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "Legacy"):
+            verify_release(folder)
+        self.assertFalse(verify_release(folder, allow_legacy=True)["manifest_verified"])
+
     def test_drawing_uses_finished_sections(self):
         import ezdxf
         import xml.etree.ElementTree as xml
@@ -71,7 +101,7 @@ class ToolTests(unittest.TestCase):
 
     def test_undercut_preserves_destination(self):
         self.project = Project.default("curved-swept-blade")
-        with self.assertRaisesRegex(RuntimeError, "undercut"):
+        with self.assertRaisesRegex(RuntimeError, r"undercut on the (lower|upper) half at \d+% pull .*setup Z.*Overlap .*setup Y"):
             self.run_tool("mold")
         self.assertEqual(list(self.root.iterdir()), [])
 

@@ -9,9 +9,10 @@ import cadquery as cq
 
 
 def inspect(path, diameter):
-    part = cq.importers.importStep(str(path)).val()
-    if not part.isValid() or len(part.Solids()) != 1:
+    roots = cq.importers.importStep(str(path)).vals()
+    if len(roots) != 1 or not roots[0].isValid() or len(roots[0].Solids()) != 1:
         raise ValueError("Expected one valid STEP solid.")
+    part = roots[0].Solids()[0]
     box = part.BoundingBox()
     cylinders = [2*f._geomAdaptor().Cylinder().Radius() for f in part.Faces() if f.geomType()=="CYLINDER"]
     if not any(abs(d-diameter)<.01 for d in cylinders):

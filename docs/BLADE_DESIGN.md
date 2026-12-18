@@ -1,0 +1,50 @@
+# Blade design in KATANA 0.6
+
+Open [layered-swept.katana](../samples/layered-swept.katana) for a curved blade with three example skin entries and a core. Open [quad-hub.katana](../samples/quad-hub.katana) for a swept four-blade propeller with a boss, mounting pattern and root blends. Both projects use illustrative dimensions and materials.
+
+## Shape and pitch
+
+Open **Blade & hub → Shape and pitch controls**. Change the draft and choose **Preview shape**. The preview always starts from the stations present when the window opened. **Apply to stations** commits all station changes as one undo step. The resulting stations remain independently editable.
+
+| Control | Effect |
+| --- | --- |
+| Chord multiplier | Scales every section about its reference axis |
+| Tip chord multiplier | Scales chord progressively from 1 at the first station to the entered factor at the tip |
+| Thickness ratio multiplier | Scales each station's thickness-to-chord ratio |
+| Added tip sweep and rise | Add chordwise and vertical offsets that grow linearly along the modeled span |
+| Twist offset and washout | Add a common angle, then subtract the specified washout progressively toward the tip |
+| Propeller pitch per revolution | A blank entry retains the local angles. An entered length sets each angle to atan2(pitch, 2πr), using hub radius as the minimum r. Offset and washout apply afterward |
+
+The two-, three- and four-blade starting geometries share the propeller model. Edit blade count from 2 to 8. The upper boss grows from the +Z hub face. Set both boss dimensions to zero to remove it. The hole pattern starts on +Y and rotates about +Z with the hub. Specify 2 to 12 holes, circle diameter, hole diameter and phase. Set all four values to zero to remove the pattern. Holes must clear one another, the bore, boss and outer rim.
+
+The section preview shows hole locations and boss outlines. Use **Solid preview** for cut geometry. The [loft guide](LOFT.md) describes root blending and the available surface controls.
+
+## Material and layer workflow
+
+1. Choose **Blade & hub → Materials and layers**. Enter a bulk material or core name and density in kg/m³. Leave both blank to estimate skins only.
+2. Enter a cured ply grade, density, thickness in the display units, fiber angle in degrees from span, start and end radius fractions, and upper, lower or both skins. Select **Add ply**. The first entry lies on the outside. **Both** applies a separate copy to each skin.
+3. Select a row to edit, move or remove it. Choose **Update selected** to commit edited fields to that row. **View ply in 3D** shows the selected outer-surface coverage. The two strip diagrams show relative thickness on each skin and span coverage. They are schematic.
+4. Choose **Update estimate** after changing bulk material. Review the per-blade and repeated mass totals. **Export CSV** saves the current draft schedule. **Apply stack** commits the stack and bulk material to the project. Save the project to persist it.
+
+Supply your own traceable material properties. The example densities are synthetic inputs. A material-only change updates the material and manufacturing package identities while preserving the exterior geometry identity.
+
+### Estimation limits
+
+The editor clips triangulated outer skin strips at each ply boundary. It multiplies gross area by cured thickness and density. It checks combined thickness against interpolated maximum section thickness at stations and ply drops. This screen cannot establish fit at thin edges. Angles record orientation for the schedule. No stiffness, strength or failure analysis is performed.
+
+The editor estimates fill from integrated section areas less skin volume. A single-blade manufacturing review uses finished STEP volume less estimated skin volume. The two estimates can differ due to the bore, loft, fillets and tip cuts. The skin estimate excludes trimming, overlaps, flanges, adhesive and waste. Propeller totals represent repeated modeled blades and exclude the hub and root fusion corrections. A model with no entered material contributes no estimated mass.
+
+The CAD shape remains the blade exterior. This version does not offset individual plies into nested solid bodies. Detailed ply drops, edge closeouts, drape and core boundaries require further modeling.
+
+## Reproduce the example
+
+Use a Python environment with the tooling extra. Choose unused destination folders.
+
+```powershell
+python -m katana_app materials samples/layered-swept.katana
+python -m katana_app release-conformal samples/layered-swept.katana --output swept-review
+python -m katana_app verify-release swept-review
+python -m katana_app export samples/quad-hub.katana --step quad-hub.step
+```
+
+Projects now use schema 14. Earlier projects open without material assignments, boss, bolt holes or root fillets. Default loft tangency and existing exterior geometry hashes are preserved. Keep an older-format copy if you need to return to a previous installation.

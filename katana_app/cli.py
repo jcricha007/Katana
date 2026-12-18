@@ -29,6 +29,8 @@ def main(argv=None):
     sub=parser.add_subparsers(dest="command")
     verify = sub.add_parser("verify-release", help="Verify a manufacturing review folder")
     verify.add_argument("folder", type=Path)
+    verify.add_argument("--allow-legacy", action="store_true",
+                        help="Allow limited revision 1 checks without manifest protection")
     sub.add_parser("desktop-smoke", help="Exercise desktop startup in an isolated state directory")
     sub.add_parser("doctor",help="Report desktop and CAD dependency availability")
     gui=sub.add_parser("gui",help="Open the desktop workbench")
@@ -39,6 +41,8 @@ def main(argv=None):
     sample.add_argument("--units",choices=("mm","in"),default="mm")
     validate=sub.add_parser("validate",help="Validate a saved project")
     validate.add_argument("project",type=Path)
+    materials = sub.add_parser("materials", help="Estimate blade fill and ordered skin quantities")
+    materials.add_argument("project", type=Path)
     export=sub.add_parser("export",help="Generate and independently reimport a STEP solid")
     export.add_argument("project",type=Path)
     export.add_argument("--step",required=True,type=Path)
@@ -76,7 +80,7 @@ def main(argv=None):
     try:
         if args.command == "verify-release":
             from .release import verify_release
-            print(json.dumps(verify_release(args.folder),indent=2))
+            print(json.dumps(verify_release(args.folder, allow_legacy=args.allow_legacy),indent=2))
             return 0
         if args.command=="worker":
             from .jobs import worker_main
@@ -133,7 +137,10 @@ def main(argv=None):
             print(json.dumps(report,indent=2))
             return 0
         doc=Document.open(args.project)
-        if args.command=="validate":
+        if args.command=="materials":
+            from .layup import schedule
+            print(json.dumps(schedule(doc.project), indent=2))
+        elif args.command=="validate":
             print(json.dumps({"valid":True,"geometry_hash":doc.project.geometry_hash(),
                               "units":"mm","project":doc.project.name},indent=2))
         elif args.command=="export":

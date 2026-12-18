@@ -202,7 +202,9 @@ class ModelViewport(tk.Canvas):
 class KatanaWindow(ttk.Frame):
     """Native desktop editor with an explicit accepted-model/draft boundary."""
 
-    LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm", "root_bore_offset_mm", "root_offset_mm")
+    LENGTH_FIELDS = ("span_mm", "hub_radius_mm", "hub_thickness_mm", "bore_diameter_mm",
+                     "root_bore_offset_mm", "root_offset_mm", "root_fillet_mm",
+                     "boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm")
     STATION_LENGTHS = ("chord_mm", "sweep_mm", "dihedral_mm")
     STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
     PRESETS = PRESET_LABELS
@@ -282,6 +284,8 @@ class KatanaWindow(ttk.Frame):
         edit.add_command(label="Apply inputs", accelerator="Enter", command=self.apply_inputs)
         edit.add_command(label="Discard pending inputs", command=self.discard_draft)
         edit.add_command(label="Import airfoil coordinates…", command=self.import_airfoil)
+        edit.add_command(label="Materials and layers...", command=self.open_layup_editor)
+        edit.add_command(label="Shape and pitch controls...", command=self.open_shape_editor)
         menu.add_cascade(label="Design", menu=edit)
         view = tk.Menu(menu, tearoff=False)
         view.add_command(label="Fit model", command=lambda: self.viewport.fit())
@@ -421,6 +425,8 @@ class KatanaWindow(ttk.Frame):
 
     def _build_blade_page(self):
         page = self.pages["blade"]
+        ttk.Button(page, text="Materials and layers...", command=self.open_layup_editor).pack(fill="x", pady=3)
+        ttk.Button(page, text="Shape and pitch controls...", command=self.open_shape_editor).pack(fill="x", pady=3)
         ttk.Label(page, text="Blade geometry", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
         for key, label in (("name", "Project name"), ("span_mm", "Tip station radius / span"),
                            ("blade_count", "Blade count"), ("hub_radius_mm", "Hub radius"),
@@ -430,6 +436,17 @@ class KatanaWindow(ttk.Frame):
                            ("twist_axis_fraction", "Section twist axis / chord")):
             self._field(page, key, label)
         ttk.Button(page, text="Hub and grip hardware...", command=self.open_hardware_editor).pack(fill="x", pady=6)
+        self._field(page, "root_fillet_mm", "Root fillet radius")
+        self.blend_note = tk.StringVar()
+        ttk.Label(page, textvariable=self.blend_note, style="Muted.TLabel", wraplength=310).pack(fill="x")
+        self.prop_panel = ttk.Frame(page)
+        self.prop_panel.pack(fill="x")
+        self.prop_fields = ttk.Frame(self.prop_panel)
+        ttk.Label(self.prop_fields, text="Propeller hub", style="Section.TLabel").pack(anchor="w", pady=(8, 4))
+        for key, label in (("boss_radius_mm", "Upper boss radius"), ("boss_height_mm", "Boss height"),
+                           ("bolt_count", "Mount holes (0 or 2-12)"), ("bolt_pcd_mm", "Bolt circle diameter"),
+                           ("bolt_diameter_mm", "Mount hole diameter"), ("bolt_phase_deg", "Pattern phase (deg)")):
+            self._field(self.prop_fields, key, label)
         self.airfoil_label = tk.StringVar()
         ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
         ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
@@ -438,6 +455,16 @@ class KatanaWindow(ttk.Frame):
                   "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
+
+    def open_layup_editor(self):
+        if self.apply_inputs():
+            from .layup_editor import LayupEditor
+            return LayupEditor(self)
+
+    def open_shape_editor(self):
+        if self.apply_inputs():
+            from .shape_editor import ShapeEditor
+            return ShapeEditor(self)
 
     def open_polar_editor(self):
         if self.apply_inputs():
@@ -553,6 +580,12 @@ class KatanaWindow(ttk.Frame):
             for key, variable in self.operating_vars.items():
                 variable.set(self._display(getattr(self.document.operating_point, key)))
             self.unit_var.set(project.display_units)
+            if project.family == "fpv-tri-blade":
+                self.prop_fields.pack(fill="x")
+                self.blend_note.set("Blends the blade into the hub. Start with a ruled loft. Check Solid preview and STEP.")
+            else:
+                self.prop_fields.pack_forget()
+                self.blend_note.set("Rounds both root bore rims. Try C1 or C2 for smoother blends. Check STEP.")
             # This is a new-project action, not a persistent geometry-family field.
             self.preset_var.set(self.PRESET_PROMPT)
             self.airfoil_label.set(f"{len(project.airfoil_sections)} spanwise airfoil keyframes" if project.airfoil_sections else f"{project.airfoil.name} - {len(project.airfoil.coordinates)} coordinates")
@@ -603,6 +636,9 @@ class KatanaWindow(ttk.Frame):
             if not float(count).is_integer():
                 raise ValueError("Blade count must be a whole number.")
             values["blade_count"] = int(count)
+            if not float(values["bolt_count"]).is_integer():
+                raise ValueError("Mount hole count must be a whole number.")
+            values["bolt_count"] = int(values["bolt_count"])
             values["name"] = self.vars["name"].get()
             stations = list(self.document.project.stations)
             previous_station = stations[self._selected_station]

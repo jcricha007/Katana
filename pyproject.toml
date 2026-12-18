@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "katana-cad"
-version = "0.5.0"
+version = "0.6.0"
 description = "Standalone parametric rotor and propeller CAD workbench"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,9 +19,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-tooling = ["gmsh==4.15.2", "cadquery==2.8.0"]
+tooling = ["gmsh==4.15.2", "cadquery==2.8.0", "numpy>=2,<3", "scipy>=1.13,<2"]
 cad = ["gmsh==4.15.2"]
-desktop-build = ["cadquery==2.8.0", "gmsh==4.15.2", "pyinstaller==6.22.3"]
+desktop-build = ["cadquery==2.8.0", "gmsh==4.15.2", "numpy>=2,<3", "scipy>=1.13,<2", "pyinstaller==6.22.3"]
 
 [project.scripts]
 katana = "katana_app.cli:main"

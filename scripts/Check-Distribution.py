@@ -103,6 +103,27 @@ def main(argv=None):
         require(json.loads(response_path.read_text())["result"] == inspected, "Reference worker and CLI differ")
         if args.tooling:
             run("desktop", ["desktop-smoke"])
+            samples = Path(__file__).resolve().parents[1] / "samples"
+            design = samples / "layered-swept.katana"
+            layers = json.loads(run("layer-schedule", ["materials", design]))
+            require(len(layers["layers"]) == 3 and layers["fill_mass_g"] > 0, "Layered blade did not reopen")
+            run("quad-hub", ["export", samples / "quad-hub.katana", "--step", output / "quad-hub.step"])
+            mold = output / "nonplanar"
+            run("nonplanar", ["release-conformal", design, "--output", mold])
+            manifest = json.loads((mold / "manifest.json").read_text(encoding="utf-8"))
+            require(manifest["layup_hash"] == layers["layup_hash"], "Material revision changed")
+            require(manifest["mold"]["relative_volume_error"] <= .005, "Nonplanar cavity volume drift")
+            run("nonplanar-verify", ["verify-release", mold])
+            guided = Path(__file__).resolve().parents[1] / "samples" / "guided-three-blade-head.katana"
+            rotor = output / "guided.step"
+            run("guided-export", ["export", guided, "--step", rotor])
+            evidence = output / "guided-reference.json"
+            run("guided-inspect", ["reference", rotor, "--project", guided, "--output", evidence])
+            inspected = json.loads(evidence.read_text(encoding="utf-8"))
+            require(inspected["solid_count"] == 28, "Guided rotor needs 28 STEP bodies")
+            require(inspected["comparison"]["geometry_hash"] ==
+                    json.loads(run("guided-validate", ["validate", guided]))["geometry_hash"],
+                    "Guided rotor compared against a different project")
             for preset in ("rc-heli-blade", "curved-swept-blade", "fpv-tri-blade"):
                 path = output/(preset+".katana")
                 run(preset, ["sample", "--preset", preset, "--output",path])
@@ -114,7 +135,8 @@ def main(argv=None):
                 dest = output/preset
                 operation = "release" if preset.startswith("curved") else "release-mold"
                 run(preset+"-package",[operation,path,"--output",dest])
-                run(preset+"-verify",["verify-release",dest])
+                verified = json.loads(run(preset+"-verify",["verify-release",dest]))
+                require(verified["manifest_verified"] is True, "Missing review manifest coverage")
                 verify_bundle(dest,json.loads(run(preset+"-identity",["validate",path]))["geometry_hash"])
         require(source.read_bytes() == original, "Distribution commands modified the source design")
         report["status"] = "passed"
