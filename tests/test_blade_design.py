@@ -80,6 +80,51 @@ class BladeDesign(unittest.TestCase):
         with self.assertRaises(ValueError):
             Ply("weave", 1000, .1, 45, .7, .4)
 
+    def test_saved_loop_controls(self):
+        from katana_app.analysis import solve_hover, AnalysisError
+        from katana_app.model import OperatingPoint
+        p = replace(Project.default("prop-twin"),loop_spacing_mm=7,loop_chord_mm=3)
+        other = replace(p, return_twist_deg=8)
+        self.assertNotEqual(preview_geometry(p).vertices,preview_geometry(other).vertices)
+        self.assertNotEqual(p.geometry_hash(),other.geometry_hash())
+        self.assertEqual(Document.from_dict(Document(other).to_dict()).project,other)
+        with self.assertRaises(ValueError):
+            replace(p,loop_spacing_mm=2)
+        with self.assertRaises(AnalysisError):
+            solve_hover(p,OperatingPoint())
+        for kind in ("openvsp","cad-handoff"):
+            with self.assertRaisesRegex(ValueError,"toroidal"):
+                export_design_bundle(kind,p,None)
+
+    @unittest.skipUnless(os.environ.get("KATANA_UI_TESTS")=="1","Tk required")
+    def test_loop_editor_in_inches(self):
+        import tkinter as tk
+        from katana_app.ui import KatanaWindow
+        root = tk.Tk()
+        root.withdraw()
+        p = replace(Project.default("prop-twin"),display_units="in")
+        app = KatanaWindow(root,Document(p))
+        try:
+            dialog = app.open_shape_editor()
+            dialog.loop.set(True)
+            dialog.dimensions["loop_spacing_mm"].set(".27")
+            dialog.dimensions["loop_chord_mm"].set(".11")
+            dialog.dimensions["return_twist_deg"].set("-6")
+            self.assertAlmostEqual(dialog.refresh().loop_spacing_mm,.27*25.4)
+            dialog.apply()
+            root.update()
+            self.assertEqual(app.document.project.return_twist_deg,-6)
+            self.assertEqual(preview_geometry(app.document.project).stats["representation"],"toroidal")
+            dialog = app.open_shape_editor()
+            dialog.loop.set(False)
+            dialog.apply()
+            self.assertEqual(app.document.project,p)
+            app.undo()
+            self.assertAlmostEqual(app.document.project.loop_chord_mm,.11*25.4)
+        finally:
+            app.close()
+            root.destroy()
+
     def test_station_pitch_and_mirrored_preview(self):
         p = Project.default("prop-twin")
         pitches = [12,20,35,50,60]
@@ -171,6 +216,24 @@ class BladeCAD(unittest.TestCase):
                         self.assertEqual(bool(report["root_strip"]),mode!="ruled")
                         solid = read_single_step(path)
                         self.assertGreaterEqual(sum(f.geomType()=="CYLINDER" for f in solid.Faces()),3)
+
+    def test_live_loop_step_and_kernel_preview(self):
+        from katana_app.geometry import cad_preview_geometry
+        from katana_app.model import OperatingPoint
+        from katana_app.tooling import read_single_step
+        op = OperatingPoint(collective_deg=3)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("prop-twin","fpv-tri-blade","prop-quad"):
+                p = replace(Project.default(name),loop_spacing_mm=7,loop_chord_mm=3,
+                            prop_hand="left" if name!="prop-twin" else "right",azimuth_deg=12,return_twist_deg=5)
+                path = Path(tmp)/(name+".step")
+                report = export_step(p,path,operating_point=op)
+                self.assertEqual(report["windows_checked"],p.blade_count)
+                self.assertEqual(report["solid_count"],1)
+                solid = read_single_step(path)
+                self.assertAlmostEqual(solid.Volume(1.e-8),report["volume_mm3"],places=3)
+                if name=="prop-twin":
+                    self.assertEqual(cad_preview_geometry(p,op).stats["solid_count"],1)
 
     def test_toroidal_and_mirrored_step(self):
         from katana_app.model import OperatingPoint

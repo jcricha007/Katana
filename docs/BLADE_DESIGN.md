@@ -4,6 +4,12 @@ Open [layered-swept.katana](../samples/layered-swept.katana) for a curved blade 
 
 ## Shape and pitch
 
+Open [three-loop.katana](../samples/three-loop.katana) or start from a plain propeller with no material assignments. In **Design → Shape and pitch controls**, select **Use closed loops**. Edit spacing between the two arm centerlines, the elliptical chord or the return arm twist offset. The editor previews changes as you type. Apply the draft to save those dimensions and the current hand. Turning loops off restores the conventional station geometry. Undo restores the previous loop settings.
+
+The two arms follow the station twist and thickness ratio. The return offset blends through the bend and reaches its full value on the way back to the hub. Both arms use the same constant chord. Conventional profile, planform, sweep, tip and loft settings remain stored for switching back. Use a plain cylindrical hub. Bolt holes, bosses, root fillets and ply assignments are unsupported on loops.
+
+Use regular STEP export for the current loop design. Solid preview tessellates the fused CAD body. The STEP reader checks a single body, its bore, closed shell and one window cross-section per loop. Hover analysis, layer scheduling and conventional section exchanges are disabled for these projects. The separate toroidal study command below can still explore other dimensions without editing the active project.
+
 **Propeller hand** uses the original right-hand geometry as the reference. Left mirrors the fused propeller and its mounting pattern across the local YZ plane after collective and before azimuth. Set per-station pitch in root-to-tip order in the current display units. For a five-station twin in mm, try `12, 20, 35, 50, 60`. Leave constant pitch blank. Apply stores the resulting station angles and hand. Later span edits preserve angles. Mirrored STEP readback needs the tooling extra. OpenVSP export rejects mirrored blades.
 
 **Toroidal propeller STEP study** (`toroidal`) creates a separate single-solid concept from a plain propeller hub. Start with the twin, tri or quad preset, 7 mm arm spacing and 3 mm section chord. Each pair of parallel arms connects around a semicircular bend, with ruled elliptical sections driven by local twist, thickness ratio and collective. The original airfoils, taper, sweep, dihedral, tip and materials are excluded. The original project remains in the folder with a manifest containing the study dimensions. Reopening that project displays the source propeller. Inspect toroidal.step for the actual loop geometry. Each opening gets one three-point cross-section check. No aerodynamic, structural or manufacturing qualification is implied.
@@ -44,7 +50,7 @@ The editor clips triangulated outer skin strips at each ply boundary. It multipl
 
 The editor estimates fill from integrated section areas less skin volume. A single-blade manufacturing review uses finished STEP volume less estimated skin volume. The two estimates can differ due to the bore, loft, fillets and tip cuts. The skin estimate excludes trimming, overlaps, flanges, adhesive and waste. Propeller totals represent repeated modeled blades and exclude the hub and root fusion corrections. A model with no entered material contributes no estimated mass.
 
-The CAD shape remains the blade exterior. This version does not offset individual plies into nested solid bodies. Detailed ply drops, edge closeouts, drape and core boundaries require further modeling.
+The regular CAD shape remains the blade exterior. See the [tooling guide](TOOLING.md) for individual core and ply STEP studies, normal thickness correction, sourced elastic constants and material volume checks. Edge closeouts, overlaps and drape still need verification.
 
 ## Reproduce the example
 
@@ -55,6 +61,9 @@ python -m katana_app materials samples/layered-swept.katana
 python -m katana_app release-conformal samples/layered-swept.katana --output swept-review
 python -m katana_app verify-release swept-review
 python -m katana_app export samples/quad-hub.katana --step quad-hub.step
+python -m katana_app export samples/three-loop.katana --step three-loop.step
+python -m katana_app layer-normal samples/layered-swept.katana --output normal-study
+python -m katana_app mold-fit samples/layered-swept.katana --output fitted-study
 ```
 
-Projects now use schema 14. Earlier projects open without material assignments, boss, bolt holes or root fillets. Default loft tangency and existing exterior geometry hashes are preserved. Keep an older-format copy if you need to return to a previous installation.
+Projects use schema 18. Earlier projects open with their existing assignments, blank optional lamina properties and closed loops disabled. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.

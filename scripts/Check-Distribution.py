@@ -108,13 +108,14 @@ def main(argv=None):
             layers = json.loads(run("layer-schedule", ["materials", design]))
             require(len(layers["layers"]) == 3 and layers["fill_mass_g"] > 0, "Layered blade did not reopen")
             run("quad-hub", ["export", samples / "quad-hub.katana", "--step", output / "quad-hub.step"])
+            run("saved-loop", ["export", samples / "three-loop.katana", "--step", output / "three-loop.step"])
             mold = output / "nonplanar"
             run("nonplanar", ["release-conformal", design, "--output", mold])
             manifest = json.loads((mold / "manifest.json").read_text(encoding="utf-8"))
             require(manifest["layup_hash"] == layers["layup_hash"], "Material revision changed")
             require(manifest["mold"]["relative_volume_error"] <= .005, "Nonplanar cavity volume drift")
             run("nonplanar-verify", ["verify-release", mold])
-            for name in ("mold-study", "layer-solids"):
+            for name in ("mold-study", "layer-solids", "layer-normal"):
                 dest = output/name
                 run(name, [name, design, "--output", dest])
                 verify_bundle(dest, manifest["geometry_hash"])
@@ -123,6 +124,9 @@ def main(argv=None):
                     require("HOLD" in study["status"], "Swept blade interference missing")
                 else:
                     require(len(study["solids"]) == 8, "Missing ply, core or reference body")
+                    expected_mass = 11.42 if name == "layer-normal" else 11.30
+                    require(abs(study["laminate"]["measured_mass_g"]-expected_mass) < .04,
+                            "Unexpected trimmed mass for layered sample")
             guided = Path(__file__).resolve().parents[1] / "samples" / "guided-three-blade-head.katana"
             rotor = output / "guided.step"
             run("guided-export", ["export", guided, "--step", rotor])

@@ -464,6 +464,9 @@ class KatanaWindow(ttk.Frame):
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
 
     def open_layup_editor(self):
+        if self.document.project.loop_spacing_mm:
+            self.status.set("Switch off closed loops to edit conventional blade layers.")
+            return
         if self.apply_inputs():
             from .layup_editor import LayupEditor
             return LayupEditor(self)
@@ -489,6 +492,9 @@ class KatanaWindow(ttk.Frame):
             return AirfoilEditor(self)
 
     def open_planform_editor(self):
+        if self.document.project.loop_spacing_mm:
+            self.status.set("Use Shape and pitch controls to edit the active toroidal geometry.")
+            return
         if self.apply_inputs():
             from .design_editor import PlanformEditor
             return PlanformEditor(self)
@@ -589,7 +595,8 @@ class KatanaWindow(ttk.Frame):
             self.unit_var.set(project.display_units)
             if project.family == "fpv-tri-blade":
                 self.prop_fields.pack(fill="x")
-                self.blend_note.set("Blends the blade into the hub. Start with a ruled loft. Check Solid preview and STEP.")
+                self.blend_note.set("Closed loops active. Edit in Shape and pitch controls." if project.loop_spacing_mm else
+                                    "Blends the blade into the hub. Start with a ruled loft. Check Solid preview and STEP.")
             else:
                 self.prop_fields.pack_forget()
                 self.blend_note.set("Rounds both root bore rims. Try C1 or C2 for smoother blends. Check STEP.")
@@ -1000,8 +1007,12 @@ class KatanaWindow(ttk.Frame):
         if not self.apply_inputs() or self.jobs.busy:
             return False
         if kind in TOOL_PACKAGES and options is None:
+            if kind == "toroidal" and self.document.project.loop_spacing_mm:
+                from .tooling import ToolOptions
+                p = self.document.project
+                options = ToolOptions(loop_spacing_mm=p.loop_spacing_mm,loop_chord_mm=p.loop_chord_mm)
             options = ToolDialog(self.root, self.document.project.display_units, kind,
-                                 getattr(self, "_tool_"+kind, None)).result
+                                 options or getattr(self, "_tool_"+kind, None)).result
             if options is None:
                 return False
         if kind == "manufacturing" and options is None:

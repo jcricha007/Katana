@@ -49,8 +49,11 @@ class ShapeEditor(tk.Toplevel):
         self.grab_set()
         panel = ttk.Frame(self, padding=12)
         panel.pack(side="left", fill="y")
-        self.view = ModelViewport(self, width=480, height=400)
-        self.view.pack(side="right", fill="both", expand=True, padx=8, pady=8)
+        right = ttk.Frame(self, padding=8)
+        right.pack(side="right",fill="both",expand=True)
+        self.view = ModelViewport(right, width=480, height=380)
+        self.view.pack(fill="both", expand=True)
+        self.pending = None
         self.values = {}
         unit = self.original.display_units
         ttk.Label(panel, text="Spanwise controls", style="Section.TLabel").pack(anchor="w")
@@ -69,6 +72,23 @@ class ShapeEditor(tk.Toplevel):
             self.values[key] = tk.StringVar(self, default)
             ttk.Entry(row, textvariable=self.values[key], width=11).pack(side="right")
         if "pitch" in self.values:
+            loop = ttk.LabelFrame(right,text="Toroidal geometry",padding=8)
+            loop.pack(fill="x",pady=6)
+            self.loop = tk.BooleanVar(self,bool(self.original.loop_spacing_mm))
+            ttk.Checkbutton(loop,text="Use closed loops",variable=self.loop).grid(row=0,column=0,sticky="w")
+            self.dimensions = {}
+            for i,(key,label,default) in enumerate((
+                    ("loop_spacing_mm",f"Arm spacing ({unit})",7.),
+                    ("loop_chord_mm",f"Loop chord ({unit})",3.),
+                    ("return_twist_deg","Return offset (deg)",0.))):
+                value = getattr(self.original,key) or default
+                self.dimensions[key] = tk.StringVar(self,app._display(value,i<2))
+                ttk.Label(loop,text=label).grid(row=1,column=i,sticky="w")
+                ttk.Entry(loop,textvariable=self.dimensions[key],width=13).grid(row=2,column=i,sticky="ew",padx=3)
+                loop.columnconfigure(i,weight=1)
+            ttk.Label(loop,text="Uses station pitch and thickness with elliptical sections. "
+                      "Conventional chord, taper, sweep, rise and tip settings are retained for switching back.",
+                      wraplength=445,style="Muted.TLabel").grid(row=3,column=0,columnspan=3,sticky="w",pady=5)
             self.hand = tk.StringVar(self, self.original.prop_hand)
             ttk.Label(panel, text="Propeller hand").pack(anchor="w")
             ttk.Combobox(panel, textvariable=self.hand, state="readonly", values=("right","left")).pack(fill="x")
@@ -83,9 +103,25 @@ class ShapeEditor(tk.Toplevel):
         ttk.Button(panel, text="Preview shape", command=self.refresh).pack(fill="x", pady=4)
         ttk.Button(panel, text="Apply to stations", command=self.apply).pack(fill="x", pady=4)
         ttk.Button(panel, text="Cancel", command=self.destroy).pack(fill="x")
+        if "pitch" in self.values:
+            for var in (*self.values.values(),self.hand,self.distribution,self.loop,*self.dimensions.values()):
+                var.trace_add("write",self.schedule_preview)
         self.refresh()
 
+    def schedule_preview(self,*_):
+        if self.pending is not None:
+            self.after_cancel(self.pending)
+        self.pending = self.after(160,self.refresh)
+
+    def destroy(self):
+        if getattr(self,"pending",None) is not None:
+            self.after_cancel(self.pending)
+        super().destroy()
+
     def refresh(self):
+        if self.pending is not None:
+            self.after_cancel(self.pending)
+            self.pending = None
         try:
             values = {k: self.app._number(v.get(), k in ("sweep", "rise", "pitch"))
                       for k, v in self.values.items() if k != "pitch" or v.get().strip()}
@@ -94,6 +130,12 @@ class ShapeEditor(tk.Toplevel):
                 if self.distribution.get().strip():
                     values["pitches"] = [self.app._number(v.strip(), True) for v in self.distribution.get().split(",")]
             project = reshape(self.original, **values)
+            if "pitch" in self.values:
+                dims = {key:self.app._parse_or_original(var.get(),getattr(self.original,key),key.endswith("_mm"))
+                        if self.loop.get() else 0 for key,var in self.dimensions.items()}
+                if self.loop.get() and not dims["loop_spacing_mm"]:
+                    raise ValueError("Enter a positive arm spacing.")
+                project = replace(project,**dims)
             mesh = preview_geometry(project, self.app.document.operating_point)
             self.view.set_geometry(mesh.vertices, mesh.edges, mesh.faces, fit=True)
             self.error.set("")

@@ -6,6 +6,8 @@ The editor follows the HELIX workflow: parameters beside a live model, explicit 
 
 ## Blade design in 0.6
 
+Open [the three-loop example](samples/three-loop.katana) and select **Design → Shape and pitch controls**. Change the arm spacing, loop chord or return twist and inspect the live preview. Apply the changes, then use the regular STEP command to export a single propeller solid. See [the tooling guide](docs/TOOLING.md) for edge-fitted mold halves, cured material records and individual ply solids.
+
 Open [the layered swept blade](samples/layered-swept.katana) to edit the core and skin stack or [the four-blade propeller](samples/quad-hub.katana) to inspect the hub and root blends. **Blade & hub** now includes **Materials and layers** and **Shape and pitch controls**. The [design guide](docs/BLADE_DESIGN.md) explains the dimensions, estimates, geometry assumptions and project migration.
 
 For the curved example, choose **Manufacturing review with nonplanar mold**. It exports checked STL halves and a STEP core. The original planar route still rejects the undercut. Both routes require independent manufacturing review.

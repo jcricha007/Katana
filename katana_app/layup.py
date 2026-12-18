@@ -95,6 +95,8 @@ def _triangle(a, b, c):
 
 def schedule(project, *, net_volume=None, preview_index=None):
     """Clip each ruled surface strip to ply drop boundaries, per blade."""
+    if project.loop_spacing_mm:
+        raise ValueError("Layer schedules are unavailable for closed loops.")
     from .geometry import sample_sections, section_profiles
     from .planform import effective_stations
     stations = effective_stations(project)
