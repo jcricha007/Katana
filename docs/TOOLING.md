@@ -80,3 +80,9 @@ On Windows, open SolidWorks, finish sign-in, then run the following from the che
 ~~~
 
 The optional `-PrepareOnly` switch needs the Python tooling environment and skips SolidWorks interop. It compares each original file with itself and records prepared status. It cannot establish a receiver pass. Review any repair prompts independently. For distribution tests, use scripts/Check-Distribution.py with --tooling and either --python or --executable, plus --output pointing to a new folder. The Windows build runs this automatically. A local isolated environment does not establish clean-machine or signed-installer acceptance.
+
+## Bonded blade study
+
+Choose a ruled blade with no fillets. Assign a core, add skins and finish the stack with an adhesive on both sides from 0 to 1. Export **Bonded core and edge closeouts**. The last adhesive also fills the leading and trailing edge bands. Enter each band's width at the root in the active length unit. The cuts use the same section parameters down the blade.
+
+The solver works in section planes. It solves for cumulative normal distances on section splines, falls back to bounded projection where the solve fails or turns back, and thins the stack at thin edges. Review normal, fallback and compressed sample counts in the manifest. These counts describe sampling before lofting and trimming. Inspect the separate STEP films, core and closeouts. Adhesive mass includes both edge bands. The CSV shows nominal coverage before edge trimming. Full 3D offsets, drape and bondline acceptance remain open.

@@ -76,6 +76,9 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
         if kind == "toroidal":
             self.note = "Concept only. Uses propeller hub, span, hand, count and pitch. Replaces the original blades with elliptical-section loops."
+        if kind == "layer-bonded":
+            self.note = ("Assign a core and a full-span adhesive last on both skins. "
+                         "The same adhesive fills both edge bands.")
         if kind in ("layer-solids", "layer-normal"):
             self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
         if kind in ("mold-study", "mold-fit", "mold-sweep"):
