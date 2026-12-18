@@ -70,9 +70,14 @@ class PlanformEditor(tk.Toplevel):
         ttk.Label(panel, textvariable=self.error, style="Warning.TLabel", wraplength=330).pack(fill="x")
         actions = ttk.Frame(self, padding=10)
         actions.grid(row=1, column=0, columnspan=2, sticky="ew")
-        ttk.Label(actions, text="Smooth distributions are sampled into ruled CAD surfaces. Add stations in the Stations tab.").pack(side="left")
+        ttk.Label(actions, text="Drag circles to edit edges or squares to move a station. Esc cancels a drag.").pack(side="left")
         ttk.Button(actions, text="Cancel", command=self.destroy).pack(side="right", padx=6)
         ttk.Button(actions, text="Apply to project", command=self.apply).pack(side="right")
+        self.drag = None
+        self.canvas.bind("<ButtonPress-1>", self.begin_drag)
+        self.canvas.bind("<B1-Motion>", self.drag_to)
+        self.canvas.bind("<ButtonRelease-1>", self.end_drag)
+        self.bind("<Escape>", self.cancel_drag)
         self.canvas.bind("<Configure>", lambda event: self.draw())
         self.refresh()
 
@@ -145,6 +150,60 @@ class PlanformEditor(tk.Toplevel):
             return True
         return False
 
+    def begin_drag(self, event):
+        hit = next((self.handles[item] for item in reversed(self.canvas.find_overlapping(
+            event.x-2, event.y-2, event.x+2, event.y+2)) if item in self.handles), None)
+        if not hit:
+            return
+        self.selected, role = hit
+        self.table.selection_set(str(self.selected))
+        self.table.see(str(self.selected))
+        self.load_selected()
+        self.drag = self.project, role, event.x, event.y, self.transform
+        self.canvas.focus_set()
+
+    def drag_to(self, event):
+        if not self.drag:
+            return
+        source, role, x, y, transform = self.drag
+        scale = transform[0]
+        stations = list(source.stations)
+        old = stations[self.selected]
+        delta = (event.y-y)/scale
+        try:
+            if role == "center":
+                r = old.radius_fraction
+                if 0 < self.selected < len(stations)-1:
+                    r += (event.x-x)/(scale*source.span_mm)
+                station = replace(old, radius_fraction=r, sweep_mm=old.sweep_mm+delta)
+            else:
+                edges = list(edge_positions(old))
+                edges[role] += delta
+                station = with_edges(old, *edges)
+            stations[self.selected] = station
+            candidate = replace(source, stations=tuple(stations))
+            effective_stations(candidate)
+        except (ValueError, RuntimeError) as exc:
+            self.error.set(str(exc))
+            return
+        self.project = candidate
+        self.error.set("")
+        self.load_selected()
+        le, te = edge_positions(station)
+        self.table.item(str(self.selected), values=(f"{station.radius_fraction:.5g}",
+                        f"{le/self.factor:.7g}", f"{te/self.factor:.7g}"))
+        self.draw()
+
+    def cancel_drag(self, event=None):
+        if self.drag:
+            self.project = self.drag[0]
+            self.end_drag()
+
+    def end_drag(self, event=None):
+        if self.drag:
+            self.drag = None
+            self.refresh()
+
     def draw(self):
         self.canvas.delete("all")
         project = self.project
@@ -158,6 +217,8 @@ class PlanformEditor(tk.Toplevel):
         ymin, ymax = min(p[1] for p in points), max(p[1] for p in points)
         width, height = max(100, self.canvas.winfo_width()), max(100, self.canvas.winfo_height())
         scale = min((width-60)/max(1., xmax-xmin), (height-90)/max(1., ymax-ymin))
+        self.transform = self.drag[-1] if self.drag else (scale, width, height, xmin, xmax, ymin, ymax)
+        scale, width, height, xmin, xmax, ymin, ymax = self.transform
         def screen(p):
             return (width/2+(p[0]-(xmin+xmax)/2)*scale, height/2+(p[1]-(ymin+ymax)/2)*scale)
         reference = project.reference_image
@@ -172,9 +233,18 @@ class PlanformEditor(tk.Toplevel):
         self.canvas.create_polygon(*[v for p in points for v in screen(p)], fill="" if reference and reference.visible else palette_for(self)["profile"], outline=palette_for(self)["accent"], width=2)
         from .tips import apply_tip
         control_stations=apply_tip(project,project.stations)[:len(project.stations)]
-        for station in control_stations:
+        self.handles = {}
+        for index, station in enumerate(control_stations):
             endpoints = [(station.radius_fraction*project.span_mm+tip_radial_offset(project, station.radius_fraction, i), x)
                          for i, x in enumerate(edge_positions(station))]
             self.canvas.create_line(*[v for p in endpoints for v in screen(p)], fill=palette_for(self)["line"], dash=(3, 4))
-        self.canvas.create_text(20, 20, anchor="nw", text="ROOT → TIP  |  UNTWiSTED PLANFORM".upper(), fill=palette_for(self)["muted"])
-        self.canvas.create_text(20, height-25, anchor="w", text=f"Span {project.span_mm/self.factor:.5g} {project.display_units}  ·  {len(effective_stations(project))} loft sections", fill=palette_for(self)["muted"])
+            a, b = map(screen, endpoints)
+            color = palette_for(self)["accent"]
+            for role, (x, y) in enumerate((a, b)):
+                item = self.canvas.create_oval(x-4, y-4, x+4, y+4, fill=color, outline="")
+                self.handles[item] = index, role
+            x, y = ((u+v)/2 for u, v in zip(a, b))
+            item = self.canvas.create_rectangle(x-4, y-4, x+4, y+4, fill=palette_for(self)["foreground"], outline="")
+            self.handles[item] = index, "center"
+        self.canvas.create_text(20, 20, anchor="nw", text="ROOT  ->  TIP  |  UNTWISTED PLANFORM", fill=palette_for(self)["muted"])
+        self.canvas.create_text(20, height-25, anchor="w", text=f"Span {project.span_mm/self.factor:.5g} {project.display_units}  |  {len(effective_stations(project))} loft sections", fill=palette_for(self)["muted"])
