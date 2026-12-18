@@ -98,6 +98,13 @@ class ShapeEditor(tk.Toplevel):
             ttk.Label(panel, text=f"Use one pitch above or {len(self.original.stations)} station values. "
                       "Blank retains twist. The hub radius limits inboard pitch angles.",
                       wraplength=310, style="Muted.TLabel").pack(anchor="w", pady=6)
+        if self.original.family == "rc-heli-blade":
+            self.shoulder = tk.StringVar(self, self.original.shoulder_style)
+            ttk.Label(panel, text="Shoulder profile in plan view").pack(anchor="w")
+            ttk.Combobox(panel, textvariable=self.shoulder, state="readonly",
+                         values=("circular", "quintic")).pack(fill="x")
+            ttk.Label(panel, text="Set shoulder radius in Design. Quintic uses it as a setback scale. "
+                      "Inspect the trimmed corners in Solid preview.", wraplength=300).pack(anchor="w")
         self.error = tk.StringVar(self)
         ttk.Label(panel, textvariable=self.error, wraplength=310, style="Warning.TLabel").pack(anchor="w")
         ttk.Button(panel, text="Preview shape", command=self.refresh).pack(fill="x", pady=4)
@@ -130,6 +137,8 @@ class ShapeEditor(tk.Toplevel):
                 if self.distribution.get().strip():
                     values["pitches"] = [self.app._number(v.strip(), True) for v in self.distribution.get().split(",")]
             project = reshape(self.original, **values)
+            if hasattr(self, "shoulder"):
+                project = replace(project, shoulder_style=self.shoulder.get())
             if "pitch" in self.values:
                 dims = {key:self.app._parse_or_original(var.get(),getattr(self.original,key),key.endswith("_mm"))
                         if self.loop.get() else 0 for key,var in self.dimensions.items()}

@@ -25,6 +25,23 @@ def layered():
 
 
 class BladeDesign(unittest.TestCase):
+    def test_quintic_shoulder_control_net(self):
+        from katana_app.shoulder import control_points
+        for side in (-1, 1):
+            for slope in (0., -.35, -1.):
+                poles = control_points(5, side, slope, 1.5)
+                for triple in (poles[:3], poles[-3:]):
+                    for a,b,c in zip(*triple):
+                        self.assertAlmostEqual(a-2*b+c, 0)
+                self.assertEqual(poles[0][1], poles[1][1])
+                dx,dy = (b-a for a,b in zip(poles[-2], poles[-1]))
+                self.assertAlmostEqual(dx/dy, side*slope)
+        base = replace(Project.default(), shoulder_radius_mm=1)
+        eased = replace(base, shoulder_style="quintic")
+        self.assertNotEqual(base.geometry_hash(), eased.geometry_hash())
+        self.assertEqual(Document.from_dict(Document(eased).to_dict()).project, eased)
+
+
     @unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "CAD required")
     def test_shoulder_step_and_smooth_tip(self):
         from katana_app.tips import TipShape
@@ -202,6 +219,19 @@ class BladeDesign(unittest.TestCase):
 
 @unittest.skipUnless(_cad_available() and importlib.util.find_spec("cadquery"), "Tooling required")
 class BladeCAD(unittest.TestCase):
+    def test_repeated_shoulders_roundtrip(self):
+        from katana_app.model import OperatingPoint
+        with tempfile.TemporaryDirectory() as tmp:
+            for style in ("circular", "quintic"):
+                blade = replace(Project.default(), blade_count=3, root_offset_mm=30,
+                                shoulder_radius_mm=1, shoulder_style=style, loft_mode="C2")
+                report = export_step(blade, Path(tmp)/(style+".step"),
+                                     operating_point=OperatingPoint(collective_deg=6))
+                self.assertEqual(report["solid_count"], 3)
+                self.assertEqual(report["shoulder_style"], style)
+                for part in report["bodies"]:
+                    self.assertAlmostEqual(part["volume_mm3"]*3/report["volume_mm3"], 1, places=5)
+
     def test_twisted_root_strip_and_smooth_lofts(self):
         from katana_app.tooling import read_single_step
         with tempfile.TemporaryDirectory() as tmp:
