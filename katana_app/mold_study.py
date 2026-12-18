@@ -111,12 +111,16 @@ def make_study(stage, part, options, record, plane, project):
                               missed_volume_mm3=lost, method="Projected edge rails with local cap relief")
     if continuous:
         from .withdrawal import triangles, sweep
-        blade = triangles(part)
+        mesh_stats = {"blade": {}, "lower": {}, "upper": {}}
+        blade_box = (x, y, z, X, Y, Z)
+        blade = triangles(part, blade_bounds=blade_box, evidence=mesh_stats["blade"])
+        record["mold"]["withdrawal_mesh"] = mesh_stats
         results = {}
         for label,half,sign in zip(("lower","upper"),halves,(-1,1)):
             b = bounds(half)
             travel = (b[5]-z if sign<0 else Z-b[2])+options.axial_gap_mm+1
-            results[label] = sweep(blade,triangles(half),sign,travel,options.axial_gap_mm)
+            moving = triangles(half, blade_bounds=blade_box, evidence=mesh_stats[label])
+            results[label] = sweep(blade,moving,sign,travel,options.axial_gap_mm)
             result = results[label]
             if result["flagged_pairs"]:
                 distance = (result["witness_start_mm"]+result["last_contact_mm"])/2
@@ -134,6 +138,8 @@ def make_study(stage, part, options, record, plane, project):
         record["status"] + "\nEngineering study only. Remove core and pins before opening.\n"
         "See manifest.json for the signed Z pulls and deviations.csv for local edge samples.\n"
         + ("Continuous sweep uses tessellated surfaces. Contact includes sliding and mesh error. "
-           "Negative travel tests axial clearance. Inspect the continuous report.\n" if continuous else "")
+           "Negative travel tests axial clearance. Inspect continuous and withdrawal_mesh in manifest.json. "
+           "Midpoint errors are samples on interior mesh edges within the padded blade footprint. "
+           "They do not bound the full CAD surface error.\n" if continuous else "")
         + "STEP pulls are discrete. No physical draft, shrinkage or process qualification.\n",
         encoding="utf8")

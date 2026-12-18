@@ -4,6 +4,23 @@ import unittest
 
 @unittest.skipUnless(importlib.util.find_spec("cadquery"),"Tooling required")
 class WithdrawalTests(unittest.TestCase):
+    def test_closed_shell_and_actual_interference(self):
+        import cadquery as cq
+        from katana_app.withdrawal import triangles, sweep
+        from katana_app.withdrawal_mesh import _check_shell
+        solid = cq.Solid.makeCylinder(1, 1)
+        fixed = triangles(solid)
+        moving = triangles(solid.translate((0,0,1.01)))
+        self.assertEqual(sweep(fixed,moving,1,2)["flagged_pairs"], 0)
+        self.assertGreater(sweep(fixed,moving,1,2,.02)["flagged_pairs"], 0)
+        self.assertGreater(sweep(fixed,moving,-1,2)["flagged_pairs"], 0)
+        with self.assertRaisesRegex(ValueError, "seam"):
+            _check_shell(fixed[1:])
+        reversed_face = fixed.copy()
+        reversed_face[0] = reversed_face[0,::-1]
+        with self.assertRaisesRegex(ValueError, "seam"):
+            _check_shell(reversed_face)
+
     def test_between_positions_and_wrong_direction(self):
         import numpy as np
         from katana_app.withdrawal import sweep
