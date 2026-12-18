@@ -20,6 +20,7 @@ class ToolOptions:
     wall_mm: float = 10.
     pin_mm: float = 5.
     fit_mm: float = .1
+    tolerance_mm: float = .1
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -27,6 +28,7 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "tolerance_mm": ("Proposed linear tolerance", .001, 5),
     "flange_mm": ("Parting flange width", 6, 150),
     "wall_mm": ("Backing thickness", 3, 100),
     "pin_mm": ("Alignment pin diameter", 1, 25),
@@ -183,7 +185,12 @@ def make_fixture(*args):
     generate(*args)
 
 
-OPERATIONS = {"blank": make_blank, "mold": make_mold, "fixture": make_fixture}
+def make_drawings(*args):
+    from .drawings import make_drawings as generate
+    generate(*args)
+
+
+OPERATIONS = {"drawing": make_drawings, "blank": make_blank, "mold": make_mold, "fixture": make_fixture}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):

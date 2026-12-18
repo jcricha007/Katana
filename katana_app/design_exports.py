@@ -3,6 +3,7 @@ from importlib import import_module
 
 
 TOOL_PACKAGES = {
+    "drawing": ("Dimensioned drawing and sections", ("tolerance_mm",)),
     "fixture": ("Carrier and drill jig", ("allowance_mm", "raw_margin_mm", "wall_mm", "pin_mm", "fit_mm")),
     "mold": ("Split mold and bore core", ("flange_mm", "wall_mm", "pin_mm", "fit_mm")),
     "blank": ("Machining blank and stock", ("allowance_mm", "raw_margin_mm")),
