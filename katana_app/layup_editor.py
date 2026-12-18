@@ -196,7 +196,7 @@ class LayupEditor(tk.Toplevel):
                 y = end
 
     def view_ply(self):
-        from .ui import ModelViewport
+        from .viewport import ModelViewport
         if not self.table.selection():
             self.error.set("Select a ply to inspect its coverage.")
             return
@@ -211,14 +211,11 @@ class LayupEditor(tk.Toplevel):
             self.grab_set()
         window.protocol("WM_DELETE_WINDOW", close)
         window.bind("<Escape>", lambda _: close())
-        bar = ttk.Frame(window, padding=8)
-        bar.pack(fill="x")
         viewport = ModelViewport(window, width=730, height=370)
-        viewport.shaded = True
+        viewport.units = self.project.display_units
+        bar = viewport.toolbar(window)
         viewport.pack(fill="both", expand=True)
         viewport.set_geometry(*schedule(self.project, preview_index=index), fit=True)
-        for name in ("Isometric", "Top", "Side"):
-            ttk.Button(bar, text=name, command=lambda n=name: (viewport.set_view(n), viewport.fit())).pack(side="left")
         ttk.Button(bar, text="Close", command=close).pack(side="right")
         ttk.Label(window, padding=8, text=f"{ply.side.title()} skin   /   {ply.start:g} to {ply.end:g} R   /   "
                   f"{ply.angle_deg:g}°   /   Coverage on the outer surface, before offsets and trimming.").pack(anchor="w")

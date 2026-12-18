@@ -271,21 +271,21 @@ def preview(parts):
         for item in part.solids:
             if isinstance(item, Cylinder):
                 surface(sub(item.end, item.start), [(item.start, item.radius), (item.end, item.radius)],
-                        32 if item.radius > 6 else 12)
+                        72 if item.radius > 6 else 32)
             else:
                 extent = math.asin(item.half_height / item.radius) if item.half_height else math.pi / 2
                 levels = []
-                for i in range(-3, 4):
-                    angle = i * extent / 3
+                for i in range(-6, 7):
+                    angle = i * extent / 6
                     center = add(item.center, (0, 0, item.radius * math.sin(angle)))
                     levels.append((center, item.radius * math.cos(angle)))
-                surface((0, 0, 1), levels, 24 if item.radius > 6 else 12)
+                surface((0, 0, 1), levels, 48 if item.radius > 6 else 32)
         for item in part.cuts:
             if isinstance(item, Cylinder) and item.radius < 6:
-                surface(sub(item.end, item.start), [(item.start, item.radius), (item.end, item.radius)], 12, True)
+                surface(sub(item.end, item.start), [(item.start, item.radius), (item.end, item.radius)], 32, True)
             elif isinstance(item, Ball) and item.radius < 4:
                 x, y, _ = item.center
                 axis = unit((x, y, 0))
                 r = math.sqrt(item.radius**2 - 1.5**2)
-                surface(axis, [(add(item.center, scale(axis, d)), r) for d in (-1.5, 1.5)], 12, True)
+                surface(axis, [(add(item.center, scale(axis, d)), r) for d in (-1.5, 1.5)], 32, True)
     return vertices, edges, faces

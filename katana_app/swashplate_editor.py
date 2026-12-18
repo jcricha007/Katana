@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 from .geometry import preview_geometry
 from .swashplate import (PRESETS, THREE_BLADE, GuidedPlate, LinkedPlate, Swashplate,
                          SwashplateMount, preview_plate)
-from .ui import ModelViewport
+from .viewport import ModelViewport
 
 
 FILES = [("Katana swashplate", "*.swashplate")]
@@ -18,15 +18,36 @@ PATTERNS = (("count", "Count"), ("pcd_mm", "Circle diameter"),
             ("hole_mm", "Hole diameter"), ("phase_deg", "Phase (deg)"))
 
 
-class SwashplateEditor(tk.Toplevel):
-    def __init__(self, app, rotor=False):
-        super().__init__(app.root)
+def _controls(parent):
+    """Keep long forms accessible on a laptop without scrolling the preview."""
+    from .theme import palette_for
+    pane = ttk.Frame(parent)
+    pane.pack(side="right", fill="y")
+    canvas = tk.Canvas(pane, width=375, highlightthickness=0, background=palette_for(pane)["panel"])
+    canvas.theme_role = "panel"
+    scroll = ttk.Scrollbar(pane, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    form = ttk.Frame(canvas, padding=12)
+    window = canvas.create_window(0,0, anchor="nw", window=form)
+    form.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+    canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
+    return form
+
+
+class SwashplateEditor(ttk.Frame):
+    """Two host tabs share one editable plate and one uncommitted mount."""
+
+    def __init__(self, app):
+        super().__init__(app.plate_tab, padding=8)
+        self.pack(fill="both", expand=True)
         self.app = app
         self.original = project = app.document.project
-        self.title("KATANA | Swashplate and rotor assembly")
-        self.transient(app.root)
-        self.grab_set()
-        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.tabs = app.workspace
+        self.design, self.rotor = app.plate_tab, app.rotor_tab
+        self.rotor_panel = ttk.Frame(self.rotor, padding=8)
+        self.rotor_panel.pack(fill="both", expand=True)
         self.values = {}
         self.labels = {}
         self.original_numbers = {}
@@ -36,9 +57,7 @@ class SwashplateEditor(tk.Toplevel):
         self.auto_count = project.blade_count == 1
         self.summary = tk.StringVar(self)
         self.preset = tk.StringVar(self, "Custom")
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
-        bar = ttk.Frame(body)
+        bar = ttk.Frame(self)
         bar.pack(fill="x", pady=(0, 10))
         ttk.Label(bar, text="Swashplate", style="Section.TLabel").pack(side="left", padx=(0, 8))
         choices = ttk.Combobox(bar, state="readonly", width=26, textvariable=self.preset,
@@ -48,18 +67,13 @@ class SwashplateEditor(tk.Toplevel):
         for label, command in (("New", self.new), ("Open", self.open_plate),
                                ("Save as", self.save_plate), ("Export plate STEP", self.export_plate)):
             ttk.Button(bar, text=label, command=command).pack(side="left", padx=2)
-        ttk.Button(bar, text="Close", command=self.cancel).pack(side="right")
-        self.tabs = ttk.Notebook(body)
-        self.tabs.pack(side="left", fill="y", padx=(0, 12))
-        self.design = ttk.Frame(self.tabs, padding=12)
-        self.rotor = ttk.Frame(self.tabs, padding=12)
-        self.tabs.add(self.design, text="Swashplate")
-        self.tabs.add(self.rotor, text="Rotor assembly")
+        plate_form = _controls(self)
+        rotor_form = _controls(self.rotor_panel)
         units = project.display_units
-        for tab in (self.design, self.rotor):
+        for tab in (plate_form, rotor_form):
             tab.columnconfigure(1, weight=1)
             tab.columnconfigure(2, weight=1)
-        self.forms = {kind: ttk.Frame(self.design) for kind in (Swashplate, LinkedPlate)}
+        self.forms = {kind: ttk.Frame(plate_form) for kind in (Swashplate, LinkedPlate)}
         for form in self.forms.values():
             form.columnconfigure(1, weight=1)
             form.columnconfigure(2, weight=1)
@@ -100,48 +114,44 @@ class SwashplateEditor(tk.Toplevel):
         self.base_form.grid(row=13, columnspan=3, sticky="ew", pady=5)
         self.field(self.base_form, "base_thickness_mm", "Base thickness", 0)
         self.field(self.base_form, "guide_gap_mm", "Guide gap per side", 1)
-        ttk.Button(self.design, text="Pair with blades", command=lambda: self.tabs.select(self.rotor)
+        ttk.Button(plate_form, text="Pair with blades", command=lambda: self.app.show_page("rotor")
                    ).grid(row=1, columnspan=3, sticky="ew")
-        self.heading(self.rotor, "Active blade design", 0)
+        self.heading(rotor_form, "Active blade design", 0)
         self.hardware_note = tk.StringVar(self)
-        self.hint(self.rotor, f"{project.name}  /  {app._display(project.span_mm, True)} {units} span", 1)
-        ttk.Label(self.rotor, textvariable=self.hardware_note, wraplength=300, style="Muted.TLabel"
+        self.hint(rotor_form, f"{project.name}  /  {app._display(project.span_mm, True)} {units} span", 1)
+        ttk.Label(rotor_form, textvariable=self.hardware_note, wraplength=300, style="Muted.TLabel"
                   ).grid(row=10, columnspan=3, sticky="w")
-        ttk.Label(self.rotor, textvariable=self.summary, wraplength=295, style="Section.TLabel"
+        ttk.Label(rotor_form, textvariable=self.summary, wraplength=295, style="Section.TLabel"
                   ).grid(row=2, columnspan=3, sticky="w", pady=8)
-        self.field(self.rotor, "blade_count", "Blade count", 3)
-        self.field(self.rotor, "root_offset_mm", f"Root offset ({units})", 4)
-        self.field(self.rotor, "drop_mm", f"Center drop ({units})", 5)
-        self.hint(self.rotor, "Drop is measured down from the rotor plane to the swashplate center. "
+        self.field(rotor_form, "blade_count", "Blade count", 3)
+        self.field(rotor_form, "root_offset_mm", f"Root offset ({units})", 4)
+        self.field(rotor_form, "drop_mm", f"Center drop ({units})", 5)
+        self.hint(rotor_form, "Drop is measured down from the rotor plane to the swashplate center. "
                   "Use one rotating pickup per blade. The stationary ring stays fixed as azimuth changes.", 6)
-        ttk.Button(self.rotor, text="Apply rotor assembly", command=self.apply
+        ttk.Button(rotor_form, text="Apply rotor assembly", command=self.apply
                    ).grid(row=7, columnspan=3, sticky="ew", pady=4)
-        ttk.Button(self.rotor, text="Detach swashplate", command=self.detach,
+        ttk.Button(rotor_form, text="Detach swashplate", command=self.detach,
                    state="normal" if project.swashplate else "disabled"
                    ).grid(row=8, columnspan=3, sticky="ew")
-        self.hint(self.rotor, "Use Save in the main window to keep the rotor and its embedded swashplate together.", 9)
+        self.hint(rotor_form, "Apply the assembly, then save the blade project to keep both together.", 9)
 
-        right = ttk.Frame(body)
-        right.pack(side="left", expand=True, fill="both")
-        views = ttk.Frame(right)
-        views.pack(fill="x", pady=(0, 6))
-        for name in ("Isometric", "Top", "Side"):
-            ttk.Button(views, text=name, command=lambda view=name: self.view(view)).pack(side="left", padx=2)
-        self.viewport = ModelViewport(right, width=505, height=310)
-        self.focus_head = ttk.Button(views, text="Head detail", command=self.head_detail)
-        self.focus_head.pack(side="left", padx=2)
-        ttk.Button(views, text="Fit", command=self.viewport.fit).pack(side="right")
-        self.viewport.pack(fill="both", expand=True)
-        self.empty = ttk.Label(self.viewport, text="Open a saved swashplate or enter dimensions\n"
-                               "to preview the rings and pickup holes.", padding=14, justify="center")
-        self.export_status = ttk.Label(right, textvariable=app.status, wraplength=480)
-        ttk.Label(right, textvariable=self.error, wraplength=485, style="Warning.TLabel"
-                  ).pack(anchor="w", pady=(8, 0))
-        ttk.Label(right, textvariable=self.note, wraplength=485).pack(anchor="w", pady=4)
-        ttk.Label(right, text="Static layout with a bearing envelope. Motion is not simulated. "
-                  "Check cuts and interference with Solid preview after pairing.",
-                  style="Muted.TLabel", wraplength=485).pack(anchor="w")
-
+        self.views = {}
+        self._fitted = set()
+        for page, host in ((self.design, self), (self.rotor, self.rotor_panel)):
+            center = ttk.Frame(host)
+            center.pack(fill="both", expand=True)
+            view = ModelViewport(center, width=480, height=300)
+            self.views[page] = view
+            view.units = units
+            toolbar = view.toolbar(center)
+            if page == self.rotor:
+                self.focus_head = ttk.Button(toolbar, text="Head detail", command=self.head_detail)
+                self.focus_head.pack(side="right", padx=3)
+            view.pack(fill="both", expand=True)
+            ttk.Label(center, textvariable=self.error, wraplength=575, style="Warning.TLabel").pack(anchor="w")
+            ttk.Label(center, textvariable=self.note, wraplength=575).pack(anchor="w", pady=3)
+        self.empty = ttk.Label(self.views[self.design], text="Open a plate or enter dimensions to preview it.",
+                               padding=14, justify="center")
         mount = project.swashplate
         self.fill_number("blade_count", project.blade_count if project.blade_count > 1 else None)
         self.fill_number("root_offset_mm", project.root_offset_mm or None)
@@ -150,10 +160,16 @@ class SwashplateEditor(tk.Toplevel):
         self.saved_mount = self.mount_text()
         for key, var in self.values.items():
             var.trace_add("write", lambda *_, field=key: self.changed(field))
-        self.tabs.bind("<<NotebookTabChanged>>", lambda _: self.schedule())
-        if rotor:
-            self.tabs.select(self.rotor)
         self.refresh()
+
+    @property
+    def viewport(self):
+        return self.views[self.rotor if self.tabs.select() == str(self.rotor) else self.design]
+
+    def _preview(self, *geometry):
+        view = self.viewport
+        view.set_geometry(*geometry, fit=view not in self._fitted)
+        self._fitted.add(view)
 
     def heading(self, parent, text, row):
         ttk.Label(parent, text=text, style="Section.TLabel").grid(
@@ -200,6 +216,7 @@ class SwashplateEditor(tk.Toplevel):
         self.values[key].set("" if number is None else self.app._display(number, key.endswith("_mm")))
 
     def fill_plate(self, plate):
+        self._fitted.clear()
         self.kind = type(plate) if plate else Swashplate
         for form in self.forms.values():
             form.grid_remove()
@@ -272,6 +289,8 @@ class SwashplateEditor(tk.Toplevel):
         if self.pending:
             self.after_cancel(self.pending)
             self.pending = None
+        if self.tabs.select() == str(self.app.design_tab):
+            return
         self.error.set("")
         self.summary.set("Choose a swashplate")
         self.note.set("")
@@ -281,7 +300,7 @@ class SwashplateEditor(tk.Toplevel):
         if not self.values["name"].get().strip() and self.plate_text() == self.saved_plate:
             if self.tabs.select() == str(self.rotor):
                 mesh = preview_geometry(self.original, self.app.document.operating_point)
-                self.viewport.set_geometry(mesh.vertices, mesh.edges, mesh.faces, fit=True)
+                self._preview(mesh.vertices, mesh.edges, mesh.faces)
                 self.note.set("Active project only. Open a swashplate or create one on the Swashplate tab.")
             else:
                 self.viewport.set_geometry([], [])
@@ -293,13 +312,13 @@ class SwashplateEditor(tk.Toplevel):
             if self.tabs.select() == str(self.rotor):
                 rotor = self.candidate()
                 mesh = preview_geometry(rotor, self.app.document.operating_point)
-                self.viewport.set_geometry(mesh.vertices, mesh.edges, mesh.faces, fit=True)
+                self._preview(mesh.vertices, mesh.edges, mesh.faces)
                 self.head_points = preview_plate(plate, rotor.swashplate.drop_mm, rotor.azimuth_deg,
                                                  rotor, self.app.document.operating_point.collective_deg)[0]
                 self.focus_head.configure(state="normal")
                 self.note.set(f"{rotor.blade_count} blades with {plate.name}")
             else:
-                self.viewport.set_geometry(*preview_plate(plate), fit=True)
+                self._preview(*preview_plate(plate))
                 if isinstance(plate, GuidedPlate):
                     self.note.set("Stationary base with three lower ball mounts and a two-post guide")
                 elif isinstance(plate, LinkedPlate):
@@ -371,7 +390,7 @@ class SwashplateEditor(tk.Toplevel):
                 if Path(path).suffix.lower() not in (".step", ".stp"):
                     raise ValueError("Use a .step or .stp filename.")
                 if self.app._submit("plate-step", output=path, options=plate, overwrite=Path(path).exists()):
-                    self.export_status.pack(anchor="w", pady=4)
+                    self.note.set("Building plate STEP. Follow progress in the status bar.")
         except (OSError, ValueError, RuntimeError) as exc:
             self.error.set(str(exc))
 
@@ -396,8 +415,13 @@ class SwashplateEditor(tk.Toplevel):
             return self.commit(replace(self.original, swashplate=None))
         return False
 
-    def destroy(self):
+    def destroy(self, restore=True):
         if self.pending:
             self.after_cancel(self.pending)
             self.pending = None
+        self.rotor_panel.destroy()
+        self.app.assembly_editor = None
+        self.app._active_page = None
+        if restore:
+            self.tabs.select(self.app.design_tab)
         super().destroy()

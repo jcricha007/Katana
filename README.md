@@ -20,7 +20,7 @@ Use [planform handles and loft controls](docs/LOFT.md) to edit a section, then c
 
 - Editable helicopter-blade, curved swept-blade and FPV propeller starting projects, with span stations, chord, twist, thickness, sweep, dihedral, root/hub dimensions, and airfoil-coordinate import.
 - [Swashplate and rotor assembly](docs/SWASHPLATE.md) workspaces with [open-eye](samples/three-blade-linked-head.katana) and [guided](samples/guided-three-blade-head.katana) three-blade rotors, editable custom rings and multi-body STEP export.
-- A Tk desktop with wireframe and shaded inspection, pan/orbit/zoom, standard views, project Open/Save/Save As, undo/redo, and metric/imperial input.
+- Separate Blade design, Swashplate and Rotor assembly tabs in a single desktop window. The wireframe is white in Dark mode and black in Light mode. Choose Surface or Both for shaded inspection. Click the view cube to align the camera, right-click a face for the opposite view, and click ISO for isometric. F fits the model. F11 toggles the side panels in Blade design.
 - Versioned `.katana` project files. Canonical lengths remain in millimeters; display units do not rescale the saved design. Legacy version-1/2 `.katana.json` parameter files migrate on opening.
 - STEP solids produced by Gmsh/OpenCASCADE, then read back independently before the final file is published. Export checks body count, dimensions, and volume.
 - Design packages for OpenVSP reconstruction and nTop/USD BRep handoff, with explicit units, coordinate frames and source revision hashes.

@@ -8,7 +8,7 @@ from tkinter import ttk
 PALETTES = {
     "dark": {
         "background": "#171b21", "panel": "#20262e", "raised": "#2a323d",
-        "canvas": "#10161d", "field": "#151c24", "foreground": "#e9edf1",
+        "wire": "#ffffff", "grid": "#222d37", "canvas": "#10161d", "field": "#151c24", "foreground": "#e9edf1",
         "muted": "#aeb4bf", "accent": "#f36b7e", "line": "#526976",
         "warning": "#f4bc73", "active": "#3c4d5c", "disabled": "#252b33",
         "disabled_text": "#91a0af", "selection": "#8c2337", "selected_text": "#ffffff",
@@ -17,7 +17,7 @@ PALETTES = {
     },
     "light": {
         "background": "#e3e9ed", "panel": "#f3f6f8", "raised": "#dce5eb",
-        "canvas": "#ffffff", "field": "#ffffff", "foreground": "#192d3a",
+        "wire": "#000000", "grid": "#e9edf1", "canvas": "#ffffff", "field": "#ffffff", "foreground": "#192d3a",
         "muted": "#4f6573", "accent": "#b41632", "line": "#7a909f",
         "warning": "#964100", "active": "#c5d7e2", "disabled": "#e6ebef",
         "disabled_text": "#667985", "selection": "#a5142d", "selected_text": "#ffffff",
@@ -77,7 +77,7 @@ def configure_style(root, mode="dark"):
     style.configure("Warning.TLabel", foreground=p["warning"])
     style.configure("Title.TLabel", font=("Segoe UI", 18, "bold"))
     style.configure("Section.TLabel", font=("Segoe UI", 11, "bold"))
-    style.configure("TButton", padding=(10, 6), background=p["raised"])
+    style.configure("TButton", padding=(8, 5), width=-4, background=p["raised"])
     style.map("TButton", background=[("disabled", p["disabled"]), ("active", p["active"])])
     for name in ("TEntry", "TCombobox"):
         style.configure(name, fieldbackground=p["field"], foreground=p["foreground"],
@@ -96,7 +96,7 @@ def configure_style(root, mode="dark"):
     style.configure("TLabelframe", background=p["panel"])
     style.configure("TLabelframe.Label", background=p["panel"], foreground=p["foreground"])
     style.configure("TNotebook", background=p["panel"], borderwidth=0)
-    style.configure("TNotebook.Tab", background=p["raised"], foreground=p["muted"], padding=(12, 7))
+    style.configure("TNotebook.Tab", background=p["raised"], foreground=p["muted"], padding=(10, 7))
     style.map("TNotebook.Tab", background=[("selected", p["selection"]), ("active", p["active"])],
               foreground=[("selected", p["selected_text"]), ("active", p["foreground"])])
     style.configure("TProgressbar", background=p["accent"])

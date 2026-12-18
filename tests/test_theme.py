@@ -47,8 +47,9 @@ class ThemeDesktopTests(unittest.TestCase):
             self.assertEqual(app.viewport.cget("background"), p["canvas"])
             self.assertEqual(app.analysis_details.cget("foreground"), p["foreground"])
             self.assertEqual(ttk.Style(self.root).lookup("TEntry", "fieldbackground"), p["field"])
-            model_lines = [item for item in app.viewport.find_withtag("model") if app.viewport.type(item) == "line"]
-            self.assertEqual(app.viewport.itemcget(model_lines[0], "fill"), p["accent"])
+            self.assertEqual(p["wire"], "#000000" if mode == "Light" else "#ffffff")
+            self.assertEqual(app.viewport.mode.get(), "Wireframe")
+            self.assertNotEqual(p["wire"], p["accent"])
             self.assertEqual(app.viewport.camera, camera)
             self.assertEqual(app.viewport.vertices, vertices)
             self.assertEqual(app.document.project, project)
@@ -58,6 +59,66 @@ class ThemeDesktopTests(unittest.TestCase):
         self.app = KatanaWindow(self.root, preferences_path=self.path)
         self.assertEqual(self.app.theme_var.get(), "Light")
         self.assertEqual(self.app.viewport.cget("background"), PALETTES["light"]["canvas"])
+
+    def test_wire_pixels_tabs_and_cameras(self):
+        from PIL import ImageTk
+        app = self.app
+        self.assertEqual([app.workspace.tab(t,"text") for t in app.workspace.tabs()],
+                         ["Blade design", "Swashplate", "Rotor assembly"])
+        project = app.document.project
+        editor = app.show_page("swashplate")
+        editor.values["servo_phase_deg"].set("12")
+        plate_view = editor.viewport
+        plate_view.zoom = 1.6
+        self.assertIs(app.show_page("rotor"), editor)
+        self.root.update()
+        rotor_view = editor.viewport
+        self.assertIsNot(plate_view, rotor_view)
+        self.assertIsNone(app.grab_current())
+        self.assertFalse(any(isinstance(w,tk.Toplevel) for w in self.root.winfo_children()))
+        self.assertEqual(editor.candidate().swashplate.plate.servo_phase_deg, 12)
+        for view in (app.viewport, plate_view, rotor_view):
+            with patch.object(view, "winfo_width", return_value=660), patch.object(view, "winfo_height", return_value=420):
+                for mode, expected in (("Light", (0,0,0)), ("Dark", (255,255,255))):
+                    app.theme_var.set(mode)
+                    app.change_theme()
+                    pixels = ImageTk.getimage(view._image)
+                    self.assertGreater(pixels.getchannel("A").getextrema()[1], 180)
+                    for channel, component in zip("RGB",expected):
+                        self.assertEqual(pixels.getchannel(channel).getextrema()[1], component)
+                    self.assertTrue(view.find_withtag("cube"))
+        app.show_page("blade")
+        self.root.update()
+        self.assertIs(app.show_page("swashplate"), editor)
+        self.assertEqual(editor.viewport.zoom, 1.6)
+        self.assertEqual(editor.values["servo_phase_deg"].get(), "12")
+        self.assertEqual(app.document.project, project)
+        self.assertTrue(editor.apply())
+        self.root.update()
+        self.assertEqual(app.workspace.select(), str(app.design_tab))
+        self.assertEqual(app.document.project.swashplate.plate.servo_phase_deg, 12)
+        app.undo()
+        self.assertEqual(app.document.project, project)
+
+    def test_focus_render_modes_and_validation(self):
+        app = self.app
+        app.toggle_focus()
+        self.assertEqual(len(app.body.panes()), 1)
+        app.toggle_focus()
+        self.assertEqual(len(app.body.panes()), 3)
+        view = app.viewport
+        with patch.object(view, "winfo_width", return_value=620), patch.object(view, "winfo_height", return_value=400):
+            view.grid_visible.set(True)
+            for mode in ("Surface", "Both", "Wireframe"):
+                view.mode.set(mode)
+                view.set_view("Top")
+                self.assertEqual(view.shaded, mode != "Wireframe")
+                self.assertIsNotNone(view._image)
+                self.assertTrue(view.find_withtag("face-Top"))
+        app.vars["span_mm"].set("bad")
+        self.assertIsNone(app.show_page("rotor"))
+        self.assertEqual(app.workspace.select(), str(app.design_tab))
+        self.assertEqual(app.vars["span_mm"].get(),"bad")
 
     def test_open_editors_follow_theme_and_new_editors_inherit_it(self):
         from katana_app.design_editor import PlanformEditor

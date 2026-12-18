@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .geometry import preview_geometry
-from .ui import ModelViewport
+from .viewport import ModelViewport
 
 
 def reshape(project, *, chord=1., taper=1., thickness=1., sweep=0., rise=0.,
@@ -52,6 +52,8 @@ class ShapeEditor(tk.Toplevel):
         right = ttk.Frame(self, padding=8)
         right.pack(side="right",fill="both",expand=True)
         self.view = ModelViewport(right, width=480, height=380)
+        self.view.units = self.original.display_units
+        self.view.toolbar(right)
         self.view.pack(fill="both", expand=True)
         self.pending = None
         self.values = {}

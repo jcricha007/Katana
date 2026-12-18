@@ -65,7 +65,7 @@ def preview_sections(project, collective):
         minor = (ty*z,-tx*z,tx*y-ty*x)
         points.append(tuple(tuple(c+a*u*math.cos(t)+b*v*math.sin(t)
                                   for c,u,v in zip(origin,(x,y,z),minor))
-                            for t in (math.tau*i/32 for i in range(32))))
+                            for t in (math.tau*i/64 for i in range(64))))
     return tuple(points)
 
 

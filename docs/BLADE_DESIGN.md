@@ -2,6 +2,14 @@
 
 Open [layered-swept.katana](../samples/layered-swept.katana) for a curved blade with three example skin entries and a core. Open [quad-hub.katana](../samples/quad-hub.katana) for a swept four-blade propeller with a boss, mounting pattern and root blends. Both projects use illustrative dimensions and materials.
 
+## Inspect the design
+
+Pan with the left mouse button and orbit with the right. The wheel zooms toward the pointer. Click a cube face to align the camera or right-click to see the opposite face. ISO restores the isometric view. **Fit** or **F** frames the model. Use **Focus** or **F11** to hide or restore the side panels in Blade design.
+
+The **Wireframe** view follows the selected theme. **Surface** shows shaded faces and **Both** overlays the wireframe. The scale bar and optional grid follow the display units. XYZ dimensions measure the displayed vertices in the current assembly pose. Changing the camera leaves those dimensions unchanged.
+
+The section preview draws bore outlines and simplified hardware. Use **Solid preview** to rebuild the CAD boundary with actual cuts, fillets and joins. Changing display modes only changes rendering. STEP export runs its own solid and readback checks.
+
 ## Shape and pitch
 
 Open [three-loop.katana](../samples/three-loop.katana) or start from a plain propeller with no material assignments. In **Design → Shape and pitch controls**, select **Use closed loops**. Edit spacing between the two arm centerlines, the elliptical chord or the return arm twist offset. The editor previews changes as you type. Apply the draft to save those dimensions and the current hand. Turning loops off restores the conventional station geometry. Undo restores the previous loop settings.

@@ -17,6 +17,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .theme import palette_for, configure_style, apply_theme, load_theme, save_theme
 from .branding import BrandLabel
+from .viewport import ModelViewport
 
 
 class ManufacturingOptionsDialog(simpledialog.Dialog):
@@ -86,128 +87,6 @@ class ToolDialog(ManufacturingOptionsDialog):
         super().__init__(parent, units, options or ToolOptions())
 
 
-class ModelViewport(tk.Canvas):
-    """Small dependency-free 3D viewer; consumes geometry built by the CAD module."""
-
-    VIEWS = {"Isometric": (0.65, 0.60), "Top": (0.0, math.pi / 2),
-             "Front": (0.0, 0.0), "Side": (math.pi / 2, 0.0)}
-
-    def __init__(self, master, **kwargs):
-        super().__init__(master, background=palette_for(master)["canvas"], highlightthickness=0,
-                         takefocus=True, **kwargs)
-        self.vertices = []
-        self.edges = []
-        self.faces = []
-        self.yaw, self.pitch = self.VIEWS["Isometric"]
-        self.zoom = 1.0
-        self.pan_x = self.pan_y = 0.0
-        self.center = (0.0, 0.0, 0.0)
-        self._fit_span = (1.0, 1.0)
-        self._fit_offset = (0.0, 0.0)
-        self.shaded = False
-        self._anchor = (0, 0)
-        self.bind("<Configure>", self.draw)
-        self.bind("<ButtonPress-1>", self._begin)
-        self.bind("<ButtonPress-3>", self._begin)
-        self.bind("<B1-Motion>", self._pan)
-        self.bind("<B3-Motion>", self._orbit)
-        self.bind("<MouseWheel>", self._wheel)
-        self.bind("<Button-4>", self._wheel)
-        self.bind("<Button-5>", self._wheel)
-        self.bind("<Key-f>", lambda _event: self.fit())
-        self.bind("<Home>", lambda _event: self.fit())
-
-    @property
-    def camera(self):
-        return self.yaw, self.pitch, self.zoom, self.pan_x, self.pan_y
-
-    def set_geometry(self, vertices, edges, faces=(), *, fit=False):
-        self.vertices = [tuple(point) for point in vertices]
-        self.edges = list(edges)
-        self.faces = list(faces)
-        if fit:
-            self.fit()
-        else:
-            self.draw()
-
-    def fit(self, points=None):
-        points = self.vertices if points is None else points
-        if points:
-            bounds = [(min(v[i] for v in points), max(v[i] for v in points))
-                      for i in range(3)]
-            self.center = tuple((low + high) / 2 for low, high in bounds)
-            cy, sy = math.cos(self.yaw), math.sin(self.yaw)
-            cp, sp = math.cos(self.pitch), math.sin(self.pitch)
-            projected = []
-            for vertex in points:
-                x, y, z = (value - center for value, center in zip(vertex, self.center))
-                projected.append((x * cy - y * sy, z * cp - (x * sy + y * cy) * sp))
-            limits = [(min(point[i] for point in projected), max(point[i] for point in projected))
-                      for i in range(2)]
-            self._fit_span = tuple(max(high - low, 1e-6) for low, high in limits)
-            self._fit_offset = tuple((low + high) / 2 for low, high in limits)
-        self.zoom = 1.0
-        self.pan_x = self.pan_y = 0.0
-        self.draw()
-
-    def set_view(self, name):
-        self.yaw, self.pitch = self.VIEWS[name]
-        self.draw()
-
-    def _begin(self, event):
-        self.focus_set()
-        self._anchor = (event.x, event.y)
-
-    def _pan(self, event):
-        dx, dy = event.x - self._anchor[0], event.y - self._anchor[1]
-        self._anchor = (event.x, event.y)
-        self.pan_x += dx
-        self.pan_y += dy
-        self.draw()
-
-    def _orbit(self, event):
-        dx, dy = event.x - self._anchor[0], event.y - self._anchor[1]
-        self._anchor = (event.x, event.y)
-        self.yaw += dx / 150
-        self.pitch = max(-math.pi / 2, min(math.pi / 2, self.pitch + dy / 150))
-        self.draw()
-
-    def _wheel(self, event):
-        up = getattr(event, "num", None) == 4 or getattr(event, "delta", 0) > 0
-        self.zoom = min(40.0, max(0.05, self.zoom * (1.12 if up else 1 / 1.12)))
-        self.draw()
-        return "break"
-
-    def draw(self, _event=None):
-        self.delete("all")
-        width, height = max(self.winfo_width(), 1), max(self.winfo_height(), 1)
-        if not self.vertices:
-            return
-        # Fit against the visible projection, so long thin blades use the canvas.
-        # Saved spans retain scale during edits; resizing adapts to the new canvas.
-        scale = min(width * .80 / self._fit_span[0], height * .80 / self._fit_span[1]) * self.zoom
-        cy, sy, cp, sp = math.cos(self.yaw), math.sin(self.yaw), math.cos(self.pitch), math.sin(self.pitch)
-        projected = []
-        for vertex in self.vertices:
-            x, y, z = (v - c for v, c in zip(vertex, self.center))
-            u, depth = x * cy - y * sy, x * sy + y * cy
-            v, depth = z * cp - depth * sp, z * sp + depth * cp
-            projected.append((width / 2 + self.pan_x + (u - self._fit_offset[0]) * scale,
-                              height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth))
-        if self.shaded:
-            ordered = sorted(self.faces, key=lambda face: sum(projected[i][2] for i in face) / len(face))
-            for face in ordered:
-                coordinates = [coordinate for i in face for coordinate in projected[i][:2]]
-                self.create_polygon(*coordinates, fill=palette_for(self)["solid"], outline=palette_for(self)["solid_outline"], width=1, tags=("model",))
-        for start, end in self.edges:
-            self.create_line(*projected[start][:2], *projected[end][:2],
-                             fill=palette_for(self)["accent"] if not self.shaded else palette_for(self)["solid_edge"], width=1, tags=("model",))
-        self.create_text(16, height - 18, anchor="w", fill=palette_for(self)["muted"],
-                         text="Left drag: pan    Right drag: orbit    Scroll: zoom    F: fit")
-
-
-
-
 class KatanaWindow(ttk.Frame):
     """Native desktop editor with an explicit accepted-model/draft boundary."""
 
@@ -252,6 +131,8 @@ class KatanaWindow(ttk.Frame):
         self.project_summary = tk.StringVar()
         self.unit_var = tk.StringVar(value=self.document.project.display_units)
         self.preset_var = tk.StringVar(value=self.PRESET_PROMPT)
+        self.assembly_editor = None
+        self._active_page = None
         self._build_menu()
         self._build_layout()
         apply_theme(master, self.theme_var.get().lower())
@@ -277,8 +158,9 @@ class KatanaWindow(ttk.Frame):
 
     def _build_menu(self):
         menu = tk.Menu(self.root)
+        self.menu = menu
         self.root.configure(menu=menu)
-        project = tk.Menu(menu, tearoff=False)
+        project = self.project_menu = tk.Menu(menu, tearoff=False)
         project.add_command(label="New project", accelerator="Ctrl+N", command=self.new_project)
         project.add_command(label="Open…", accelerator="Ctrl+O", command=self.open_project)
         project.add_command(label="Save", accelerator="Ctrl+S", command=self.save_project)
@@ -297,9 +179,9 @@ class KatanaWindow(ttk.Frame):
         edit.add_command(label="Shape and pitch controls...", command=self.open_shape_editor)
         menu.add_cascade(label="Design", menu=edit)
         view = tk.Menu(menu, tearoff=False)
-        view.add_command(label="Fit model", command=lambda: self.viewport.fit())
+        view.add_command(label="Fit model", command=lambda: self.active_view().fit())
         for name in ModelViewport.VIEWS:
-            view.add_command(label=name, command=lambda value=name: self.viewport.set_view(value))
+            view.add_command(label=name, command=lambda value=name: self.active_view().set_view(value))
         view.add_separator()
         for mode in ("Dark", "Light"):
             view.add_radiobutton(label=mode + " mode", variable=self.theme_var, value=mode, command=self.change_theme)
@@ -323,25 +205,43 @@ class KatanaWindow(ttk.Frame):
         return button
 
     def _build_layout(self):
-        header = ttk.Frame(self, padding=(16, 10))
+        header = ttk.Frame(self, padding=(12, 6))
         header.pack(fill="x")
         self.brand_label = BrandLabel(header)
         self.brand_label.pack(side="left", padx=(0, 18))
-        self._button(header, "New", self.new_project)
-        self._button(header, "Open", self.open_project)
-        self._button(header, "Save", self.save_project, "save")
-        self._button(header, "Undo", self.undo, "undo")
-        self._button(header, "Redo", self.redo, "redo")
-        self._button(header, "Export STEP", self.export_step, "step", side="right")
+        actions = self.design_actions = ttk.Frame(header)
+        actions.pack(side="left")
+        self.assembly_actions = ttk.Frame(header)
+        self._button(self.assembly_actions, "Discard draft", lambda: self.assembly_editor.cancel())
+        ttk.Label(self.assembly_actions, text="Assembly draft   /   Apply to update the blade project",
+                  style="Muted.TLabel").pack(side="left", padx=12)
+        self._button(actions, "New", self.new_project)
+        self._button(actions, "Open", self.open_project)
+        self._button(actions, "Save", self.save_project, "save")
+        self._button(actions, "Undo", self.undo, "undo")
+        self._button(actions, "Redo", self.redo, "redo")
+        self._button(actions, "Export STEP", self.export_step, "step", side="right")
         theme = ttk.Combobox(header, textvariable=self.theme_var, values=("Dark", "Light"), state="readonly", width=6)
         theme.pack(side="right", padx=8)
         theme.bind("<<ComboboxSelected>>", lambda _event: self.change_theme())
         ttk.Label(header, text="Theme", style="Muted.TLabel").pack(side="right")
-        body = ttk.Panedwindow(self, orient="horizontal")
+        self.focus_button = ttk.Button(actions, text="Focus", command=self.toggle_focus)
+        self.focus_button.pack(side="left", padx=4)
+        self.workspace = ttk.Notebook(self)
+        self.workspace.pack(fill="both", expand=True, padx=8)
+        self.design_tab = ttk.Frame(self.workspace)
+        self.plate_tab = ttk.Frame(self.workspace)
+        self.rotor_tab = ttk.Frame(self.workspace)
+        self.workspace.add(self.design_tab, text="Blade design")
+        self.workspace.add(self.plate_tab, text="Swashplate")
+        self.workspace.add(self.rotor_tab, text="Rotor assembly")
+        self.workspace.bind("<<NotebookTabChanged>>", self._workspace_changed)
+        body = self.body = ttk.Panedwindow(self.design_tab, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8)
         rail = ttk.Frame(body, padding=12, width=200)
         center = ttk.Frame(body, width=620)
         inspector = ttk.Frame(body, padding=(8, 4), width=380)
+        self.rail, self.inspector = rail, inspector
         body.add(rail, weight=0)
         body.add(center, weight=1)
         body.add(inspector, weight=0)
@@ -351,35 +251,29 @@ class KatanaWindow(ttk.Frame):
         preset = ttk.Combobox(rail, textvariable=self.preset_var, values=tuple(self.PRESETS), state="readonly", width=21)
         preset.pack(fill="x")
         preset.bind("<<ComboboxSelected>>", self._preset_changed)
-        ttk.Label(rail, text="WORKSPACE", style="Section.TLabel").pack(anchor="w", pady=(14, 6))
-        for text, target in (("Blade & hub", "blade"), ("Blade stations", "stations"),
-                             ("Swashplate", "swashplate"), ("Rotor assembly", "rotor"),
-                             ("Operating point", "operating"), ("Analysis results", "results"),
-                             ("CAD & manufacturing", "exports")):
-            ttk.Button(rail, text=text, command=lambda page=target: self.show_page(page)).pack(fill="x", pady=2)
+        ttk.Label(rail, text="DESIGN TOOLS", style="Section.TLabel").pack(anchor="w", pady=(14, 6))
+        for text, action in (("Shape and pitch", self.open_shape_editor),
+                             ("Airfoil profiles", self.open_airfoil_editor),
+                             ("Planform", self.open_planform_editor),
+                             ("Materials and layers", self.open_layup_editor),
+                             ("Hub and grips", self.open_hardware_editor),
+                             ("CAD and tooling", lambda: self.show_page("exports"))):
+            ttk.Button(rail, text=text, command=action).pack(fill="x", pady=2)
         ttk.Label(rail, text="DISPLAY UNITS", style="Section.TLabel").pack(anchor="w", pady=(14, 6))
         self.unit_selector = ttk.Combobox(rail, textvariable=self.unit_var, values=("mm", "in"), state="readonly", width=10)
         self.unit_selector.pack(fill="x")
         self.unit_selector.bind("<<ComboboxSelected>>", self._units_changed)
         ttk.Label(rail, text="Geometry is stored in millimeters. Analysis uses SI units.",
                   wraplength=174, style="Muted.TLabel").pack(fill="x", pady=(12, 0))
-        viewbar = ttk.Frame(center, padding=(8, 6))
-        viewbar.pack(fill="x")
-        self.view_var = tk.StringVar(value="Isometric")
-        selector = ttk.Combobox(viewbar, textvariable=self.view_var, values=tuple(ModelViewport.VIEWS), state="readonly", width=12)
-        selector.pack(side="left")
-        selector.bind("<<ComboboxSelected>>", lambda _event: self.viewport.set_view(self.view_var.get()))
-        self._button(viewbar, "Fit", lambda: self.viewport.fit())
-        self._button(viewbar, "Solid preview", self.rebuild_solid_preview, "preview")
-        self.shade_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(viewbar, text="Shaded", variable=self.shade_var, command=self._shade_changed).pack(side="right")
-        self.viewport = ModelViewport(center)
+        self.viewport = ModelViewport(center, width=360, height=320)
+        viewbar = self.viewport.toolbar(center)
+        self.view_var = self.viewport.orientation
+        self._button(viewbar, "Solid preview", self.rebuild_solid_preview, "preview", side="right")
         self.viewport.pack(fill="both", expand=True)
         self.geometry_note = tk.StringVar(value="Section preview · mounting bores shown as outlines")
-        ttk.Label(center, textvariable=self.geometry_note, style="Muted.TLabel", padding=(8, 4)).pack(fill="x")
+        ttk.Label(center, textvariable=self.geometry_note, style="Muted.TLabel", wraplength=490, padding=(8, 4)).pack(fill="x")
         ttk.Label(center, textvariable=self.warning, style="Warning.TLabel", padding=8, wraplength=600).pack(fill="x")
         self.results_frame = ttk.Frame(center, padding=8)
-        self.results_frame.pack(fill="x")
         self.result_summary = tk.StringVar(value="No analysis yet. Set an operating point, then run BEMT.")
         ttk.Label(self.results_frame, textvariable=self.result_summary, wraplength=600).pack(anchor="w")
         self.result_table = ttk.Treeview(self.results_frame, columns=("type", "state", "thrust", "torque"),
@@ -570,7 +464,17 @@ class KatanaWindow(ttk.Frame):
         for key, callback in (("<Control-n>", self.new_project), ("<Control-o>", self.open_project),
                               ("<Control-s>", self.save_project), ("<Control-z>", self.undo),
                               ("<Control-y>", self.redo), ("<Control-Shift-S>", lambda: self.save_project(save_as=True))):
-            self.root.bind(key, lambda _event, action=callback: (action(), "break")[1])
+            self.root.bind(key, lambda _event, action=callback: self._shortcut(action))
+        self.root.bind("<F11>", lambda _: self.toggle_focus())
+
+    def _shortcut(self, action):
+        if self.workspace.select() == str(self.design_tab):
+            action()
+        elif action == self.save_project and self.workspace.select() == str(self.plate_tab):
+            self.assembly_editor.save_plate()
+        else:
+            self.status.set("Apply the assembly or switch to Blade design for project actions.")
+        return "break"
 
     def _display(self, value, length=False):
         value = value / 25.4 if length and self.document.project.display_units == "in" else value
@@ -697,8 +601,17 @@ class KatanaWindow(ttk.Frame):
     def refresh_preview(self, fit=False):
         from .geometry import preview_geometry
         geometry = preview_geometry(self.document.project,self.document.operating_point)
+        self.viewport.units = self.document.project.display_units
         self.viewport.set_geometry(geometry.vertices, geometry.edges, geometry.faces, fit=fit)
-        self.geometry_note.set("Section preview · mounting bores shown as outlines; use Solid preview to inspect cuts")
+        self._geometry_summary("Section preview", geometry.vertices)
+        self.geometry_note.set(self.geometry_note.get()+"    /    Use Solid preview for cuts")
+
+    def _geometry_summary(self, source, vertices):
+        units = self.document.project.display_units
+        dims = [max(axis)-min(axis) for axis in zip(*vertices)]
+        lengths = "   ".join(f"{axis} {value/(25.4 if units == 'in' else 1):.3f}"
+                             for axis,value in zip("XYZ", dims))
+        self.geometry_note.set(f"{source}    /    {lengths} {units}")
 
     def _update_state(self):
         valid = not self._draft_dirty and not self._draft_error
@@ -790,16 +703,67 @@ class KatanaWindow(ttk.Frame):
             return
         self.new_project(self.PRESETS[self.preset_var.get()])
 
-    def _shade_changed(self):
-        self.viewport.shaded = self.shade_var.get()
-        self.viewport.draw()
+    def active_view(self):
+        if self.assembly_editor and self.workspace.select() != str(self.design_tab):
+            return self.assembly_editor.viewport
+        return self.viewport
+
+    def toggle_focus(self):
+        if self.workspace.select() != str(self.design_tab):
+            return
+        if len(self.body.panes()) == 1:
+            self.body.insert(0, self.rail, weight=0)
+            self.body.add(self.inspector, weight=0)
+            if self.document.results:
+                self.results_frame.pack(fill="x")
+            self.focus_button.configure(text="Focus")
+        else:
+            self.results_frame.pack_forget()
+            self.body.forget(self.inspector)
+            self.body.forget(self.rail)
+            self.focus_button.configure(text="Show panels")
+
+    def _workspace_changed(self, _event=None):
+        if self._closed:
+            return
+        selected = self.workspace.select()
+        if selected == self._active_page:
+            return
+        assembly = selected in (str(self.plate_tab), str(self.rotor_tab))
+        if assembly:
+            if not self.apply_inputs():
+                self.workspace.select(self.design_tab)
+                return
+            editor = self.assembly_editor
+            if editor and editor.original != self.document.project:
+                if not editor.discard(True):
+                    self.workspace.select(self.design_tab)
+                    return
+                editor.destroy(restore=False)
+            if self.assembly_editor is None:
+                from .swashplate_editor import SwashplateEditor
+                self.assembly_editor = SwashplateEditor(self)
+            else:
+                self.assembly_editor.refresh()
+        self._active_page = selected
+        self.design_actions.pack_forget()
+        self.assembly_actions.pack_forget()
+        (self.assembly_actions if assembly else self.design_actions).pack(side="left")
+        state = "disabled" if assembly else "normal"
+        for label in ("Design", "Export"):
+            self.menu.entryconfigure(label, state=state)
+        for index in range(4):
+            self.project_menu.entryconfigure(index, state=state)
 
     def show_page(self, name):
         if name in ("swashplate", "rotor"):
-            if self.apply_inputs():
-                from .swashplate_editor import SwashplateEditor
-                return SwashplateEditor(self, rotor=name == "rotor")
-            return None
+            self.workspace.select(self.plate_tab if name == "swashplate" else self.rotor_tab)
+            self._workspace_changed()
+            return self.assembly_editor if self.workspace.select() != str(self.design_tab) else None
+        self.workspace.select(self.design_tab)
+        self._workspace_changed()
+        if len(self.body.panes()) == 1:
+            self.toggle_focus()
         mapping = {"blade": 0, "stations": 1, "operating": 2, "results": 2, "exports": 3}
         self.notebook.select(mapping[name])
 
@@ -821,6 +785,8 @@ class KatanaWindow(ttk.Frame):
             self._update_state()
 
     def _confirm_discard(self):
+        if self.assembly_editor and not self.assembly_editor.discard(True):
+            return False
         if not (self.document.dirty or self._draft_dirty):
             return True
         answer = messagebox.askyesnocancel("Unsaved design", "Save your changes before continuing?", parent=self.root)
@@ -841,6 +807,8 @@ class KatanaWindow(ttk.Frame):
         if not self._confirm_discard():
             self.preset_var.set(self.PRESET_PROMPT)
             return False
+        if self.assembly_editor:
+            self.assembly_editor.destroy()
         self.document = Document(Project.default(preset))
         self._selected_station = 0
         self.discard_draft()
@@ -865,6 +833,8 @@ class KatanaWindow(ttk.Frame):
         except (OSError, ValueError, TypeError, RuntimeError) as exc:
             messagebox.showerror("Could not open project", str(exc), parent=self.root)
             return False
+        if self.assembly_editor:
+            self.assembly_editor.destroy()
         self.document = document
         self._selected_station = 0
         self.discard_draft()
@@ -1058,7 +1028,7 @@ class KatanaWindow(ttk.Frame):
                         source = self._job_sources.get(event.get("id"))
                         if source == cad_pose_hash(self.document.project,self.document.operating_point) and not self._draft_dirty:
                             self.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
-                            self.geometry_note.set("Solid boundary preview - checked bodies, joins and mounting bores")
+                            self._geometry_summary("Solid boundary preview", result["vertices"])
                             self.status.set("Solid preview ready")
                         else:
                             self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")
@@ -1120,6 +1090,8 @@ class KatanaWindow(ttk.Frame):
         if selected and self.result_table.exists(selected[0]):
             self.result_table.selection_set(selected[0])
         if self.document.results:
+            if len(self.body.panes()) > 1:
+                self.results_frame.pack(fill="x")
             self.result_table.pack(fill="x", pady=(6, 0))
             self.loading_plot.pack(fill="x", pady=(6, 0))
             result = self.document.results[-1]
@@ -1127,6 +1099,7 @@ class KatanaWindow(ttk.Frame):
             displayed = self.document.results[int(selected[0])] if selected and self.result_table.exists(selected[0]) else result
             self._show_result_detail(displayed)
         else:
+            self.results_frame.pack_forget()
             self.result_table.pack_forget()
             self.loading_plot.pack_forget()
             self.result_summary.set("No analysis yet. Set an operating point, then run BEMT.")
@@ -1267,6 +1240,8 @@ class KatanaWindow(ttk.Frame):
         if self._closed:
             return
         self._closed = True
+        if self.assembly_editor:
+            self.assembly_editor.destroy(restore=False)
         for timer in (self._edit_timer, self._poll_timer, self._autosave_timer):
             if timer:
                 self.after_cancel(timer)
