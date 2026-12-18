@@ -286,10 +286,12 @@ class KatanaWindow(ttk.Frame):
                                       height=100, highlightthickness=0)
         self.loading_plot.bind("<Configure>", lambda _event: self._draw_loading())
         self._plot_result = None
-        self.notebook = ttk.Notebook(inspector)
+        from .hardware_editor import HardwareEditor
+        self.notebook = ttk.Notebook(inspector, style="Inspector.TNotebook")
         self.notebook.pack(fill="both", expand=True)
         self.pages = {}
-        for name, label in (("blade", "Blade"), ("stations", "Stations"), ("operating", "Analysis"), ("exports", "Export")):
+        for name, label in (("blade", "Blade"), ("hardware", "Hardware"), ("stations", "Stations"),
+                            ("operating", "Analysis"), ("exports", "Export")):
             outer = ttk.Frame(self.notebook)
             self.notebook.add(outer, text=label)
             canvas = tk.Canvas(outer, background=palette_for(self)["panel"], highlightthickness=0, width=365)
@@ -304,6 +306,8 @@ class KatanaWindow(ttk.Frame):
             canvas.bind("<Configure>", lambda event, c=canvas, i=item: c.itemconfigure(i, width=event.width))
             self.pages[name] = page
         self._build_blade_page()
+        self.hardware_editor = HardwareEditor(self)
+        self.hardware_editor.pack(fill="x")
         self._build_stations_page()
         self._build_operating_page()
         self._build_export_page()
@@ -338,7 +342,7 @@ class KatanaWindow(ttk.Frame):
                            ("precone_deg", "Precone (degrees)"), ("azimuth_deg", "Rotor azimuth (degrees)"),
                            ("twist_axis_fraction", "Section twist axis / chord")):
             self._field(page, key, label)
-        ttk.Button(page, text="Hub and grip hardware...", command=self.open_hardware_editor).pack(fill="x", pady=6)
+        ttk.Button(page, text="Hub and grip hardware", command=self.open_hardware_editor).pack(fill="x", pady=6)
         self._field(page, "root_fillet_mm", "Root fillet radius")
         self._field(page, "shoulder_radius_mm", "Heli shoulder radius (plan view)")
         self.blend_note = tk.StringVar()
@@ -355,7 +359,7 @@ class KatanaWindow(ttk.Frame):
         ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
         ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
         ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil).pack(fill="x", pady=10)
-        ttk.Label(page, text="Helicopter blades are separate bodies. Add optional hardware through the hub/grip editor. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
+        ttk.Label(page, text="Helicopter blades are separate bodies. Add optional hardware on the Hardware tab. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
                   "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
         ttk.Button(page, text="Discard pending inputs", command=self.discard_draft).pack(fill="x", pady=4)
@@ -379,9 +383,8 @@ class KatanaWindow(ttk.Frame):
             return PolarEditor(self)
 
     def open_hardware_editor(self):
-        if self.apply_inputs():
-            from .hardware_editor import HardwareEditor
-            return HardwareEditor(self)
+        self.show_page("hardware")
+        return self.hardware_editor
 
     def open_airfoil_editor(self):
         if self.apply_inputs():
@@ -499,6 +502,7 @@ class KatanaWindow(ttk.Frame):
                 variable.set(value if key == "name" else self._display(value, key in self.LENGTH_FIELDS))
             for key, variable in self.operating_vars.items():
                 variable.set(self._display(getattr(self.document.operating_point, key)))
+            self.hardware_editor.sync(project)
             self.unit_var.set(project.display_units)
             if project.family == "fpv-tri-blade":
                 self.prop_fields.pack(fill="x")
@@ -565,6 +569,7 @@ class KatanaWindow(ttk.Frame):
             previous_station = stations[self._selected_station]
             stations[self._selected_station] = Station(**{key: self._parse_or_original(variable.get(), getattr(previous_station, key), key in self.STATION_LENGTHS)
                                                            for key, variable in self.station_vars.items()})
+            values["hardware"] = self.hardware_editor.candidate(self.document.project)
             candidate = replace(self.document.project, **values, stations=tuple(stations))
             operating = OperatingPoint(**{key: self._parse_or_original(variable.get(), getattr(self.document.operating_point, key))
                                            for key, variable in self.operating_vars.items()})
@@ -764,8 +769,8 @@ class KatanaWindow(ttk.Frame):
         self._workspace_changed()
         if len(self.body.panes()) == 1:
             self.toggle_focus()
-        mapping = {"blade": 0, "stations": 1, "operating": 2, "results": 2, "exports": 3}
-        self.notebook.select(mapping[name])
+        page = "operating" if name == "results" else name
+        self.notebook.select(list(self.pages).index(page))
 
     def undo(self):
         if self._draft_dirty:

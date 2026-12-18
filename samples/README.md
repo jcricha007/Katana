@@ -3,6 +3,7 @@
 - [layered-swept.katana](layered-swept.katana) contains a swept blade, an illustrative core and three skin entries. Use the nonplanar review export.
 - [quad-hub.katana](quad-hub.katana) includes a swept four-blade propeller, mounting boss, four bolt holes and 0.15 mm hub junction fillets.
 
+- [two-blade-cyclic-head.katana](two-blade-cyclic-head.katana) pairs two 325 mm blades with separate grips and three servos spaced 120 degrees apart. Use **Rotor assembly > Head detail** to inspect the head. The complete rotor exports 48 solids.
 - [three-blade-linked-head.katana](three-blade-linked-head.katana) pairs three curved blades with a linked head and open lower control eyes. The rotor exports 27 solids.
 - [guided-three-blade-head.katana](guided-three-blade-head.katana) adds a stationary control base and two-post anti-rotation guide. The rotor exports 28 solids.
 

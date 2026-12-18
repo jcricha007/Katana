@@ -6,7 +6,8 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import patch, call
 
 from katana_app.model import Project, OperatingPoint
 from katana_app.session import Document
@@ -38,6 +39,57 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertFalse(self.app.viewport.shaded)
         self.assertEqual(len(self.app.station_table.get_children()), len(self.app.document.project.stations))
         self.assertIn("Section preview", self.app.geometry_note.get())
+
+    def test_motion_batches_events_then_restores_full_quality(self):
+        view = self.app.viewport
+        with patch.object(view, "winfo_width", return_value=700), \
+                patch.object(view, "winfo_height", return_value=460), \
+                patch.object(view, "_paint", wraps=view._paint) as paint:
+            for i in range(1, 6):
+                view._orbit(SimpleNamespace(x=i, y=i))
+            view._wheel(SimpleNamespace(x=350, y=230, delta=120))
+            self.root.update_idletasks()
+            self.assertEqual(paint.call_args_list, [call(interactive=True)])
+            camera = view.camera
+            self.root.after(220, self.root.quit)
+            self.root.mainloop()
+            self.assertEqual(paint.call_args_list, [call(interactive=True), call(interactive=False)])
+            self.assertEqual(view.camera, camera)
+            self.assertIsNone(view._settle)
+            view._orbit(SimpleNamespace(x=10, y=10))
+            view.fit()
+            self.assertIsNone(view._timer)
+            self.assertIsNone(view._settle)
+
+    def test_pan_translates_complete_image_and_rebuilds_grid_or_clipped_views(self):
+        view = self.app.viewport
+        with patch.object(view, "winfo_width", return_value=700), \
+                patch.object(view, "winfo_height", return_value=460):
+            view.fit()
+            image = view._image
+            x, y = view.coords("model")
+            cube = view.bbox("cube")
+            view._pan(SimpleNamespace(x=19, y=-7))
+            self.root.update_idletasks()
+            self.assertIs(view._image, image)
+            self.assertEqual(view.coords("model"), [x + 19, y - 7])
+            self.assertEqual(view.bbox("cube"), cube)
+            for grid, zoom in ((True, 1), (False, 2)):
+                view.grid_visible.set(grid)
+                view.zoom = zoom
+                view.draw()
+                image = view._image
+                view._pan(SimpleNamespace(x=view._anchor[0] + 10, y=0))
+                self.root.update_idletasks()
+                self.assertIsNot(view._image, image)
+
+    def test_wire_paths_preserve_every_edge_without_connecting_components(self):
+        view = self.app.viewport
+        edges = [(0, 1), (1, 2), (2, 0), (3, 4), (5, 4)]
+        view.set_geometry([(i, 0, 0) for i in range(6)], edges)
+        self.assertEqual(view._paths, [[0, 1, 2, 0], [3, 4], [5, 4]])
+        view.set_geometry([], [])
+        self.assertEqual(view._paths, [])
 
     def test_design_package_selection_exports_captured_geometry(self):
         target = Path(self.folder.name) / "openvsp"

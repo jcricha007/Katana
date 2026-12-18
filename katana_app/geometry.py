@@ -15,6 +15,7 @@ from pathlib import Path
 import tempfile
 import threading
 from typing import TYPE_CHECKING
+from .hardware import has_spindle_grips
 from .planform import effective_stations, tip_radial_offset
 from .pose import collective_angle, cad_pose_hash, pitch_point, pitch_entities
 
@@ -98,6 +99,9 @@ def expected_solid_count(project):
     blades_and_hub = 2 * project.blade_count + 1 if project.hardware else project.blade_count
     if not project.swashplate:
         return blades_and_hub
+    if has_spindle_grips(project):
+        from .cyclic_rotor import NAMES
+        blades_and_hub = project.blade_count + len(NAMES)
     return blades_and_hub + len(plate_bodies(project.swashplate.plate, paired=True))
 
 
@@ -536,6 +540,9 @@ not change geometry or STEP units.
     layout = ("blades, integrated hub/forks and retention pins" if project.hardware else
               "detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade"
               else "fused propeller and hub")
+    if has_spindle_grips(project):
+        from .cyclic_rotor import NAMES
+        layout = "blades, " + ", ".join(NAMES)
     if project.swashplate:
         layout += ", " + ", ".join(plate_bodies(project.swashplate.plate, paired=True))
     collective = collective_angle(operating_point)
@@ -557,10 +564,11 @@ not change geometry or STEP units.
 
 
 def plate_bodies(plate, paired=False):
-    from .swashplate import GuidedPlate, LinkedPlate
+    from .swashplate import CyclicHead, GuidedPlate, LinkedPlate, TwoBladeHead
     if isinstance(plate, LinkedPlate):
         from .linked_head import part_names
-        return part_names(paired, guided=isinstance(plate, GuidedPlate))
+        return part_names(paired, guided=isinstance(plate, GuidedPlate),
+                          servo_head=isinstance(plate, TwoBladeHead), cyclic=isinstance(plate, CyclicHead))
     return ("rotating ring", "bearing envelope", "stationary ring")
 
 
