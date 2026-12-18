@@ -4,6 +4,10 @@ Open [layered-swept.katana](../samples/layered-swept.katana) for a curved blade 
 
 ## Shape and pitch
 
+For a single ruled helicopter blade without hardware use **Heli shoulder radius** for both external corners in plan view. Start at 1 mm on the curved starter. Leave the first two effective sections untwisted, with straight or outward flaring sides. Use the CAD preview to inspect trims. The nominal cylindrical rounds use 0.0001 mm less center inset to avoid coincident tangencies. Exact tangent continuity is unverified. The root fillet control separately blends the bore rims. Ply-solid studies require both trims disabled.
+
+With rake set to zero, choose **smooth** for a finite tip with a quintic chord multiplier. Its first two derivatives vanish at both ends. The adjoining station slopes and the closing face can still introduce a break in the final surface.
+
 Open **Blade & hub → Shape and pitch controls**. Change the draft and choose **Preview shape**. The preview always starts from the stations present when the window opened. **Apply to stations** commits all station changes as one undo step. The resulting stations remain independently editable.
 
 | Control | Effect |

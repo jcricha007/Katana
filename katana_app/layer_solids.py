@@ -91,7 +91,7 @@ def enclose(rows, name):
 
 
 def make_layers(stage, part, options, record, plane, project):
-    if not project.layers or project.loft_mode != "ruled" or project.root_fillet_mm:
+    if not project.layers or project.loft_mode != "ruled" or project.root_fillet_mm or project.shoulder_radius_mm:
         raise ValueError("Select a ruled layered blade without fillets.")
     bodies, clipped = interfaces(project, options.drop_length_mm)
     cq = kernel()

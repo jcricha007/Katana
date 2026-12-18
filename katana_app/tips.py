@@ -15,15 +15,15 @@ class TipShape:
 
     def __post_init__(self):
         from .model import finite
-        if self.mode not in ("rounded", "custom"):
-            raise ValueError("Tip mode must be rounded or custom.")
+        if self.mode not in ("rounded", "custom", "smooth"):
+            raise ValueError("Tip mode must be rounded, smooth or custom.")
         finite(self.length_mm, "Tip length", .01, 1000)
         finite(self.end_scale, "Closing chord scale", .005, .5)
         if type(self.samples) is not int or not 4 <= self.samples <= 32:
             raise ValueError("Tip samples must be an integer from 4 to 32.")
         points = tuple(tuple(p) for p in self.custom_points)
-        if self.mode == "rounded" and points:
-            raise ValueError("Rounded tips do not use custom rows.")
+        if self.mode != "custom" and points:
+            raise ValueError("Only custom tips use custom rows.")
         if self.mode == "custom":
             if not 2 <= len(points) <= 32 or any(len(p)!=3 for p in points):
                 raise ValueError("Custom tips require 2–32 rows: fraction, chord_scale, sweep_mm.")
@@ -38,6 +38,10 @@ class TipShape:
     def rows(self):
         if self.mode == "custom":
             return self.custom_points
+        if self.mode == "smooth":
+            # Quintic taper has zero first and second derivatives at both ends.
+            return tuple((u, 1-(1-self.end_scale)*u**3*(10-15*u+6*u*u), 0)
+                         for u in (i/self.samples for i in range(self.samples+1)))
         angle = math.acos(self.end_scale)
         return tuple((math.sin(angle*i/self.samples)/math.sin(angle), math.cos(angle*i/self.samples), 0)
                      for i in range(self.samples+1))

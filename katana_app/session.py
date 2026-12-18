@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -220,7 +220,12 @@ class Document:
                 if project.get(key, default) != default and not (key == "layers" and project[key] == []):
                     raise ValueError(f"Unexpected {key} in an earlier project.")
                 project[key] = default
-            record = dict(record, project=project, schema_version=SCHEMA_VERSION)
+            record = dict(record, project=project, schema_version=14)
+        if type(record.get("schema_version")) is int and record["schema_version"] == 14:
+            project = record.get("project")
+            if not isinstance(project, dict) or project.get("shoulder_radius_mm", 0) != 0:
+                raise ValueError("Invalid earlier shoulder geometry.")
+            record = dict(record, project=dict(project, shoulder_radius_mm=0), schema_version=15)
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"
