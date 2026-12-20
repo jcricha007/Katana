@@ -564,7 +564,10 @@ not change geometry or STEP units.
 
 
 def plate_bodies(plate, paired=False):
-    from .swashplate import CyclicHead, GuidedPlate, LinkedPlate, TwoBladeHead
+    from .swashplate import CyclicHead, GuidedPlate, LinkedPlate, TailSlider, TwoBladeHead
+    if isinstance(plate, TailSlider):
+        from .tail_rotor import part_names
+        return part_names(plate, paired)
     if isinstance(plate, LinkedPlate):
         from .linked_head import part_names
         return part_names(paired, guided=isinstance(plate, GuidedPlate),
@@ -749,6 +752,12 @@ does not replace STEP readback or receiving-CAD acceptance.
                 # Preserve short socket rims even when the blade span is large.
                 gmsh.option.setNumber("Mesh.MeshSizeMin", .12)
                 gmsh.option.setNumber("Mesh.MeshSizeMax", 3)
+                from .tail_rotor import is_tail
+                if is_tail(project):
+                    # A uniform blade-scale mesh can collapse the thin pitch rods.
+                    controls = solids[-len(plate_bodies(project.swashplate.plate, paired=True)):]
+                    points = gmsh.model.getBoundary(controls, combined=False, oriented=False, recursive=True)
+                    gmsh.model.mesh.setSize(points, .55)
             gmsh.model.mesh.generate(2)
             tags, coords, _ = gmsh.model.mesh.getNodes()
             lookup = {int(tag): i for i, tag in enumerate(tags)}

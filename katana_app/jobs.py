@@ -60,7 +60,8 @@ def worker_main(request_path,response_path):
     except Exception as exc:
         response={"status":"failed","error":f"{type(exc).__name__}: {exc}"}
         code=1
-    atomic_write(response_path,json_bytes(response))
+    # Dense CAD previews fit the reader's size limit without pretty-print whitespace.
+    atomic_write(response_path, json.dumps(response, separators=(",", ":"), allow_nan=False).encode("utf-8"))
     return code
 
 

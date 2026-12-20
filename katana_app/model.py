@@ -21,6 +21,8 @@ PRESET_LABELS = {"Helicopter blade": "rc-heli-blade", "FPV tri-blade": "fpv-tri-
                  "Curved swept blade": "curved-swept-blade", "Two-blade propeller": "prop-twin",
                  "Swept quad propeller": "prop-quad"}
 PRESETS = tuple(PRESET_LABELS.values())
+# Complete assemblies have multiple STEP bodies and are outside the single-solid presets.
+PROJECT_PRESETS = {**PRESET_LABELS, "Tail rotor": "tail-rotor"}
 GEOMETRY_REVISION = 1
 
 
@@ -402,6 +404,17 @@ class Project:
     def default(cls,preset="rc-heli-blade"):
         if preset == "rc-heli-blade":
             return cls()
+        if preset == "tail-rotor":
+            from .hardware import RotorHardware
+            from .swashplate import SwashplateMount, TailSlider
+            return cls(name="Tail rotor", span_mm=95, blade_count=2, root_offset_mm=18,
+                       hub_radius_mm=7, hub_thickness_mm=8, root_bore_offset_mm=5,
+                       hardware=RotorHardware(shaft_bore_mm=5.3, grip_width_mm=10,
+                                              grip_gap_mm=4, plate_thickness_mm=2, pin_end_margin_mm=3),
+                       swashplate=SwashplateMount(TailSlider(), 30),
+                       stations=(Station(0, 11, .26), Station(.10, 12, .24), Station(.24, 22, .13),
+                                 Station(.78, 21, .12, -2), Station(.94, 18, .12, -3, 1),
+                                 Station(1, 11, .14, -3, 3)))
         if preset == "curved-swept-blade":
             from .airfoils import parametric_airfoil
             # The existing swept-tip study's blade, without assembly placement.

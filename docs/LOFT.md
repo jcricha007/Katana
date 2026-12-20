@@ -1,6 +1,8 @@
 # Editing the blade
 
-Open Stations > Edit planform and tip. Edge circles resize chord while holding the opposite edge. The middle square translates a station. Root and tip positions stay fixed along the span. Escape rolls back a drag. Apply records the whole draft in undo history.
+Open **Stations → Edit planform and tip** and select a station. Type its **Station position (r/R)**, leading edge and trailing edge. Position is a fraction of span between the neighboring stations. Root and tip positions stay fixed. Enter a whole number from 2 to 8 for **Samples per interval**. Press Enter to preview the draft and **Apply to project** to record one undo step.
+
+On the drawing, edge circles resize chord while holding the opposite edge. The middle square translates a station. Escape rolls back a drag.
 
 Spanwise transitions control section sampling. CAD loft continuity separately controls the surface through those samples. Ruled retains the historical STEP path and geometry identity. C1 uses cubic Hermite rails with shared first derivatives. C2 uses quintics with shared first derivatives and zero second derivatives at each station. Both limit rail controls to adjacent coordinate ranges and interpolate the sampled section points with cubic chordwise curves. These continuity choices apply along the span inside each skin, excluding the end caps, trailing edge joins, bores and hub intersections. Use Solid preview for the actual skin. The fast wireframe shows the input sections.
 

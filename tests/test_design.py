@@ -74,6 +74,45 @@ class PlanformTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("KATANA_UI_TESTS") == "1", "Native Tk required")
 class PlanformDesktopTests(unittest.TestCase):
+    def test_typed_station_position_and_sampling_are_one_draft(self):
+        import tkinter as tk
+        from katana_app.ui import KatanaWindow
+        root = tk.Tk()
+        root.withdraw()
+        app = KatanaWindow(root, Document(replace(Project(), display_units="in")))
+        self.addCleanup(root.destroy)
+        self.addCleanup(app.close)
+        original = app.document.project
+        editor = app.open_planform_editor()
+        self.assertEqual(editor.samples_entry.winfo_class(), "TEntry")
+        self.assertTrue(editor.radius_entry.instate(["readonly"]))
+        editor.table.selection_set("2")
+        editor.select()
+        self.assertTrue(editor.radius_entry.instate(["!readonly"]))
+
+        def type_number(entry, text):
+            entry.delete(0, "end")
+            entry.insert(0, text)
+
+        for bad in ("", "1", "2.5", "9"):
+            type_number(editor.samples_entry, bad)
+            self.assertFalse(editor.update_draft())
+            self.assertEqual(editor.project, original)
+        type_number(editor.samples_entry, "7")
+        for bad in ("", "nan", "0.01", "0.95"):
+            type_number(editor.radius_entry, bad)
+            self.assertFalse(editor.update_draft())
+            self.assertEqual(editor.project, original)
+        type_number(editor.radius_entry, "0.23456789")
+        self.assertTrue(editor.update_draft(), editor.error.get())
+        self.assertEqual(editor.project.curve_subdivisions, 7)
+        self.assertEqual(editor.project.stations[2], replace(original.stations[2], radius_fraction=.23456789))
+        self.assertEqual(app.document.project, original)
+        self.assertTrue(editor.apply())
+        self.assertEqual(app.document.project.curve_subdivisions, 7)
+        app.undo()
+        self.assertEqual(app.document.project, original)
+
     def test_editor_uses_units_and_single_undo_then_rejects_bad_edges(self):
         import tkinter as tk
         from katana_app.ui import KatanaWindow

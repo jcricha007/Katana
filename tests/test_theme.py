@@ -64,7 +64,7 @@ class ThemeDesktopTests(unittest.TestCase):
         from PIL import ImageTk
         app = self.app
         self.assertEqual([app.workspace.tab(t,"text") for t in app.workspace.tabs()],
-                         ["Blade design", "Swashplate", "Rotor assembly"])
+                         ["Blade design", "Swashplate", "Rotor assembly", "Tail rotor"])
         project = app.document.project
         editor = app.show_page("swashplate")
         editor.values["servo_phase_deg"].set("12")

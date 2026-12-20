@@ -332,7 +332,7 @@ class SwashplateEditor(ttk.Frame):
         if self.pending:
             self.after_cancel(self.pending)
             self.pending = None
-        if self.tabs.select() == str(self.app.design_tab):
+        if self.tabs.select() not in (str(self.design), str(self.rotor)):
             return
         self.error.set("")
         self.summary.set("Choose a swashplate")
@@ -414,7 +414,11 @@ class SwashplateEditor(ttk.Frame):
         path = filedialog.askopenfilename(parent=self, filetypes=FILES)
         if path and self.discard(True):
             try:
-                self.fill_plate(Swashplate.load(path))
+                from .swashplate import TailSlider
+                plate = Swashplate.load(path)
+                if isinstance(plate, TailSlider):
+                    raise ValueError("Use the Tail rotor workspace to edit tail controls.")
+                self.fill_plate(plate)
             except (ValueError, OSError, OverflowError) as exc:
                 self.error.set(str(exc))
 
