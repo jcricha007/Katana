@@ -43,6 +43,33 @@ def has_spindle_grips(project):
     return project.swashplate is not None and isinstance(project.swashplate.plate, CyclicHead)
 
 
+def root_fit(occ, project, solids):
+    """Measure the assembled source solids before STEP reordering or tessellation.
+
+    The conventional hub includes every fork. The cyclic yoke is followed by
+    separate grips. Both builders return pins in the same order as the blades.
+    """
+    n = project.blade_count
+    separate = has_spindle_grips(project)
+    first_pin = n + 1 + (n if separate else 0)
+
+    def gap(first, second):
+        distance, *points = occ.getDistance(*first, *second)
+        if (not math.isfinite(distance) or distance < 0 or len(points) != 6 or
+                not all(math.isfinite(v) for v in points) or
+                not math.isclose(distance, math.dist(points[:3], points[3:]), abs_tol=1.e-6)):
+            raise ValueError("Could not measure the blade and hardware separation.")
+        return float(distance)
+
+    rows = []
+    for i in range(n):
+        grip = n + 1 + i if separate else n
+        rows.append(dict(blade=i+1, grip_gap_mm=gap(solids[i], solids[grip]),
+                         pin_gap_mm=gap(solids[i], solids[first_pin+i])))
+    return dict(grip_body="individual grip" if separate else "hub with integrated forks",
+                units="mm", blades=rows, method="Minimum source CAD distances at this pose")
+
+
 def grip_boxes(project):
     h=project.hardware
     start=project.hub_radius_mm*.4-project.root_offset_mm

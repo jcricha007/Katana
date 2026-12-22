@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from .pose import cad_pose_hash
 from .model import PROJECT_PRESETS
-from .design_exports import BUNDLE_EXPORTS, TOOL_PACKAGES
+from .design_exports import BLADE_PACKAGES, BUNDLE_EXPORTS, TOOL_PACKAGES
 import math
 from pathlib import Path
 import tkinter as tk
@@ -274,6 +274,7 @@ class KatanaWindow(ttk.Frame):
         self.view_var = self.viewport.orientation
         self._button(viewbar, "Solid preview", self.rebuild_solid_preview, "preview", side="right")
         self.viewport.pack(fill="both", expand=True)
+        self.fit_summary = tk.StringVar(self)
         self.geometry_note = tk.StringVar(value="Section preview · mounting bores shown as outlines")
         ttk.Label(center, textvariable=self.geometry_note, style="Muted.TLabel", wraplength=490, padding=(8, 4)).pack(fill="x")
         ttk.Label(center, textvariable=self.warning, style="Warning.TLabel", padding=8, wraplength=600).pack(fill="x")
@@ -449,12 +450,20 @@ class KatanaWindow(ttk.Frame):
         ttk.Label(page, text="STEP solid", style="Section.TLabel").pack(anchor="w")
         ttk.Label(page, text="Build and reimport the solid before publishing the STEP file. Coordinates are in millimeters.",
                   wraplength=315, style="Muted.TLabel").pack(fill="x", pady=8)
-        self._button(page, "Export STEP…", self.export_step, "step_page", side="top", fill="x", pady=4)
+        self._button(page, "Export project STEP...", self.export_step, "step_page", side="top", fill="x", pady=4)
+        self._button(page, "Export one blade STEP...", lambda: self.export_step(blade_only=True),
+                     "blade_step", side="top", fill="x", pady=4)
+        ttk.Label(page, text="One blade keeps collective at the local root. It excludes hardware, "
+                  "radial offset, azimuth and precone.", wraplength=315,
+                  style="Muted.TLabel").pack(fill="x", pady=3)
         ttk.Separator(page).pack(fill="x", pady=16)
         ttk.Label(page, text="Design packages", style="Section.TLabel").pack(anchor="w")
         self.design_package_var = tk.StringVar(value=next(iter(BUNDLE_EXPORTS.values()))["label"])
         ttk.Combobox(page, textvariable=self.design_package_var, state="readonly",
                      values=tuple(spec["label"] for spec in BUNDLE_EXPORTS.values())).pack(fill="x", pady=6)
+        self.design_package_var.trace_add("write", lambda *_: self._update_package_scope())
+        self.package_scope = tk.StringVar(self)
+        ttk.Label(page, textvariable=self.package_scope, style="Muted.TLabel", wraplength=315).pack(fill="x")
         self._button(page, "Create selected package...", self.export_selected_design_package,
                      "design_package", side="top", fill="x", pady=4)
         self._button(page, "Inspect reference geometry...", self.inspect_reference,
@@ -552,6 +561,7 @@ class KatanaWindow(ttk.Frame):
         if self._updating or self._closed:
             return
         self._draft_dirty = True
+        self._clear_fit()
         self._draft_error = ""
         self.warning.set("Pending edits — showing the last accepted geometry.")
         if self._edit_timer:
@@ -623,7 +633,19 @@ class KatanaWindow(ttk.Frame):
         self._sync_fields()
         self._update_state()
 
+    def _clear_fit(self):
+        self.hardware_editor.show_fit()
+        self.fit_summary.set("Use Solid preview to check bores and clearances.")
+
+    def _show_fit(self, stats):
+        fit = stats.get("root_fit")
+        if not fit or self._draft_dirty or stats.get("cad_pose_hash") != cad_pose_hash(
+                self.document.project, self.document.operating_point):
+            return
+        self.fit_summary.set(self.hardware_editor.show_fit(fit))
+
     def refresh_preview(self, fit=False):
+        self._clear_fit()
         from .geometry import preview_geometry
         geometry = preview_geometry(self.document.project,self.document.operating_point)
         self.viewport.units = self.document.project.display_units
@@ -647,6 +669,11 @@ class KatanaWindow(ttk.Frame):
         available = valid and not self.jobs.busy
         for key in ("step", "step_page", "bemt", "cfd", "csv", "preview", "design_package", "reference"):
             self.action_buttons[key].configure(state="normal" if available else "disabled")
+        self.action_buttons["fit_check"].configure(
+            state="normal" if available and self.document.project.hardware else "disabled")
+        self.action_buttons["blade_step"].configure(
+            state="normal" if available and self.document.project.family == "rc-heli-blade" else "disabled")
+        self._update_package_scope()
         if self.document.project.family != "fpv-tri-blade":
             self.action_buttons["bemt"].configure(state="disabled")
         self.action_buttons["save"].configure(state="normal" if valid else "disabled")
@@ -985,15 +1012,21 @@ class KatanaWindow(ttk.Frame):
     def rebuild_solid_preview(self):
         return self._submit("preview")
 
-    def export_step(self, path=None):
+    def export_step(self, path=None, *, blade_only=False):
         if not self.apply_inputs() or self.jobs.busy:
             return False
-        path = path or filedialog.asksaveasfilename(parent=self.root, title="Export STEP solid", initialfile=f"{self._safe_name()}.step",
+        project = self.document.project
+        if blade_only:
+            if project.family != "rc-heli-blade":
+                return False
+            project = project.local_blade()
+        filename = self._safe_name() + ("_blade.step" if blade_only else ".step")
+        path = path or filedialog.asksaveasfilename(parent=self.root, title="Export STEP solid", initialfile=filename,
                                                   defaultextension=".step", filetypes=[("STEP solid", "*.step *.stp")])
         if not path:
             return False
         # Tk's save dialog already asks before replacement; workers write atomically.
-        return self._submit("step", output=str(path), overwrite=Path(path).exists())
+        return self._submit("step", output=str(path), overwrite=Path(path).exists(), project=project)
 
     def export_cfd(self, directory=None):
         from datetime import datetime
@@ -1036,9 +1069,21 @@ class KatanaWindow(ttk.Frame):
         self.jobs.cancel()
         self.status.set("Cancellation requested")
 
+    def _package_kind(self):
+        return next(name for name, spec in BUNDLE_EXPORTS.items() if spec["label"] == self.design_package_var.get())
+
+    def _uses_local_blade(self, kind):
+        project = self.document.project
+        return kind in BLADE_PACKAGES and project.family == "rc-heli-blade" and project.blade_count > 1
+
+    def _update_package_scope(self):
+        local = self._uses_local_blade(self._package_kind())
+        self.package_scope.set("One blade at the local root, including its materials and collective." if local else "")
+        self.action_buttons["design_package"].configure(
+            text="Create one-blade package..." if local else "Create selected package...")
+
     def export_selected_design_package(self):
-        kind = next(name for name, spec in BUNDLE_EXPORTS.items() if spec["label"] == self.design_package_var.get())
-        return self.export_design_package(kind)
+        return self.export_design_package(self._package_kind())
 
     def export_design_package(self, kind, directory=None, options=None):
         from datetime import datetime
@@ -1063,7 +1108,8 @@ class KatanaWindow(ttk.Frame):
             if not parent:
                 return False
             directory = Path(parent) / f"{self._safe_name()}_{kind}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
-        submitted = self._submit(kind, output=str(directory), options=options)
+        project = self.document.project.local_blade() if self._uses_local_blade(kind) else self.document.project
+        submitted = self._submit(kind, output=str(directory), options=options, project=project)
         if submitted and kind in TOOL_PACKAGES:
             setattr(self, "_tool_"+kind, options)
         if submitted and kind == "manufacturing":
@@ -1096,7 +1142,9 @@ class KatanaWindow(ttk.Frame):
                             if is_tail(self.document.project) and self.workspace.select() == str(self.tail_tab):
                                 self.tail_editor.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
                             self._geometry_summary("Solid boundary preview", result["vertices"])
-                            self.status.set("Solid preview ready")
+                            stats = result.get("stats", {})
+                            self._show_fit(stats)
+                            self.status.set(self.fit_summary.get() if stats.get("root_fit") else "Solid preview ready")
                         else:
                             self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")
                     elif event.get("kind") == "reference":
@@ -1115,6 +1163,8 @@ class KatanaWindow(ttk.Frame):
                         destination = result.get("output") or result.get("path") or result.get("directory") or "Selected destination"
                         self.export_details.set(f"Export complete\n{destination}\nGeometry revision: {self._job_sources.get(event.get('id'), '')[:12]}")
                         kind = event.get("kind")
+                        if kind == "step":
+                            self._show_fit(result)
                         self.status.set(result["status"] if kind in ("mold-study", "mold-fit", "mold-sweep") else
                                         "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else

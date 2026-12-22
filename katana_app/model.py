@@ -280,8 +280,8 @@ class Project:
         if self.shoulder_style not in ("circular", "quintic"):
             raise ValueError("Select circular or quintic shoulders.")
         if self.shoulder_radius_mm:
-            if self.family != "rc-heli-blade" or self.hardware:
-                raise ValueError("Use detached helicopter blades for shoulder rounds.")
+            if self.family != "rc-heli-blade":
+                raise ValueError("Shoulder rounds require helicopter blades.")
             if self.shoulder_radius_mm >= self.root_bore_offset_mm-self.bore_diameter_mm/2:
                 raise ValueError("Shoulder rounds must stay inboard of the bore.")
         for key in ("boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm"):
@@ -390,6 +390,13 @@ class Project:
             if self.loop_spacing_mm < 1 or self.loop_chord_mm < .5:
                 raise ValueError("Use at least 1 mm spacing and 0.5 mm chord.")
             loop_dimensions(self,self)
+
+    def local_blade(self):
+        """One unmounted blade in its root frame. Collective stays in OperatingPoint."""
+        if self.family != "rc-heli-blade":
+            raise ValueError("Single-blade export requires a helicopter blade or rotor.")
+        return replace(self, blade_count=1, hardware=None, swashplate=None,
+                       root_offset_mm=0, azimuth_deg=0, precone_deg=0)
 
     def bolt_centers(self):
         return tuple((-self.bolt_pcd_mm/2*math.sin(a), self.bolt_pcd_mm/2*math.cos(a))

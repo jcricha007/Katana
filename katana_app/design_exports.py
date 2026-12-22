@@ -22,6 +22,9 @@ TOOL_PACKAGES = {
     "blank": ("Machining blank and stock", ("allowance_mm", "raw_margin_mm")),
 }
 
+# Only these exporters take an isolated rotor blade as their workpiece.
+BLADE_PACKAGES = (set(TOOL_PACKAGES) - {"toroidal"}) | {"manufacturing"}
+
 BUNDLE_EXPORTS = {
     "openvsp": {
         "label": "OpenVSP blade exchange",

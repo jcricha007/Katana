@@ -26,7 +26,7 @@ Use regular STEP export for the current loop design. Solid preview tessellates t
 
 **Toroidal propeller STEP study** (`toroidal`) creates a separate single-solid concept from a plain propeller hub. Start with the twin, tri or quad preset, 7 mm arm spacing and 3 mm section chord. Each pair of parallel arms connects around a semicircular bend, with ruled elliptical sections driven by local twist, thickness ratio and collective. The original airfoils, taper, sweep, dihedral, tip and materials are excluded. The original project remains in the folder with a manifest containing the study dimensions. Reopening that project displays the source propeller. Inspect toroidal.step for the actual loop geometry. Each opening gets one three-point cross-section check. No aerodynamic, structural or manufacturing qualification is implied.
 
-For single or repeated detached helicopter blades without hardware use **Heli shoulder radius** for both external corners in plan view. Start at 1 mm on the curved starter. Keep the two inboard sections within ±20 degrees with straight or outward flaring sides. Use the CAD preview to inspect trims. The nominal cylindrical rounds use 0.0001 mm less center inset to avoid coincident tangencies. Exact tangency at the cutter intersections remains unverified. The root fillet control separately blends the bore rims. Ply-solid studies require both trims disabled.
+For helicopter blades, including mounted main and tail rotors, use **Heli shoulder radius** for both external corners in plan view. Start at 1 mm on the curved starter. Keep the two inboard sections within ±20 degrees with straight or outward flaring sides. Use the CAD preview to inspect trims. The nominal cylindrical rounds use 0.0001 mm less center inset to avoid coincident tangencies. Exact tangency at the cutter intersections remains unverified. The root fillet control separately blends the bore rims. Ply-solid studies require both trims disabled.
 
 In **Shape and pitch controls** choose the original circular cutter or a quintic shoulder. Quintic interprets the radius as a setback scale. Three collinear, equally spaced control points at each end give zero endpoint curvature on the nominal plan-view cutter. The Boolean uses a 0.0001 mm allowance to cross the blade boundary. Inspect the actual trimmed intersection in Solid preview and STEP. Exact curvature matching to the 3D skin remains unverified. Repeated blades are trimmed before placement and checked for interference. STEP readback compares each body's integrated volume and bounds.
 
@@ -48,6 +48,21 @@ Open **Blade & hub → Shape and pitch controls**. Change the draft and choose *
 The two-, three- and four-blade starting geometries share the propeller model. Edit blade count from 2 to 8. The upper boss grows from the +Z hub face. Set both boss dimensions to zero to remove it. The hole pattern starts on +Y and rotates about +Z with the hub. Specify 2 to 12 holes, circle diameter, hole diameter and phase. Set all four values to zero to remove the pattern. Holes must clear one another, the bore, boss and outer rim.
 
 The section preview shows hole locations and boss outlines. Use **Solid preview** for cut geometry. The [loft guide](LOFT.md) describes root blending and the available surface controls.
+
+## Mounted blades and clearances
+
+Use **Blade design > Blade** to set the shoulder radius and bore rim fillet. Select **Shape and pitch** to change the shoulder profile. Apply the rotor assembly before measuring it. In **Hardware**, choose **Check fit in Solid preview**. Editing geometry or collective clears the previous readings.
+
+Each row reports minimum separation on the posed source solids in the current display units. **To grip** measures the individual fork on the two-blade cyclic head. On integrated hubs it measures the whole hub and fork body, so the back of a slot may be closest. **To pin** measures one-sided separation to the matching retention pin. A centered pin with 0.10 mm diametral clearance typically reads 0.05 mm. Zero indicates contact within numerical precision. Interference blocks publication. This check covers one static pose and does not establish tolerances, travel, or load capacity.
+
+**Export project STEP** retains the installed hardware. **Export one blade STEP** places one blade at the local root and retains collective, airfoil, loft and root trims. Assembly placement, other blades, hub, grips, pins and control linkage are excluded. From a rotor project, the desktop uses this same blade for single-blade manufacturing and tooling packages, preserving the material schedule. Individual tools still enforce their own geometry limits. The saved assembly and its undo history stay unchanged.
+
+For the CLI, opt in explicitly with `--blade-only`. Without it, STEP keeps the complete project and tooling still requires a single blade. Full assembly STEP reports include per-blade measurements under `root_fit` in millimeters. These distances are measured before STEP transfer.
+
+```powershell
+python -m katana_app export samples/two-blade-cyclic-head.katana --blade-only --step main-blade.step
+python -m katana_app export samples/eight-blade-tail-rotor.katana --step tail-assembly.step
+```
 
 ## Material and layer workflow
 
@@ -80,4 +95,4 @@ python -m katana_app layer-normal samples/layered-swept.katana --output normal-s
 python -m katana_app mold-fit samples/layered-swept.katana --output fitted-study
 ```
 
-Projects use schema 23, which adds the three-servo cyclic head and its case and rod dimensions. Earlier projects preserve existing loop dimensions, circular shoulders and skin assignments. Missing arm profiles inherit the original section settings. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.
+Projects use schema 24 for tail rotors. Schema 23 introduced the three-servo cyclic head. Older builds may reject shoulder rounds with hardware. Earlier projects preserve existing loop dimensions, circular shoulders and skin assignments. Missing arm profiles inherit the original section settings. Default exterior geometry hashes remain unchanged. Keep an older-format copy if you need to return to a previous installation.

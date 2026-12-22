@@ -65,7 +65,8 @@ class TailEditor(ttk.Frame):
         self._heading(blade, "Blade geometry")
         for key, label in (("name", "Project name"),
                            ("span_mm", "Blade span"), ("root_offset_mm", "Root offset"),
-                           ("root_bore_offset_mm", "Root bore offset"), ("bore_diameter_mm", "Root bore diameter")):
+                           ("root_bore_offset_mm", "Root bore offset"), ("bore_diameter_mm", "Root bore diameter"),
+                           ("root_fillet_mm", "Bore rim fillet"), ("shoulder_radius_mm", "Shoulder radius")):
             self._field(blade, label, app.vars[key])
         self._heading(blade, "Spanwise section")
         self.selector = ttk.Combobox(blade, textvariable=self.station, state="readonly")
@@ -116,8 +117,8 @@ class TailEditor(ttk.Frame):
         ttk.Button(bar, text="Control detail", command=self.detail).pack(side="right", padx=4)
         self.viewport.pack(fill="both", expand=True)
         ttk.Label(center, textvariable=app.warning, style="Warning.TLabel", wraplength=550).pack(anchor="w", pady=3)
-        ttk.Label(center, text="Fit shows the complete assembly. Use Solid preview to check bores and clearances.",
-                  style="Muted.TLabel", wraplength=550).pack(anchor="w", pady=3)
+        self.fit_hint = ttk.Label(center, style="Muted.TLabel", wraplength=550)
+        self.fit_hint.pack(anchor="w", pady=3)
 
     def update_state(self, valid, available):
         self.units.configure(state="readonly" if valid else "disabled")
@@ -137,8 +138,7 @@ class TailEditor(ttk.Frame):
         if part == "slider":
             return app._submit("plate-step", output=path, overwrite=Path(path).exists(),
                                options=project.swashplate.plate)
-        blade = replace(project, blade_count=1, hardware=None, swashplate=None,
-                        root_offset_mm=0, azimuth_deg=0, precone_deg=0)
+        blade = project.local_blade()
         return app._submit("step", output=path, overwrite=Path(path).exists(), project=blade)
 
     def _heading(self, form, text):
@@ -213,6 +213,7 @@ class TailEditor(ttk.Frame):
     def refresh(self, mesh=None, fit=False):
         project = self.app.document.project
         if is_tail(project):
+            self.fit_hint.configure(textvariable=self.app.fit_summary)
             mount = project.swashplate
             length = mount.plate.link_length(project, mount.drop_mm)
             units = project.display_units
@@ -223,6 +224,7 @@ class TailEditor(ttk.Frame):
             if mesh is None:
                 mesh = preview_geometry(project, self.app.document.operating_point)
         else:
+            self.fit_hint.configure(textvariable="", text="Fit shows the complete starter assembly.")
             units = "mm"
             project = self.starter
             mesh = preview_geometry(project)
