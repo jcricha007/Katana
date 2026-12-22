@@ -3,7 +3,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 
 
-def offsets(surface, inward, amounts, evidence):
+def offsets(surface, inward, amounts, evidence, diagnostics=None, radius=None, side=None):
     v = inward[0]/np.linalg.norm(inward[0])
     u = surface[0]-surface[-1]
     u -= v*np.dot(u,v)
@@ -15,7 +15,7 @@ def offsets(surface, inward, amounts, evidence):
     previous = np.zeros(len(t))
     distance = 0.
     out = []
-    for amount in amounts:
+    for ply, amount in enumerate(amounts, 1):
         if not amount:
             out.append(np.zeros(len(t)))
             continue
@@ -38,6 +38,9 @@ def offsets(surface, inward, amounts, evidence):
                 (depth-previous >= .95*amount) & (depth-previous <= 2*amount) & (dx>0))
         evidence["normal_samples"] += int(good.sum())
         evidence["fallback_samples"] += int((~good).sum())
+        if diagnostics is not None:
+            for j in np.flatnonzero(~good[::-1]):
+                diagnostics.append((radius, side, ply, j, "normal fallback", ""))
         du,dv = curve(t,1).T
         delta = np.where(good, depth-previous, amount/np.clip(du/np.maximum(np.hypot(du,dv),1.e-12),.5,1.))
         previous += delta

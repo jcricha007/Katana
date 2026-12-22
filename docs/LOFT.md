@@ -16,4 +16,10 @@ Schema 11 stores loft_mode. Older documents open as ruled. Save a new copy for c
 
 Filleted STEP export requires the tooling extra. CadQuery checks validity and closed shells on the staged file. Only after that check, reimport permits collapsed, same-vertex OCCT trims shorter than 0.00003 mm, relative volume drift up to 0.00001 and bounds drift up to the larger of 0.0002 mm and span times 0.0000001. These are file exchange checks. Original tolerances remain in effect for unfilleted models.
 
+### Checking a finished blade root
+
+Build **Solid preview** after adding shoulder rounds with C1 or C2, or after adding a bore rim fillet. KATANA samples four interior parameters on each identified joint edge of the trimmed blade before placing the rotor. It compares the two surface normals and computes the change in normal curvature across the edge using each face's first and second derivatives. A tangent circular fillet can still have a curvature change.
+
+The preview and export summaries show the largest sampled changes for the root strip and bore rim. The STEP report's `root_surface` block gives their locations in the blade frame and any unresolved samples. The two maxima can occur at different locations. A small sampled change only describes the selected seams. The shoulder cutter boundary, end caps, surface interiors and transfer to other kernels require separate checks.
+
 For highly subdivided smooth skins the integration domain may change after trimming. When mass subtraction cannot resolve a helicopter bore, the exporter checks for a cylindrical wall and an empty axis. Recheck the bore location and fit in the receiver.

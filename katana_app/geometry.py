@@ -127,7 +127,7 @@ def transform_blade_entities(occ, project, entities, blade_index=0, collective_d
         occ.rotate(entities,0,0,0,0,0,1,angle)
 
 
-def _build_bodies(gmsh, project, collective_deg=0):
+def _build_bodies(gmsh, project, collective_deg=0, *, diagnostics=None):
     """Place a checked blade or fused propeller; detached blades remain bodies."""
     occ = gmsh.model.occ
     if project.loop_spacing_mm:
@@ -143,6 +143,11 @@ def _build_bodies(gmsh, project, collective_deg=0):
     base = _build_solid(gmsh, project, collective_deg if project.family=="fpv-tri-blade" else 0)
     solids = [base]
     if project.family == "rc-heli-blade":
+        if diagnostics is not None and (project.root_fillet_mm or (
+                project.shoulder_radius_mm and project.loft_mode != "ruled")):
+            from .root_quality import root_joints
+            station_y = effective_stations(project)[1].radius_fraction*project.span_mm
+            diagnostics["root_surface"] = root_joints(gmsh.model, base, project, station_y)
         for i in range(1, project.blade_count):
             solids.extend(occ.copy([base]))
         for i, solid in enumerate(solids):
@@ -578,10 +583,10 @@ not change geometry or STEP units.
         from .toroidal import sections
         _,radius = sections(project,project,collective)
         metadata.update(body_layout="toroidal propeller and hub",loft_mode="ruled loop",
-                        loop_check=(project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius))
+                        loop_check=(project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius,project.hub_radius_mm))
 
     def build(gmsh):
-        solids = _build_bodies(gmsh, project, collective)
+        solids = _build_bodies(gmsh, project, collective, diagnostics=metadata)
         if project.hardware:
             metadata["root_fit"] = root_fit(gmsh.model.occ, project, solids)
         return solids
@@ -674,7 +679,8 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
                 if "loop_check" in metadata:
                     from .toroidal import verify_windows
                     args = metadata.pop("loop_check")
-                    verify_windows(check[0],*args)
+                    metadata["loop_openings"] = verify_windows(check[0], *args[:4],
+                        hub=args[4], bend=2*args[3]-args[4])
                     metadata["windows_checked"] = args[0]
                 else:
                     metadata["fillet_readback" if blend else "mirror_readback"] = "CadQuery valid solids and closed shells"
@@ -745,7 +751,8 @@ does not replace STEP readback or receiving-CAD acceptance.
         from .tooling import bounds as box
         collective = collective_angle(operating_point)
         body,radius = build_loop(project,project,collective)
-        verify_windows(body,project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius)
+        openings = verify_windows(body,project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius,
+                                  hub=project.hub_radius_mm,bend=2*radius-project.hub_radius_mm)
         points,triangles = body.tessellate(.02,.15)
         edges = set()
         for edge in body.Edges():
@@ -760,7 +767,7 @@ does not replace STEP readback or receiving-CAD acceptance.
         data = dict(volume_mm3=body.Volume(1.e-8),bounds_mm=box(body),face_count=len(body.Faces()))
         return PreviewMesh(tuple(p.toTuple() for p in points),tuple(sorted(edges)),tuple(triangles),
                            tuple(data["bounds_mm"]),dict(**data,representation="cad_boundary",units="mm",
-                           solid_count=1,bodies=[data],geometry_hash=project.geometry_hash(),
+                           solid_count=1,bodies=[data],loop_openings=openings,geometry_hash=project.geometry_hash(),
                            cad_pose_hash=cad_pose_hash(project,operating_point),collective_deg=collective,
                            note="Closed loop solid preview. STEP readback pending."))
     gmsh = _load_gmsh()
@@ -768,7 +775,8 @@ does not replace STEP readback or receiving-CAD acceptance.
         _initialize(gmsh)
         try:
             gmsh.model.add("katana-preview")
-            solids = _build_bodies(gmsh, project, collective_angle(operating_point))
+            diagnostics = {}
+            solids = _build_bodies(gmsh, project, collective_angle(operating_point), diagnostics=diagnostics)
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
             fit = root_fit(gmsh.model.occ, project, solids) if project.hardware else None
             gmsh.option.setNumber("Mesh.MinimumCirclePoints", 48)
@@ -807,7 +815,7 @@ does not replace STEP readback or receiving-CAD acceptance.
                         edge_set.add(tuple(sorted((lookup[int(nodes[i])], lookup[int(nodes[i + 1])]))))
             return PreviewMesh(vertices, tuple(sorted(edge_set)), tuple(faces), bounds, {
                 "representation": "cad_boundary", "units": "mm", "volume_mm3": volume,
-                "root_fit": fit,
+                **diagnostics, "root_fit": fit,
                 "solid_count": len(solids), "bodies": bodies,
                 "face_count": face_count, "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
                 "note": "CAD boundary preview with hub joins and mounting bores; STEP readback pending.",

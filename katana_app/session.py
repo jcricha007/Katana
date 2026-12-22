@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -289,6 +289,11 @@ class Document:
             if isinstance(plate, dict) and "sleeve_od_mm" in plate:
                 raise ValueError("Unexpected tail slider in an earlier project.")
             record = dict(record, schema_version=24)
+        if type(record.get("schema_version")) is int and record["schema_version"] == 24:
+            project = record.get("project")
+            if not isinstance(project, dict) or project.get("loop_bend_mm", 0) != 0:
+                raise ValueError("Unexpected loop bend in an earlier project.")
+            record = dict(record, project=dict(project, loop_bend_mm=0), schema_version=25)
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"

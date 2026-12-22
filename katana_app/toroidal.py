@@ -24,8 +24,9 @@ def sections(project, options, collective):
             if all(abs(y-other) > 1.e-5 for other in grid):
                 grid.append(y)
         grid.sort()
+    reach = project.loop_bend_mm or gap
     path = [(y,0.) for y in grid]
-    path.extend((bend+gap*math.sin(i*math.pi/20),i*math.pi/20) for i in range(1,20))
+    path.extend((bend+reach*math.sin(i*math.pi/20),i*math.pi/20) for i in range(1,20))
     path.extend((y,math.pi) for y in reversed(grid))
     frames = []
     for y,a in path:
@@ -52,9 +53,13 @@ def sections(project, options, collective):
         ratio = upper+(lower-upper)*blend
         bias = project.return_twist_deg*blend
         beta = math.radians(angle+collective+bias)*x
+        if reach != gap:
+            # The section plane stays perpendicular to the elliptical path.
+            norm = math.hypot(reach*x, gap*y_dir)
+            x,y_dir = reach*x/norm, gap*y_dir/norm
         tangent = (-y_dir,x,0)
         major = (x*math.cos(beta),y_dir*math.cos(beta),-math.sin(beta))
-        frames.append((half,half*ratio,(gap*x,y,0),tangent,major))
+        frames.append((half,half*ratio,(gap*math.cos(a),y,0),tangent,major))
     return frames, (project.hub_radius_mm+bend)/2
 
 
@@ -95,7 +100,7 @@ def build_loop(project, options, collective):
     return body.rotate((0,0,0),(0,0,1),project.azimuth_deg), radius
 
 
-def verify_windows(measured, count, phase, spacing, radius):
+def verify_windows(measured, count, phase, spacing, radius, *, hub, bend):
     if measured.isInside((0,0,0)) or not all(s.Closed() for s in measured.Shells()):
         raise ValueError("The bore or shell failed STEP verification.")
     for i in range(count):
@@ -105,6 +110,37 @@ def verify_windows(measured, count, phase, spacing, radius):
             point = (x*math.cos(a)-radius*math.sin(a),x*math.sin(a)+radius*math.cos(a),0)
             if measured.isInside(point) != bool(sign):
                 raise ValueError("Loop window failed STEP readback.")
+    # Trace the actual mid-plane material on every loop. Measure the straight
+    # passage separately from the intentional closure at the bend.
+    from .cad_sections import LineSection
+    reader = LineSection(measured)
+    extent = measured.BoundingBox().DiagonalLength*2
+    windows = []
+    for i in range(count):
+        a = math.radians(phase+360*i/count)
+        radial = (-math.sin(a),math.cos(a),0.)
+        across = (math.cos(a),math.sin(a),0.)
+        center = reader.intervals((0,0,0), radial, extent)
+        outward = [(u,v) for u,v in center if u > 0]
+        if len(outward) != 2 or abs(outward[0][1]-hub) > .001 or outward[1][0] <= bend:
+            raise ValueError("The loop opening does not run from hub to bend.")
+        end = outward[1][0]
+        samples = []
+        for j in range(1,20):
+            y = hub+(bend-hub)*j/16 if j <= 16 else bend+(end-bend)*(j-16)/4
+            cuts = reader.intervals(tuple(y*v for v in radial), across, extent)
+            left = max((v for _,v in cuts if v < 0), default=None)
+            right = min((u for u,_ in cuts if u > 0), default=None)
+            if (left is None or right is None or any(u <= 0 <= v for u,v in cuts)
+                    or (j <= 16 and not all(any(u < x < v for u,v in cuts)
+                                           for x in (-spacing/2,spacing/2)))):
+                raise ValueError(f"Loop {i+1} blocked or missing an arm at radius {y:.4f} mm.")
+            samples.append(dict(radius_mm=y,opening_mm=right-left, region="arms" if j<=16 else "bend"))
+        minimum = min(samples[:16], key=lambda s:s["opening_mm"])
+        windows.append(dict(loop=i+1, length_mm=end-hub, minimum_arm_opening_mm=minimum["opening_mm"],
+                            minimum_radius_mm=minimum["radius_mm"], sections=samples))
+    return dict(plane_z_mm=0., windows=windows,
+                minimum_arm_opening_mm=min(row["minimum_arm_opening_mm"] for row in windows))
 
 
 def export_loop(project, output, operating_point=None, options=None, *, operation):
@@ -114,7 +150,7 @@ def export_loop(project, output, operating_point=None, options=None, *, operatio
     dest = Path(output).absolute()
     if dest.exists() or dest.is_symlink():
         raise FileExistsError("Choose a new toroidal study directory.")
-    identity = dict(operation=operation, revision=1, geometry_hash=project.geometry_hash(),
+    identity = dict(operation=operation, revision=2, geometry_hash=project.geometry_hash(),
                     cad_pose_hash=cad_pose_hash(project,operating), options=package_options(options,operation))
     record = dict(identity, package_hash=fingerprint(identity), solids={}, units="mm",
                   status="Toroidal concept only - inspect loop sections before use",
@@ -125,7 +161,8 @@ def export_loop(project, output, operating_point=None, options=None, *, operatio
         stage = Path(folder)
         body, radius = build_loop(project,options,collective_angle(operating))
         measured = checked_step(stage,"toroidal",body,record,adaptive=True)
-        verify_windows(measured,project.blade_count,project.azimuth_deg,options.loop_spacing_mm,radius)
+        record["loop_openings"] = verify_windows(measured,project.blade_count,project.azimuth_deg,
+            options.loop_spacing_mm,radius,hub=project.hub_radius_mm,bend=2*radius-project.hub_radius_mm)
         record["windows_checked"] = project.blade_count
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         record["files"] = {p.name:dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), bytes=p.stat().st_size)

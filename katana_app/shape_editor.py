@@ -88,7 +88,8 @@ class ShapeEditor(tk.Toplevel):
                     ("return_tip_mm",f"Return tip ({unit})",0.),
                     ("return_twist_deg","Return offset (deg)",0.),
                     ("outbound_ratio","Out thickness / chord",0.),
-                    ("return_ratio","Return thickness / chord",0.))):
+                    ("return_ratio","Return thickness / chord",0.),
+                    ("loop_bend_mm",f"Bend reach ({unit})",0.))):
                 value = getattr(self.original,key) or default
                 self.dimensions[key] = tk.StringVar(self,app._display(value,key.endswith("_mm")))
                 row,col = 1+2*(i//3),i%3
@@ -96,10 +97,9 @@ class ShapeEditor(tk.Toplevel):
                 ttk.Entry(loop,textvariable=self.dimensions[key],width=13).grid(
                     row=row+1,column=col,sticky="ew",padx=3)
                 loop.columnconfigure(col,weight=1)
-            ttk.Label(loop,text="Enter chord lengths at each root and tip. Zero return root inherits the outbound "
-                      "root. Zero tips inherit each arm’s root. Zero ratios follow the stations. "
-                      "Hub flare adds chord at both roots.",
-                      wraplength=445,style="Muted.TLabel").grid(row=7,column=0,columnspan=3,sticky="w",pady=5)
+            ttk.Label(loop,text="Zero reach gives a circular bend. Zero tips and return root inherit chord. "
+                      "Zero ratios follow stations. Flare widens both roots.",
+                      wraplength=285,style="Muted.TLabel").grid(row=7,column=1,rowspan=2,columnspan=2,sticky="w",pady=5)
             self.hand = tk.StringVar(self, self.original.prop_hand)
             ttk.Label(panel, text="Propeller hand").pack(anchor="w")
             ttk.Combobox(panel, textvariable=self.hand, state="readonly", values=("right","left")).pack(fill="x")

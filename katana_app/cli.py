@@ -68,9 +68,9 @@ def main(argv=None):
         if name in BLADE_PACKAGES:
             command.add_argument("--blade-only", action="store_true", help=blade_help)
         if name in TOOL_PACKAGES:
-            from .tooling import ToolOptions, DIMENSIONS
+            from .tooling import DIMENSIONS
             for key in TOOL_PACKAGES[name][1]:
-                command.add_argument("--"+key.replace("_","-"), type=float, default=getattr(ToolOptions(),key),
+                command.add_argument("--"+key.replace("_","-"), type=float, default=argparse.SUPPRESS,
                                      help=DIMENSIONS[key][0]+" (mm)")
         if name == "manufacturing":
             command.add_argument("--stock-margin-mm", type=float, default=3.0,
@@ -164,8 +164,10 @@ def main(argv=None):
         elif args.command in BUNDLE_EXPORTS:
             options = None
             if args.command in TOOL_PACKAGES:
-                from .tooling import ToolOptions
-                options = ToolOptions(**{key:getattr(args,key) for key in TOOL_PACKAGES[args.command][1]})
+                from .tooling import initial_options, ToolOptions
+                defaults = initial_options(args.command, doc.project)
+                options = ToolOptions(**{key:getattr(args,key,getattr(defaults,key))
+                                         for key in TOOL_PACKAGES[args.command][1]})
             if args.command == "manufacturing":
                 from .manufacturing import ManufacturingOptions
                 options = ManufacturingOptions(args.stock_margin_mm, args.template_spacing_mm,

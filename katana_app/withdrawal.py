@@ -80,23 +80,43 @@ def sweep(fixed,moving,sign,travel,gap=0.):
             raise ValueError("Invalid withdrawal mesh.")
     fixed,moving = (tri*[1.,1.,float(sign)] for tri in (fixed,moving))
     count = hits = 0
+    # Probe a short reverse stroke even when no minimum gap is requested.
+    # Retain the requested interval separately so this never turns a clear
+    # withdrawal into a HOLD. Work in positive travel for either half.
+    probe = max(.1, float(gap))
     last = -float(gap)
-    first = None
-    region = None
-    for i,j in candidates(fixed,moving,travel,gap):
+    first = region = earliest = closest = None
+    for i,j in candidates(fixed,moving,travel,probe):
         count += len(i)
         if count > 12000000:
             raise ValueError("Too many candidate pairs for withdrawal. Simplify the blade.")
-        low,high = contact_interval(fixed[i],moving[j],travel,gap)
-        mask = (high>=low) & (high>1.e-7-gap)
+        low,high = contact_interval(fixed[i],moving[j],travel,probe)
+        valid = high >= low
+        closing = valid & (low <= 0.)
+        if closing.any():
+            distance = max(0., -float(high[closing].max()))
+            if closest is None or distance < closest:
+                closest = distance
+        forward = valid & (high > 1.e-7)
+        if forward.any():
+            k = np.argmin(np.where(forward, np.maximum(0.,low), np.inf))
+            start = max(0., float(low[k]))
+            if earliest is None or start < earliest["travel_mm"]:
+                axes = [1.,1.,float(sign)]
+                earliest = dict(travel_mm=start, setup_z_mm=sign*start,
+                                blade_triangle_mm=(fixed[i[k]]*axes).tolist(),
+                                half_triangle_mm=(moving[j[k]]*axes).tolist())
+        mask = valid & (high>1.e-7-gap)
         hits += int(mask.sum())
         if mask.any():
             index = np.argmax(np.where(mask,high,-np.inf))
             if high[index]>last:
                 last = float(high[index])
-                first = float(low[index])
+                first = max(-float(gap), float(low[index]))
                 region = fixed[i[index]]*[1.,1.,float(sign)]
     return dict(direction_z=sign,travel_mm=travel,axial_clearance_mm=gap,
                 blade_triangles=len(fixed),half_triangles=len(moving),candidate_pairs=count,
+                first_pull_contact=earliest, closing_probe_mm=probe, closing_contact_mm=closest,
+                clearance_shortfall_mm=0. if closest is None else max(0., float(gap)-closest),
                 flagged_pairs=hits,last_contact_mm=last if hits else None,witness_start_mm=first,
                 blade_triangle_mm=region.tolist() if region is not None else None)
