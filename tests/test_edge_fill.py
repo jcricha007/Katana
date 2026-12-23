@@ -28,6 +28,49 @@ def rows(path):
 
 
 class EdgeDesign(unittest.TestCase):
+    def test_desktop_only_renews_on_new_completed_checks(self):
+        from katana_app.jobs import BackgroundJobs
+        with tempfile.TemporaryDirectory() as tmp, patch("katana_app.jobs.subprocess.Popen") as start:
+            jobs = BackgroundJobs()
+            start.return_value.poll.return_value = None
+            target = Path(tmp)/"study"
+            jobs.submit("layer-edge",sample(),output=target)
+            self.addCleanup(jobs.close)
+            job = jobs._active
+            self.assertEqual(job["timeout"],1200)
+            self.assertTrue(json.loads((job["folder"]/"request.json").read_bytes())["report_progress"])
+            progress = job["folder"]/"response.progress.json"
+            progress.write_text(json.dumps(dict(phase="Removal",done=1,total=54)))
+            with patch("katana_app.jobs.time.monotonic",return_value=job["started"]+1180):
+                event, = jobs.poll()
+                self.assertEqual(event["status"],"progress")
+                self.assertIn("1 of 54",event["message"])
+            with patch("katana_app.jobs.time.monotonic",return_value=job["started"]+1250):
+                self.assertFalse(jobs.poll())
+                self.assertTrue(jobs.busy)
+                progress.write_text(json.dumps(dict(phase="Overlap",done=2,total=56)))
+                self.assertFalse(jobs.poll())
+                progress.write_text("{")
+                self.assertFalse(jobs.poll())
+            with patch("katana_app.jobs.time.monotonic",return_value=job["started"]+2381):
+                failure, = jobs.poll()
+                self.assertIn("without progress",failure["error"])
+                self.assertFalse(jobs.busy)
+                self.assertFalse(target.exists())
+                self.assertFalse(job["folder"].exists())
+
+    def test_explicit_short_deadline_is_preserved(self):
+        from katana_app.jobs import BackgroundJobs
+        with tempfile.TemporaryDirectory() as tmp, patch("katana_app.jobs.subprocess.Popen") as start:
+            jobs = BackgroundJobs(timeout=25)
+            start.return_value.poll.return_value = None
+            try:
+                jobs.submit("layer-edge",sample(),output=Path(tmp)/"study")
+                self.assertEqual(jobs._active["timeout"],25)
+                self.assertIsNone(jobs._active["progress"])
+            finally:
+                jobs.close()
+
     def test_prerequisites(self):
         p = sample()
         self.assertFalse(reason(p,"layer-edge"))
@@ -131,6 +174,22 @@ class EdgeSolids(unittest.TestCase):
         stack,depth = self.verify("swept")
         self.assertEqual(stack["refinement"]["unresolved"],0)
         self.assertGreater(len(depth),700)
+
+    def test_progress_counts_removal_pairs_and_excess(self):
+        import cadquery as cq
+        from katana_app.finished_layers import volume_progress
+        from katana_app.jobs import _perform_reported
+        whole = cq.Solid.makeBox(2,1,1)
+        halves = {"skin":cq.Solid.makeBox(1,1,1),"core":cq.Solid.makeBox(1,1,1,(1,0,0))}
+        def run(request):
+            return volume_check(whole,halves,sequential=True)
+        with tempfile.TemporaryDirectory() as tmp, patch("katana_app.jobs.perform",side_effect=run):
+            dest = Path(tmp)/"response.json"
+            result = _perform_reported(dict(kind="layer-edge",report_progress=True),dest)
+            self.assertAlmostEqual(result["missing_mm3"],0.)
+            self.assertEqual(json.loads(dest.with_suffix(".progress.json").read_bytes()),
+                             dict(phase="Excess",done=5,total=5))
+            self.assertIsNone(volume_progress.get())
 
     def test_overlapping_or_incomplete_solids(self):
         import cadquery as cq

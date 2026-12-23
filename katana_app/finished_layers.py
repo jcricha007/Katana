@@ -1,8 +1,12 @@
 """Partition the finished STEP by translated copies in the local thickness direction."""
+from contextvars import ContextVar
 import itertools
 import math
 from .cad_sections import LineSection
 from .tooling import bounds, single
+
+# Installed only by an isolated desktop export worker.
+volume_progress = ContextVar("volume_progress",default=None)
 
 
 def split_layers(part, project):
@@ -87,6 +91,16 @@ def volume_check(part, pieces, *, sequential=False):
         return value
     audit = {}
     if sequential:
+        notify = volume_progress.get()
+        total = len(pieces)*(len(pieces)+3)//2
+        completed = 0
+
+        def advance(phase):
+            nonlocal completed
+            completed += 1
+            if notify is not None:
+                notify(completed,total,phase)
+
         from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Common
         from OCP.TopTools import TopTools_ListOfShape
         from .tooling import kernel
@@ -95,6 +109,7 @@ def volume_check(part, pieces, *, sequential=False):
             # Preserve input geometry for the separate pair and excess checks.
             op = BRepAlgoAPI_Common() if common else BRepAlgoAPI_Cut()
             op.SetNonDestructive(True)
+            op.SetRunParallel(True)
             objects, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
             objects.Append(body.wrapped)
             tools.Append(piece.wrapped)
@@ -118,6 +133,7 @@ def volume_check(part, pieces, *, sequential=False):
                 raise ValueError(f"Unresolved removed volume for {name}: {removed:g} vs {expected:g} mm3.")
             steps.append(dict(component=name,removed_mm3=removed,reference_mm3=expected,remainder_mm3=after))
             before = after
+            advance("Removal")
         missing = before
         audit["subtractions"] = steps
     overlap = 0.
@@ -127,7 +143,13 @@ def volume_check(part, pieces, *, sequential=False):
         if worst is None or value > worst["volume_mm3"]:
             worst = dict(pair=[na,nb],volume_mm3=value)
         overlap += value
-    excess = sum(measure(independent(piece,part) if sequential else piece.cut(part)) for piece in pieces.values())
+        if sequential:
+            advance("Overlap")
+    excess = 0.
+    for piece in pieces.values():
+        excess += measure(independent(piece,part) if sequential else piece.cut(part))
+        if sequential:
+            advance("Excess")
     if not sequential:
         missing = measure(part.cut(*pieces.values()))
     return dict(overlap_mm3=overlap, excess_mm3=excess, missing_mm3=missing,
