@@ -196,40 +196,146 @@ def motion_view(app):
     view = ModelViewport(window,width=560,height=185)
     view.toolbar(window).pack(fill="x",padx=12)
     view.pack(fill="x",padx=12)
-    table = _table(window,("Travel","Azimuth","Status","Pitch angles (deg)","Gap mm","Rod tilt","Closure mm"),
-                   (70,80,110,310,85,80,90))
-    detail = tk.StringVar(window)
-    ttk.Label(window,textvariable=detail,wraplength=870).pack(pady=7)
+    from .jobs import BackgroundJobs
+    jobs = BackgroundJobs()
+    active = None
+    frames = {}
     data = {}
+    window.geometry("1040x730")
+    controls = ttk.Frame(window)
+    controls.pack(fill="x",padx=12,pady=4)
+    contact = ttk.Combobox(controls,state="readonly",width=74)
+    contact.pack(side="left",fill="x",expand=True,padx=(0,10))
+    detail = tk.StringVar(window)
+    ttk.Label(window,textvariable=detail,wraplength=965).pack(pady=5)
+    table = _table(window,("Travel","Azimuth","Links","Solids","Pitch angles (deg)","Rod gap mm","Rod tilt","Closure mm"),
+                   (65,70,90,110,300,93,75,88))
+
     def show(event=None):
         if not table.selection() or not data:
             return
         item = data["rows"][int(table.selection()[0])]
         nodes = [pt for rod in item.get("rods",[]) for pt in (rod["start_mm"],rod["end_mm"])]
-        view.set_geometry(nodes,[(j,j+1) for j in range(0,len(nodes),2)],fit=True)
-        detail.set(item.get("reason") or "Closest pair   "+" / ".join(item["closest_pair"])+
-                   "     |     Rod centerlines at inputs "+", ".join(f"{v:+.2f}" for v in item["inputs"]))
+        edges = [(j,j+1) for j in range(0,len(nodes),2)]
+        hits = item.get("contacts",[])
+        if event is None or event.widget is not contact:
+            labels = []
+            for hit in hits:
+                tag = ("Increased" if hit["at_neutral"] and hit["increased"] else
+                       "Neutral pair" if hit["at_neutral"] else "New pair")
+                labels.append(f"{tag}    {' / '.join(hit['pair'])}    {hit['overlap_mm3']:.5g} mm³")
+            contact.configure(values=labels)
+            if labels:
+                contact.current(0)
+            else:
+                contact.set("No measured contact" if "contacts" in item else "No solid measurements")
+        note = item.get("solid_error") or item.get("reason") or ""
+        if hits:
+            hit = hits[max(0,contact.current())]
+            point = hit["point_mm"]
+            if frames:
+                from .motion_pose import transforms
+                import numpy as np
+                poses = transforms(project,item)
+                nodes,edges = [],[]
+                for name in hit["pair"]:
+                    pose = poses[name]
+                    for line in frames[name]:
+                        if len(line)<2:
+                            continue
+                        start = len(nodes)
+                        nodes.extend((np.asarray(line)@pose[:3,:3].T+pose[:3,3]).tolist())
+                        edges.extend((j-1,j) for j in range(start+1,len(nodes)))
+            # Cross at the first triangle witness, in the shaft frame.
+            for axis in range(3):
+                edges.append((len(nodes),len(nodes)+1))
+                for sign in (-1,1):
+                    pos = list(point)
+                    pos[axis] += sign*2
+                    nodes.append(pos)
+            note += "   Witness (mm)   "+", ".join(f"{v:.3f}" for v in point)
+        elif "closest_pair" in item:
+            note += "   Closest rods or mast   "+" / ".join(item["closest_pair"])
+        detail.set(note+"    |    Inputs   "+", ".join(f"{v:+.2f}" for v in item["inputs"]))
+        view.set_geometry(nodes,edges,fit=True)
     table.bind("<<TreeviewSelect>>",show)
-    def run():
-        table.delete(*table.get_children())
-        data.clear()
-        try:
-            cap = float(rod_limit.get()) if rod_limit.get().strip() else None
-            data.update(sweep(project,[float(v.get()) for v in values],rod_limit_deg=cap))
-        except (ValueError,ImportError,RuntimeError) as exc:
-            message.set(str(exc))
-            return
+    contact.bind("<<ComboboxSelected>>",show)
+
+    def render(report):
+        frames.update(report.pop("_wireframes",{}))
+        data.update(report)
         first = data["first_issue"]
-        message.set(("Review flagged poses. " if first else "All sampled rod poses closed. ")+data["scope"])
+        if "solids" in data:
+            meta = data["solids"]
+            summary = (f"{len(meta['body_ids'])} parts   |   {meta['tested_poses']} poses checked   |   "
+                       f"{meta['interference_poses']} with interference   |   {meta['unresolved_poses']} unresolved   |   "
+                       f"{meta['unreachable_poses']} unreachable. ")
+        else:
+            summary = "Review flagged poses. " if first else "All sampled rod poses closed. "
+        message.set(summary+data["scope"])
         for i,row in enumerate(data["rows"]):
             def fmt(key):
                 return f"{row[key]:.4g}" if key in row else ""
             table.insert("","end",iid=str(i),values=[f"{row['fraction']:+.0%}",fmt("azimuth_deg"),
-                row["status"],", ".join(f"{v:+.2f}" for v in row.get("pitch_deg",[])),
+                row["status"],row.get("solid_status",""),", ".join(f"{v:+.2f}" for v in row.get("pitch_deg",[])),
                 fmt("clearance_mm"),fmt("max_rod_angle_deg"),fmt("max_error_mm")])
         index = str(data["rows"].index(first)) if first else "0"
         table.selection_set(index)
         table.see(index)
+        show()
+
+    def clear():
+        table.delete(*table.get_children())
+        data.clear()
+        frames.clear()
+        contact.configure(values=())
+        contact.set("")
+        detail.set("")
+        view.set_geometry([],[])
+
+    def cancel():
+        nonlocal active
+        active = None
+        if jobs.busy:
+            jobs.cancel()
+            jobs.poll()
+        check.configure(text="Check moving solids")
+
+    def poll(job_id):
+        if job_id != active or not jobs.busy:
+            return
+        for event in jobs.poll():
+            if event["id"] != job_id:
+                continue
+            check.configure(text="Check moving solids")
+            if event["status"] == "completed":
+                render(event["result"])
+            else:
+                message.set(event["error"])
+            return
+        if jobs.busy:
+            window.after(150,poll,job_id)
+
+    def run(solids=False):
+        nonlocal active
+        if jobs.busy:
+            cancel()
+            if solids:
+                message.set("Solid check cancelled.")
+                return
+        clear()
+        try:
+            cap = float(rod_limit.get()) if rod_limit.get().strip() else None
+            args = dict(commands=[float(v.get()) for v in values],rod_limit_deg=cap,steps=12)
+            if solids:
+                active = job_id = jobs.submit("motion-check",project,options=args)
+                check.configure(text="Cancel solid check")
+                message.set("Reopening neutral STEP and checking moving components at each closed pose…")
+                window.after(150,poll,job_id)
+            else:
+                render(sweep(project,**args))
+        except (ValueError,ImportError,RuntimeError,OSError) as exc:
+            message.set(str(exc))
     def save():
         if data:
             file = filedialog.asksaveasfilename(parent=window,defaultextension=".json",title="Save new sweep report")
@@ -239,14 +345,15 @@ def motion_view(app):
                 except (ValueError,OSError) as exc:
                     messagebox.showerror("Cannot save report",str(exc),parent=window)
     ttk.Button(form,text="Sweep +/- travel",command=run).pack(side="left",padx=5)
-    ttk.Button(form,text="Save JSON...",command=save).pack(side="right")
+    ttk.Button(controls,text="Save JSON...",command=save).pack(side="right")
+    check = ttk.Button(controls,text="Check moving solids",command=lambda:run(True))
+    check.pack(side="right",padx=6)
+    window.bind("<Destroy>",lambda e:jobs.close() if e.widget is window else None,add="+")
     def invalidate(*_):
-        if data:
-            data.clear()
-            table.delete(*table.get_children())
+        if data or jobs.busy:
+            cancel()
+            clear()
             message.set("Inputs changed. Sweep again to update the diagram and report.")
-            view.set_geometry([],[])
-            detail.set("")
     for var in [*values,rod_limit]:
         var.trace_add("write",invalidate)
     run()

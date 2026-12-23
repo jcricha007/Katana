@@ -84,7 +84,20 @@ def _control(plate,drop,commands):
     return R,T,links
 
 
-def sweep(project, commands, steps=12, *, rod_limit_deg=None):
+def study_options(values):
+    """Capture only finite JSON scalars for the read-only assembly worker."""
+    if not isinstance(values,dict) or set(values) != {"commands","steps","rod_limit_deg"}:
+        raise ValueError("Enter motion commands, sample count and optional rod limit.")
+    inputs,steps,limit = (values[key] for key in ("commands","steps","rod_limit_deg"))
+    if (not isinstance(inputs,(list,tuple)) or len(inputs) not in (1,3)
+            or any(type(x) not in (float,int) or not math.isfinite(x) for x in inputs)
+            or type(steps) is not int or not 4<=steps<=72 or
+            (limit is not None and (type(limit) not in (float,int) or not math.isfinite(limit)))):
+        raise ValueError("Invalid motion inputs.")
+    return dict(commands=list(inputs),steps=steps,rod_limit_deg=limit)
+
+
+def sweep(project, commands, steps=12, *, rod_limit_deg=None, solids=False, preview=False):
     """Sweep signed travel and a full turn. Return explicit failures for unreachable poses."""
     try:
         import numpy as np
@@ -155,10 +168,17 @@ def sweep(project, commands, steps=12, *, rod_limit_deg=None):
                     if gap>0:
                         row.update(status="limit",reason=f"{row['limit_exceeded']} exceeds the requested rod angle.")
     closed = [r for r in data if "clearance_mm" in r]
-    return dict(geometry_hash=project.geometry_hash(),units="mm",mode="slider mm" if tail else "servo degrees",
+    report = dict(geometry_hash=project.geometry_hash(),units="mm",mode="slider mm" if tail else "servo degrees",
                 input_amplitudes=list(commands),rows=data,rod_limit_deg=rod_limit_deg,
                 first_contact=next((r for r in data if r["status"]=="contact"),None),
                 min_clearance_mm=min((r["clearance_mm"] for r in closed),default=None),
                 first_issue=next((r for r in data if r["status"]!="closed"),None),
                 scope="Zero-collective neutral reference. Fixed horns, constant rod lengths. Sampled rod shafts and mast. "
                       "Joints, guides, housings and blades require separate clearance checks. Static CAD unchanged.")
+    if solids:
+        try:
+            from .motion_solids import check_solids
+            return check_solids(project,report,preview=preview)
+        except ImportError as exc:
+            raise RuntimeError("Install Katana tooling with CadQuery and VTK to check moving solids.") from exc
+    return report

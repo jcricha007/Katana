@@ -86,6 +86,7 @@ def main(argv=None):
     motion.add_argument("project",type=Path)
     motion.add_argument("--inputs",nargs="+",type=float,required=True,help="Slider mm or three servo angles")
     motion.add_argument("--steps",type=int,default=12)
+    motion.add_argument("--solids",action="store_true",help="Check named moving STEP bodies at each closed pose")
     motion.add_argument("--rod-limit",type=float,help="Maximum rod tilt from vertical, in degrees")
     motion.add_argument("--output",required=True,type=Path)
     worker=sub.add_parser("worker",help=argparse.SUPPRESS)
@@ -155,7 +156,7 @@ def main(argv=None):
         project = doc.project.local_blade() if getattr(args, "blade_only", False) else doc.project
         if args.command=="motion":
             from .motion import sweep
-            report = sweep(doc.project,args.inputs,args.steps,rod_limit_deg=args.rod_limit)
+            report = sweep(doc.project,args.inputs,args.steps,rod_limit_deg=args.rod_limit,solids=args.solids)
             atomic_write(args.output,json_bytes(report),overwrite=False)
             print(json.dumps(dict(output=str(args.output),samples=len(report["rows"]),first_issue=report["first_issue"])))
             return 0
