@@ -52,7 +52,19 @@ def make_study(stage, part, options, record, plane, project):
     fitted = record["operation"] in ("mold-fit","mold-sweep")
     if exact:
         offset = 0.
+    allowance_mm = options.cavity_allowance_mm if exact else 0.
     master = part
+    if allowance_mm:
+        from .cavity_master import relieved_master
+        if allowance_mm > options.tolerance_mm:
+            raise ValueError("Cavity allowance exceeds the proposed tolerance.")
+        master = relieved_master(project,allowance_mm)
+        readback = checked_step(stage,"relieved-master",master.transformShape(plane.rG),record,adaptive=True)
+        master = readback.transformShape(plane.fG)
+        missed = part.cut(master)
+        lost = sum(abs(s.Volume(1.e-8)) for s in missed.Solids())
+        if not missed.isValid() or not math.isfinite(lost) or lost > 1.e-5:
+            raise ValueError(f"Relieved master misses {lost:.6g} mm³ of the finished blade.")
     if fitted:
         from .parting import fitted_master
         allowance = dict(root_clearance=options.root_clearance_mm,
@@ -62,6 +74,13 @@ def make_study(stage, part, options, record, plane, project):
         lost = sum(abs(s.Volume(1.e-8)) for s in missed.Solids())
         if not missed.isValid() or not math.isfinite(lost) or lost > 1.e-5:
             raise ValueError(f"Relieved cavity misses {lost:.6g} mm³ of the blade. Change the fit.")
+    elif (allowance_mm and project.loft_mode=="ruled" and not project.root_fillet_mm
+          and not project.shoulder_radius_mm and not project.tip_shape and project.tip_rake_deg<=0
+          and all(abs(st.twist_deg)<=25 for st in project.stations)):
+        # The unconstrained camber-plane split can put an entire trailing edge
+        # into a single half on twisted blades. Follow the projected silhouette.
+        from .parting import fitted_master
+        _,face = fitted_master(project,2*allowance_mm,x-f,X+f,y-f,Y+f)
     else:
         face = split_face(project, x-f, X+f, y-f, Y+f, offset)
     box = bounds(face)
@@ -77,16 +96,23 @@ def make_study(stage, part, options, record, plane, project):
         raise ValueError("Invalid parting split. Adjust the offset or use the mesh study.")
     core = cq.Solid.makeCylinder(project.bore_diameter_mm/2, hi-lo, (0,project.root_bore_offset_mm,lo))
     checked_step(stage, "study-core", core.transformShape(plane.rG), record)
-    halves, pulls = [], []
+    halves, pulls, reverse = [], [], []
     for side, sign, piece in zip(("lower","upper"), (-1,1), pieces):
         checked = checked_step(stage, "study-"+side, piece.transformShape(plane.rG), record, adaptive=fitted or exact)
         local = checked.transformShape(plane.fG)
         halves.append(local)
+        if continuous and options.axial_gap_mm:
+            dz = -sign*options.axial_gap_mm
+            clash = local.translate((0,0,dz)).intersect(part)
+            overlap = math.fsum(abs(s.Volume(1.e-8)) for s in clash.Solids())
+            if not clash.isValid() or not math.isfinite(overlap):
+                raise ValueError("Invalid reverse STEP clearance intersection.")
+            reverse.append(dict(half=side,setup_z_mm=dz,overlap_mm3=overlap))
         for travel in ((.0025, .01, .05, .25, 1.) if fitted or exact else (.01, .05, .25, 1.)):
             dz = sign*travel*(Z-z)
             clash = local.translate((0,0,dz)).intersect(part)
             amount = sum(abs(s.Volume(1.e-8)) for s in clash.Solids()) if fitted or exact else volume(clash)
-            if not math.isfinite(amount) or amount < 0:
+            if not clash.isValid() or not math.isfinite(amount) or amount < 0:
                 raise ValueError("Invalid pull intersection.")
             pulls.append(dict(half=side, setup_z_mm=dz, overlap_mm3=amount,
                               bounds_mm=bounds(clash) if amount > 1.e-5 else None))
@@ -94,7 +120,16 @@ def make_study(stage, part, options, record, plane, project):
         raise ValueError("Reopened mold halves overlap.")
     # Integrate the curved split faces adaptively before subtracting large stock volumes.
     net = part.Volume(1.e-8)
-    drift = abs(stock.Volume(1.e-8)-sum(s.Volume(1.e-8) for s in halves)-net)/net
+    removed = stock.Volume(1.e-8)-sum(s.Volume(1.e-8) for s in halves)
+    reference = net
+    if allowance_mm:
+        # Compare machined volume to a separate common of the drilled stock
+        # and reopened cutter. Preserve the raw difference from the blade.
+        common = single(stock.intersect(master),"Designed cavity in drilled stock")
+        reference = common.Volume(1.e-8)
+        if reference <= net:
+            raise ValueError("Expanded cutter gave no positive cavity allowance.")
+    drift = abs(removed-reference)/reference
     if not math.isfinite(drift) or drift > .005:
         raise ValueError(f"Split volume fails the 0.5% cavity check ({drift:.4%}).")
     probes = cavity_probes(part, halves)
@@ -116,7 +151,13 @@ def make_study(stage, part, options, record, plane, project):
     if exact:
         record["mold"].update(method="Direct subtraction of reopened finished blade, nominal fit",
                              missed_volume_mm3=0., split_offset_mm=0.)
+    if allowance_mm:
+        record["mold"].update(method="Relieved section loft with original shoulder and bore treatments",
+                              missed_volume_mm3=lost,cavity_allowance_mm=allowance_mm,
+                              machined_mm3=removed,designed_mm3=reference,
+                              excess_vs_blade_fraction=removed/net-1)
     if continuous:
+        record["mold"].update(reverse_pulls=reverse,requested_axial_gap_mm=options.axial_gap_mm)
         from .withdrawal import triangles, sweep
         mesh_stats = {"blade": {}, "lower": {}, "upper": {}}
         blade_box = (x, y, z, X, Y, Z)
@@ -147,15 +188,21 @@ def make_study(stage, part, options, record, plane, project):
                     record["status"] = "HOLD - insufficient axial clearance"
             elif not record["status"].startswith("HOLD"):
                 record["status"] = "Study only - triangle sweep and sampled STEP checks passed"
-            if exact and not record["status"].startswith("HOLD"):
+            if any(p["overlap_mm3"]>1.e-5 for p in reverse):
+                record["status"] = "HOLD - insufficient axial clearance on STEP"
+            if blocked:
+                record["status"] = "HOLD - sampled pull interference"
+            if exact and not allowance_mm and not record["status"].startswith("HOLD"):
                 record["status"] = "HOLD - nominal contact, no demonstrated release allowance"
-            if continuous:
-                mesh_error = max((row.get("final_midpoint_error_mm",0.) for row in mesh_stats.values()), default=0.)
-                record["mold"]["resolution_warning"] = any(
-                    r.get("closing_contact_mm") is not None and r["closing_contact_mm"] <= 2*mesh_error
-                    for r in results.values())
-                if record["mold"]["resolution_warning"] and record["status"].startswith("HOLD - possible mesh") and not blocked:
-                    record["status"] = "HOLD - possible mesh contact, resolution inconclusive"
+            mesh_error = max(row["final_midpoint_error_mm"] for row in mesh_stats.values())
+            uncertain = any(r["closing_contact_mm"] is not None and
+                            r["closing_contact_mm"] <= options.axial_gap_mm+2*mesh_error
+                            for r in results.values())
+            record["mold"]["resolution_warning"] = uncertain
+            if uncertain and record["status"].startswith("HOLD - possible mesh") and not blocked:
+                record["status"] = "HOLD - possible mesh contact, resolution inconclusive"
+            if uncertain and options.axial_gap_mm and not record["status"].startswith("HOLD"):
+                record["status"] = "HOLD - clearance margin within mesh resolution"
         except (RuntimeError, ValueError) as exc:
             if not exact:
                 raise
@@ -177,6 +224,15 @@ def make_study(stage, part, options, record, plane, project):
 def summary(record):
     mold = record["mold"]
     lines = [record["status"]]
+    if "requested_axial_gap_mm" in mold:
+        if "chord_relief_mm" in mold:
+            lines.append(f"Total chord relief {mold['chord_relief_mm']:.4f} mm.")
+        else:
+            lines.append(f"Cavity allowance {mold.get('cavity_allowance_mm',0.):.4f} mm per side.")
+        lines.append(f"Requested axial separation {mold['requested_axial_gap_mm']:.4f} mm.")
+    for check in mold.get("reverse_pulls",[]):
+        if check["overlap_mm3"]>1.e-5:
+            lines.append(f"{check['half']} at requested reverse stroke overlaps {check['overlap_mm3']:.6g} mm³.")
     worst = max(mold["pulls"],key=lambda r:r["overlap_mm3"])
     if worst["overlap_mm3"] > 1.e-5:
         lines.append(f"{worst['half']} at Z {worst['setup_z_mm']:+.4f} mm, overlap {worst['overlap_mm3']:.5g} mm³")

@@ -409,10 +409,11 @@ def _round_shoulders(gmsh, project, blade, sections, extent):
     return blade
 
 
-def _build_solid(gmsh, project, collective_deg=0):
+def _build_solid(gmsh, project, collective_deg=0, *, sections=None):
     occ = gmsh.model.occ
     wires = []
-    sections = sample_sections(project)
+    if sections is None:
+        sections = sample_sections(project)
     profile, _ = section_profiles(project)[0]
     leading = min(range(len(profile)), key=lambda i: profile[i][0])
     if leading < 2 or len(profile) - leading < 3:

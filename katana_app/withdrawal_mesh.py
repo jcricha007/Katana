@@ -34,8 +34,50 @@ def _split(faces, mids):
     return np.concatenate(parts)
 
 
+def _chord_errors(surface, uv, vertices, a, b, mid, points, target):
+    """Measure spatial midpoint error even on nonuniformly parameterized faces.
+
+    A UV midpoint can lie far along a nearly straight edge. Start there, then
+    seek a closer surface point by local tangent-plane projection. Only an
+    evaluated 3D point within the tolerance can accept a chord. Keep the UV
+    subdivision itself unchanged to preserve connectivity across trims.
+    """
+    from OCP.gp import gp_Pnt, gp_Vec
+    center = .5*(vertices[a]+vertices[b])
+    errors = np.linalg.norm(points-center,axis=1)
+    pending = np.flatnonzero(errors>target)
+    if not len(pending):
+        return errors
+    p,du,dv = gp_Pnt(),gp_Vec(),gp_Vec()
+    coords = mid.copy()
+    low,high = np.minimum(uv[a],uv[b]),np.maximum(uv[a],uv[b])
+    for _ in range(5):
+        if not len(pending):
+            break
+        def sample(u,v):
+            surface.D1(float(u),float(v),p,du,dv)
+            return p.Coord(),du.Coord(),dv.Coord()
+        positions,u,v = np.array([sample(*q) for q in coords[pending]]).transpose(1,0,2)
+        delta = center[pending]-positions
+        def dot(x,y):
+            return np.einsum("ij,ij->i",x,y)
+        A,B,C,D,E = dot(u,u),dot(u,v),dot(v,v),dot(delta,u),dot(delta,v)
+        det = A*C-B*B
+        valid = det>1.e-15*A*C
+        det = np.where(valid,det,1.)
+        step = np.column_stack(((C*D-B*E)/det,(A*E-B*D)/det))
+        trial = np.clip(coords[pending]+step,low[pending],high[pending])
+        new = np.array([surface.Value(float(x),float(y)).Coord() for x,y in trial])
+        dist = np.linalg.norm(new-center[pending],axis=1)
+        better = valid & (dist<errors[pending])
+        coords[pending[better]] = trial[better]
+        errors[pending[better]] = dist[better]
+        pending = pending[better & (dist>target)]
+    return errors
+
+
 def _refine(surface, uv, vertices, faces, window, target, budget):
-    """Test interior chords against the CAD surface at their parameter midpoints."""
+    """Check spatial midpoints of interior chords against their CAD surface."""
     lower, upper = window
     peak = 0.
     for depth in range(13):
@@ -58,7 +100,7 @@ def _refine(surface, uv, vertices, faces, window, target, budget):
         a,b = divmod(edges[inside], n)
         mid = (uv[a]+uv[b])/2
         points = np.array([surface.Value(float(u),float(v)).Coord() for u,v in mid])
-        errors = np.linalg.norm(points-(vertices[a]+vertices[b])/2, axis=1)
+        errors = _chord_errors(surface,uv,vertices,a,b,mid,points,target)
         maximum = float(errors.max())
         if not np.isfinite(maximum):
             raise ValueError("Nonfinite CAD midpoint in withdrawal mesh.")

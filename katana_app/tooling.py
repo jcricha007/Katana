@@ -30,6 +30,7 @@ class ToolOptions:
     cap_clearance_mm: float = .04
     axial_gap_mm: float = 0.
     closeout_mm: float = .8
+    cavity_allowance_mm: float = 0.
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -37,6 +38,7 @@ class ToolOptions:
 
 
 DIMENSIONS = {
+    "cavity_allowance_mm": ("Cavity allowance per side", 0, .25),
     "root_clearance_mm": ("Root end clearance", 0, .5),
     "cap_clearance_mm": ("Tip span allowance", 0, .5),
     "axial_gap_mm": ("Minimum axial separation", 0, .25),
@@ -284,7 +286,7 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         report = export_step(project, step, operating_point=operating)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         release = operation.startswith("release")
-        revisions = {"layer-solids":4, "layer-normal":3, "layer-bonded":3, "mold-fit":3, "mold-sweep":4, "mold-exact":1}
+        revisions = {"layer-solids":4, "layer-normal":3, "layer-bonded":3, "mold-fit":3, "mold-sweep":5, "mold-exact":2}
         identity = dict(operation=operation, revision=2 if release else revisions.get(operation,1),
                         geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
