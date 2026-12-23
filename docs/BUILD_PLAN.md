@@ -4,7 +4,9 @@
 
 This candidate follows [#49](https://github.com/jcricha007/Katana/pull/49) on the #46 → #47 → #48 → #49 review stack. The four base comparisons contained 22, 22, 12 and 26 changed files in that order. Each comparison used its declared parent as the merge base. Preserve review order and keep the schema 26 files separate from originals.
 
-The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The remaining gates below take priority over the earlier planning sections.
+The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The table lists work identified in the 0.7 audit. The following result supersedes the original E entry.
+
+**E · [Finished mold follow-up](FINISHED_MOLD.md)** — The root blend now meets the 0.001 mm mesh check. Both the C2 blade and tail rotor cleared a 0.010 mm reverse stroke with 0.020 mm allowance per side. Review tight-fit holds, confirm the actual machining tolerance and check the receiving tool geometry.
 
 | Area | Current evidence | Remaining application work |
 | --- | --- | --- |
