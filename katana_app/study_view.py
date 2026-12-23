@@ -87,6 +87,12 @@ def study(parent,folder):
                         f"Retained chord {edge['retained_chord_fraction']:.1%}")
         overview.append(f"Ply depth   {checks['lines']} lines   {checks['thin']} thin   "
                         f"{checks['unresolved']} unresolved   {len(checks['unmeasured_plies'])} unmeasured plies")
+    if "insert" in stack:
+        lining,cloth = stack["insert"],stack["drape"]
+        peak = cloth["worst_shear"]
+        overview.append(f"Trailing insert   {lining['mass_saved_g']:.3f} g saved    {lining['cover_mm']:.4f} mm cover    "
+                        f"Peak fabric shear {peak['shear_deg']:+.2f} deg on ply {peak['ply']} {peak['side']} "
+                        f"at {peak['span_fraction']:.1%} span. Inspect fiber-map.csv.")
     if worst:
         overview.append(f"Lowest retained depth {worst['retained_fraction']:.2%} at {worst['span_fraction']:.2%} span. "
                         "Review ply drops and edge closeouts before using nominal thickness.")

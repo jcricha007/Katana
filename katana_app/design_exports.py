@@ -7,6 +7,7 @@ TOOL_PACKAGES = {
     "mold-exact": ("Finished-surface STEP split and withdrawal", ("flange_mm","wall_mm","pin_mm","fit_mm","axial_gap_mm","tolerance_mm")),
     "mold-sweep": ("Continuous mold withdrawal study", ("flange_mm","wall_mm","pin_mm","fit_mm",
                     "relief_mm","root_clearance_mm","cap_clearance_mm","axial_gap_mm","tolerance_mm")),
+    "layer-insert": ("Bonded stack with encapsulated trailing insert", ("drop_length_mm","closeout_mm","insert_cover_mm")),
     "layer-edge": ("Bonded stack with full-depth edge fill", ("drop_length_mm", "closeout_mm")),
     "layer-bonded": ("Bonded core and edge closeouts", ("drop_length_mm", "closeout_mm")),
     "layer-normal": ("Normal thickness ply STEP study", ("drop_length_mm",)),
@@ -119,7 +120,7 @@ def export_design_bundle(kind, project, output, operating_point=None, options=No
     from .availability import reason
     why = reason(project, kind)
     if why:
-        if kind in ("layer-bonded","layer-edge"):
+        if kind in ("layer-bonded","layer-edge","layer-insert"):
             raise RuntimeError(why)
         raise ValueError(why)
     spec = BUNDLE_EXPORTS[kind]

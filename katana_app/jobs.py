@@ -55,7 +55,7 @@ def perform(request):
 
 
 def _perform_reported(request,response_path):
-    if not isinstance(request,dict) or request.get("kind")!="layer-edge" or request.get("report_progress") is not True:
+    if not isinstance(request,dict) or request.get("kind") not in ("layer-edge","layer-insert") or request.get("report_progress") is not True:
         return perform(request)
     from .finished_layers import volume_progress
     progress = Path(response_path).with_suffix(".progress.json")
@@ -150,7 +150,7 @@ class BackgroundJobs:
             request.update(source=str(source),units=units)
         from .availability import detailed
         extended = kind.startswith("layer-") and detailed(project) and self.timeout==300
-        if extended and kind=="layer-edge":
+        if extended and kind in ("layer-edge","layer-insert"):
             request["report_progress"] = True
         request_path=folder/"request.json"
         atomic_write(request_path,json_bytes(request))

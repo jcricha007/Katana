@@ -30,6 +30,7 @@ class ToolOptions:
     cap_clearance_mm: float = .04
     axial_gap_mm: float = 0.
     closeout_mm: float = .8
+    insert_cover_mm: float = .05
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -43,6 +44,7 @@ DIMENSIONS = {
     "relief_mm": ("Total chord relief", .01, .2),
     "loop_spacing_mm": ("Loop arm spacing", 1, 200),
     "loop_chord_mm": ("Loop section chord", .5, 100),
+    "insert_cover_mm": ("Minimum resin cover", .01, 5),
     "closeout_mm": ("Closeout width at root", .1, 50),
     "drop_length_mm": ("Ply drop taper length", .1, 1000),
     "split_offset_mm": ("Parting surface Z offset", -5, 5),
@@ -66,7 +68,7 @@ def initial_options(operation, project):
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-exact", "mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "layer-edge", "toroidal"):
+    if operation in ("mold-exact", "mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "layer-edge", "layer-insert", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -265,7 +267,7 @@ OPERATIONS = {"release": make_release, "release-mold": make_release, "release-co
               "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study,
               "mold-sweep": make_study, "mold-exact": make_study,
               "layer-solids": make_layers, "layer-normal": make_layers,
-              "layer-bonded": make_layers, "layer-edge": make_layers}
+              "layer-bonded": make_layers, "layer-edge": make_layers, "layer-insert": make_layers}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -330,6 +332,10 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
                 f"\nEdge fill {edge['resin_mass_g']:.3f} g, retained chord {edge['retained_chord_fraction']:.1%}."
                 f" {checks['lines']} ply depths, {checks['thin']} thin, {checks['unresolved']} unresolved,"
                 f" {len(checks['unmeasured_plies'])} unmeasured plies.")
+        if "insert" in stack:
+            insert = stack["insert"]
+            result["stack_summary"] += (f"\nCore insert saved {insert['mass_saved_g']:.3f} g. "
+                                        f"Minimum resin cover {insert['cover_mm']:.4f} mm.")
         if "worst_retained" in stack:
             worst = stack["worst_retained"]
             result["stack_summary"] += (f"\nLowest retained depth {worst['retained_fraction']:.2%} at "

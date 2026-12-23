@@ -27,7 +27,7 @@ def reason(p, kind):
         if detailed(p) and p.loft_mode == "ruled" and (kind != "layer-solids" or
                 any(row.start or row.end != 1 for row in p.layers)):
             return "Choose matched C1 or C2 skins for trimmed normals, bonding or ply drops."
-        if kind in ("layer-bonded","layer-edge"):
+        if kind in ("layer-bonded","layer-edge","layer-insert"):
             film = p.layers[-1]
             if not (p.fill_material and len(p.layers)>1 and film.kind == "adhesive" and
                     film.side == "both" and not film.start and film.end == 1):
