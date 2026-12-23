@@ -66,7 +66,7 @@ def initial_options(operation, project):
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-exact", "mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "toroidal"):
+    if operation in ("mold-exact", "mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "layer-edge", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -265,7 +265,7 @@ OPERATIONS = {"release": make_release, "release-mold": make_release, "release-co
               "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study,
               "mold-sweep": make_study, "mold-exact": make_study,
               "layer-solids": make_layers, "layer-normal": make_layers,
-              "layer-bonded": make_layers}
+              "layer-bonded": make_layers, "layer-edge": make_layers}
 
 
 def export_tooling(project, output, operating_point=None, options=None, *, operation):
@@ -323,6 +323,13 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         stack = record["laminate"]
         result["stack_summary"] = (f"STEP mass {stack['measured_mass_g']:.3f} g · nominal {stack['nominal_mass_g']:.3f} g\n"
                                    f"{stack['sections']['measured']} sections · {stack['compressed_samples']} compressed samples")
+        if "edge_fill" in stack:
+            edge = stack["edge_fill"]
+            checks = edge["depth_screen"]
+            result["stack_summary"] += (
+                f"\nEdge fill {edge['resin_mass_g']:.3f} g, retained chord {edge['retained_chord_fraction']:.1%}."
+                f" {checks['lines']} ply depths, {checks['thin']} thin, {checks['unresolved']} unresolved,"
+                f" {len(checks['unmeasured_plies'])} unmeasured plies.")
         if "worst_retained" in stack:
             worst = stack["worst_retained"]
             result["stack_summary"] += (f"\nLowest retained depth {worst['retained_fraction']:.2%} at "

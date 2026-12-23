@@ -71,6 +71,22 @@ def study(parent,folder):
     limits.sort(key=lambda r:float(r.get("retained_fraction") or 1.))
     worst = stack.get("worst_retained")
     overview = [data["status"],stack["method"]]
+    edge = stack.get("edge_fill")
+    if edge:
+        checks = edge["depth_screen"]
+        for sample in _csv(folder,"ply-depth.csv"):
+            _,number,side = sample["ply"].split("-")
+            measured = sample.get("measured_mm")
+            ratio = float(measured)/float(sample["scheduled_mm"]) if measured else ""
+            limits.append(dict(sample,ply=number,side=side,condition="Ply depth "+sample["status"],
+                               retained_fraction=ratio))
+        limits.sort(key=lambda r:float(r.get("retained_fraction") or 0.))
+        overview.append(f"Root fill   Leading {edge['root_leading_mm']:.3f} mm   "
+                        f"Trailing {edge['root_trailing_mm']:.3f} mm   "
+                        f"Fill mass {edge['resin_mass_g']:.3f} g   "
+                        f"Retained chord {edge['retained_chord_fraction']:.1%}")
+        overview.append(f"Ply depth   {checks['lines']} lines   {checks['thin']} thin   "
+                        f"{checks['unresolved']} unresolved   {len(checks['unmeasured_plies'])} unmeasured plies")
     if worst:
         overview.append(f"Lowest retained depth {worst['retained_fraction']:.2%} at {worst['span_fraction']:.2%} span. "
                         "Review ply drops and edge closeouts before using nominal thickness.")
@@ -118,14 +134,18 @@ def study(parent,folder):
             if row["retained_fraction"]:
                 x = 55+width*float(row["span_fraction"])
                 v = float(row["retained_fraction"])
-                y = 150-126*v
-                chart.create_oval(x-2,y-2,x+2,y+2,fill="#ff9069" if v<.5 else "#5edbc5",outline="")
+                y = 150-126*min(v,1.12)
+                flag = row["condition"]!="Ply depth measured" if edge else v<.5
+                chart.create_oval(x-2,y-2,x+2,y+2,fill="#ff9069" if flag else "#5edbc5",outline="")
         if table.selection():
             row = entries[int(table.selection()[0])]
             x = 55+width*float(row["span_fraction"])
             chart.create_line(x,14,x,154,fill="white",dash=(4,3))
             where = "   ".join(k+"  "+str(row[k]) for k in
                                ("index_from_trailing_edge","x_mm","y_mm","z_mm","rechecked") if row.get(k))
+            if "scheduled_mm" in row:
+                actual = f"{float(row['measured_mm']):.5f} mm" if row.get("measured_mm") else "unresolved"
+                where = f"Scheduled {float(row['scheduled_mm']):.5f} mm    Measured {actual}    Chord index {row['index_from_trailing_edge']}"
             position.set(where or "See the selected section row for the local measurement.")
             # Reconstruct the sampled section in the study's local blade frame.
             # Mark both skins at the retained-depth index or the actual probe X.
@@ -141,6 +161,10 @@ def study(parent,folder):
             def xy(x,z):
                 return w/2+(x-(min(xs)+max(xs))/2)*scale,93-(z-(min(zs)+max(zs))/2)*scale
             section.create_polygon([v for pt in pairs for v in xy(*pt)],outline="#8fbacc",fill="#263947")
+            if edge:
+                for lo,hi in ((0,edge["trailing_index"]),(edge["leading_index"],len(pairs)//2)):
+                    band = pairs[lo:hi+1]+[pairs[-1-j] for j in range(hi,lo-1,-1)]
+                    section.create_polygon([v for pt in band for v in xy(*pt)],outline="#ffc75f",fill="#75592b")
             section.create_text(16,18,anchor="w",text=f"Sampled profile at {r:.3%} span",fill="white")
             for sample in limits:
                 if abs(float(sample["span_fraction"])-r)>1.e-7 or not sample["index_from_trailing_edge"]:
@@ -151,6 +175,8 @@ def study(parent,folder):
                 if not 0<=j<len(pairs):
                     continue
                 color = "#ffc75f" if "fallback" in sample["condition"] else "#ff886e"
+                if edge and sample["condition"]=="Ply depth measured":
+                    color = "#5edbc5"
                 for pt in (pairs[j],pairs[-1-j]):
                     px,pz = xy(*pt)
                     section.create_oval(px-2,pz-2,px+2,pz+2,outline=color,fill=color)
@@ -163,7 +189,8 @@ def study(parent,folder):
                 return
             marker = xy(x,0)[0]
             section.create_line(marker,34,marker,154,fill="white",dash=(3,2))
-            section.create_text(16,174,anchor="w",fill="#ffab92",text="Coral   thinning     /     Yellow   offset fallback")
+            legend = "Gold   fill    /    Green   measured    /    Coral   review" if edge else "Coral   thinning     /     Yellow   offset fallback"
+            section.create_text(16,174,anchor="w",fill="#ffe3bc" if edge else "#ffab92",text=legend)
     chart.bind("<Configure>",plot)
     section.bind("<Configure>",plot)
     table.bind("<<TreeviewSelect>>",plot)

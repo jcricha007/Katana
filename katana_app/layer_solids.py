@@ -26,7 +26,7 @@ def depth_factors(points, depth):
     return 1/np.clip(cosine,.5,1.)
 
 
-def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None, probes=None, edge=.04, skin_ids=None):
+def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None, probes=None, edge=.04, skin_ids=None, envelope=None):
     """Build all boundaries on one span grid in blade coordinates."""
     import numpy as np
     radii = [s.radius_fraction for s in effective_stations(project)]
@@ -75,6 +75,8 @@ def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None
                 j = min(range(1,mid), key=lambda j:abs(profile[j][0]-x))
                 probes.append((span, name, centers[j], b[j]-a[j]))
         previous,prior_row = r,row
+        if envelope is not None:
+            envelope.append((upper,lower))
         if skin_ids is not None:
             skin_ids.update((id(upper),id(lower)))
         gap = lower-upper
@@ -153,7 +155,10 @@ def make_layers(stage, part, options, record, plane, project):
         raise ValueError("Define the material layers first.")
     matched = finished and project.loft_mode != "ruled"
     normal = record["operation"] == "layer-normal"
-    bonded = record["operation"] == "layer-bonded"
+    fill = record["operation"] == "layer-edge"
+    bonded = fill or record["operation"] == "layer-bonded"
+    edge_report = {} if fill else None
+    replaced, envelope = [], []
     stats = dict(normal_samples=0, fallback_samples=0)
     intervals = {}
     skin_ids = set()
@@ -179,10 +184,12 @@ def make_layers(stage, part, options, record, plane, project):
         from .finished_layers import split_layers, probes_for
         if matched:
             from .skin_partitions import partition
-            bodies, depth, cuts = partition(part, project, options, intervals, normal or bonded, stats, diagnostics)
+            bodies, depth, cuts = partition(part, project, options, intervals, normal or bonded, stats,
+                                             replaced if fill else diagnostics, edge_fill=edge_report)
             clipped = len(diagnostics)
             probes, limits = probes_for(part, project, depth, cuts=cuts, taper=options.drop_length_mm/project.span_mm)
-            diagnostics.extend(limits)
+            if not fill:
+                diagnostics.extend(limits)
         else:
             if normal or bonded:
                 raise ValueError("Use a matched C1 or C2 loft for detailed layers.")
@@ -191,7 +198,15 @@ def make_layers(stage, part, options, record, plane, project):
             clipped = 0
     else:
         bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None,
-                                     diagnostics=diagnostics, probes=probes, skin_ids=skin_ids, edge=ratio/2 if bonded else .04)
+                                     diagnostics=replaced if fill else diagnostics, probes=probes,
+                                     skin_ids=skin_ids, edge=ratio/2 if bonded else .04,
+                                     envelope=envelope if fill else None)
+        if fill:
+            from .edge_fill import plan
+            plan(project,intervals,replaced,edge_report)
+            for name in bodies:
+                intervals[name] = intervals["core"]
+            clipped = 0
         # Probe immediately inboard/outboard of drops and through the bore wall.
         from .finished_layers import probes_for
         if not project.tip_shape:
@@ -206,7 +221,7 @@ def make_layers(stage, part, options, record, plane, project):
                                 refined.append((rr,"drop",(0,rr*project.span_mm,0),(0,0,1)))
     if bonded and not finished:
         for label in ("closeout-leading", "closeout-trailing"):
-            bodies[label] = bodies["core"]
+            bodies[label] = envelope if fill else bodies["core"]
     cq = kernel()
     box = bounds(part)
     bore = cq.Solid.makeCylinder(project.bore_diameter_mm/2, box[5]-box[2]+2,
@@ -242,6 +257,15 @@ def make_layers(stage, part, options, record, plane, project):
                               "15% depth reserved for core. Edge thinning is illustrative. No drape or fit certification.")
     totals = materials(record["solids"], gross, net)
     table(stage/"material-balance.csv", totals)
+    if fill:
+        from .edge_fill import classify_limits, write_design, depth_audit
+        write_design(stage,project,edge_report,replaced,record["solids"])
+        depths = depth_audit(stage,project,edge_report,reopened,options.drop_length_mm/project.span_mm)
+        edge_report["depth_screen"] = depths
+        if matched:
+            covered,unresolved = classify_limits(part,reopened,limits)
+            edge_report["verified_resin_columns"] = covered
+            diagnostics.extend(unresolved)
     if diagnostics:
         fields = ("span_fraction","side","ply","index_from_trailing_edge","condition","retained_fraction")
         if finished:
@@ -271,7 +295,15 @@ def make_layers(stage, part, options, record, plane, project):
         record["status"] = ("HOLD - inspect edge termination and remaining thickness"
                             if diagnostics and not record["status"].startswith("HOLD") else record["status"])
         try:
-            check = volume_check(part,reopened)
+            if fill:
+                # Avoid a second geometry conversion on coincident STEP seams.
+                # Audit in the exact saved frame. Line probes use blade coordinates.
+                from .tooling import read_single_step
+                exported = {name:read_single_step(stage/(name+".step")) for name in reopened}
+                check = volume_check(read_single_step(stage/"finished-blade.step"),exported,sequential=True)
+                check["frame"] = "original STEP coordinates"
+            else:
+                check = volume_check(part,reopened)
             stack["intersections"] = check
             if max(check[key] for key in ("overlap_mm3","excess_mm3","missing_mm3")) > check["review_limit_mm3"]:
                 record["status"] = "HOLD - finished ply volume discrepancy"
@@ -295,5 +327,20 @@ def make_layers(stage, part, options, record, plane, project):
             ("Closeouts follow root chord fractions. " if bonded else "") + "Inspect skin and trim thickness.")
         if normal:
             record["laminate"].update(stats)
+    if fill:
+        stack = record["laminate"]
+        # These projection counts describe the pre-trim stack. Chord fractions
+        # of the actual leading and trailing bands are reported individually.
+        edge_report["original_normal_samples"] = stack.pop("normal_samples")
+        if stack.pop("fallback_samples") != edge_report["original_fallback_samples"]:
+            raise ValueError("Unaccounted normal fallback in the retained stack.")
+        edge_report["minimum_root_fraction"] = stack.pop("closeout_fraction")
+        stack.update(edge_fill=edge_report,
+            method="Ply stack trimmed to the shared uncompressed chord band. Full-depth resin at both edges. "
+                   "Review adhesive suitability, ply terminations and measured mass.")
+        if depths["thin"] or depths["unresolved"] or depths["unmeasured_plies"]:
+            record["status"] = "HOLD - inspect missing or thin retained sections in ply-depth.csv"
+        if not record["status"].startswith("HOLD"):
+            record["status"] = "Study only - inspect full-depth edge fill and ply terminations"
     if clipped and not record["status"].startswith("HOLD"):
         record["status"] = "HOLD - inspect layer-limits.csv for local compression"

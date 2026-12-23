@@ -76,7 +76,7 @@ def probes_for(part, project, depth, *, cuts=(), taper=None):
     return rows,limits
 
 
-def volume_check(part, pieces):
+def volume_check(part, pieces, *, sequential=False):
     """Independent intersection of reopened 3D bodies in the setup frame."""
     def measure(shape):
         if not shape.isValid():
@@ -85,14 +85,50 @@ def volume_check(part, pieces):
         if not math.isfinite(value):
             raise ValueError("Invalid intersection volume.")
         return value
+    audit = {}
+    if sequential:
+        from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Common
+        from OCP.TopTools import TopTools_ListOfShape
+        from .tooling import kernel
+
+        def independent(body,piece,common=False):
+            # Preserve input geometry for the separate pair and excess checks.
+            op = BRepAlgoAPI_Common() if common else BRepAlgoAPI_Cut()
+            op.SetNonDestructive(True)
+            objects, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
+            objects.Append(body.wrapped)
+            tools.Append(piece.wrapped)
+            op.SetArguments(objects)
+            op.SetTools(tools)
+            op.Build()
+            if not op.IsDone():
+                raise ValueError("Unresolved edge-fill Boolean.")
+            return kernel().Shape.cast(op.Shape())
+
+        # A single many-way Boolean can lose coincident trims where the ply
+        # ends meet full-depth resin. Check every intermediate remainder.
+        remainder, before, steps = part, measure(part), []
+        for name in sorted(pieces,key=lambda n:(n=="core",n)):
+            item = pieces[name]
+            remainder = independent(remainder,item)
+            after = measure(remainder)
+            expected = measure(item)
+            removed = before-after
+            if not math.isclose(removed,expected,rel_tol=1.e-5,abs_tol=1.e-5):
+                raise ValueError(f"Unresolved removed volume for {name}: {removed:g} vs {expected:g} mm3.")
+            steps.append(dict(component=name,removed_mm3=removed,reference_mm3=expected,remainder_mm3=after))
+            before = after
+        missing = before
+        audit["subtractions"] = steps
     overlap = 0.
     worst = None
     for (na,a),(nb,b) in itertools.combinations(pieces.items(),2):
-        value = measure(a.intersect(b))
+        value = measure(independent(a,b,True) if sequential else a.intersect(b))
         if worst is None or value > worst["volume_mm3"]:
             worst = dict(pair=[na,nb],volume_mm3=value)
         overlap += value
-    excess = sum(measure(piece.cut(part)) for piece in pieces.values())
-    missing = measure(part.cut(*pieces.values()))
+    excess = sum(measure(independent(piece,part) if sequential else piece.cut(part)) for piece in pieces.values())
+    if not sequential:
+        missing = measure(part.cut(*pieces.values()))
     return dict(overlap_mm3=overlap, excess_mm3=excess, missing_mm3=missing,
-                worst_pair=worst, review_limit_mm3=1.e-5)
+                worst_pair=worst, review_limit_mm3=1.e-5,**audit)

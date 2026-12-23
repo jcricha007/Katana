@@ -43,6 +43,8 @@ The layer chart shows where thickness is lost. Select a row to see its span, pro
 
 **[Detailed layer follow-up](DETAILED_LAYERS.md)** — The swept skin now uses chord-length interpolation on exposed faces. The earlier 0.00582 mm gap is below the 0.001 mm review limit on repeat checks. Edge compression still triggers HOLD. Matched C1 and C2 skins support tapered partial plies, projected normal depth and bonded closeouts. Trimmed ruled blades retain the full-span local Z partition. The independent STEP intersections can take several minutes. The desktop allows 20 minutes for detailed stacks.
 
+Open either [edge-fill sample](../samples/layup) and select **Bonded stack with full-depth edge fill**. Use **View → Open study folder** to inspect the result. The chart shows the nominal edge bands in gold. Select a depth row to compare its scheduled and measured values. Compare fill mass and retained chord before considering this change in the layup. The earlier bonded command still tests the full-width skin.
+
 ## Check linkage motion
 
 Choose **View → Linkage motion** with the two-blade cyclic head or a mounted tail slider. Enter three servo angles in degrees or one signed slider displacement in millimetres. The optional rod angle limit is measured from vertical. Use **Sweep +/- travel** to evaluate neutral, half and full command in both directions at 12 azimuths. Select a row to see the rod centerlines and the nearest pair. Save JSON to retain the inputs, endpoints, closure error and flagged samples.

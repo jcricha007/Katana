@@ -79,6 +79,9 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
         if kind == "toroidal":
             self.note = "Concept only. Uses propeller hub, span, hand, count and pitch. Replaces the original blades with elliptical-section loops."
+        if kind == "layer-edge":
+            self.note = ("Closeout width is the minimum at the root. Plies end before thin edges. "
+                         "The final adhesive fills both bands through the full blade depth.")
         if kind == "layer-bonded":
             self.note = ("Assign a core and a full-span adhesive last on both skins. "
                          "The same adhesive fills both edge bands.")
@@ -1344,7 +1347,7 @@ class KatanaWindow(ttk.Frame):
                         if result.get("stack_summary"):
                             self.export_details.set(self.export_details.get()+"\n"+result["stack_summary"])
                         self.status.set(result["status"] if kind in ("mold-exact", "mold-study", "mold-fit", "mold-sweep",
-                                                                 "layer-solids", "layer-normal", "layer-bonded") else
+                                                                 "layer-solids", "layer-normal", "layer-bonded", "layer-edge") else
                                         "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else
