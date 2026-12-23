@@ -1,5 +1,5 @@
 """Independent tooling solids in the captured blade coordinate system."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import math
 from pathlib import Path
@@ -25,12 +25,12 @@ class ToolOptions:
     drop_length_mm: float = 6.
     loop_spacing_mm: float = 7.
     loop_chord_mm: float = 3.
+    insert_cover_mm: float = field(default=.05,kw_only=True)
     relief_mm: float = .07
     root_clearance_mm: float = .02
     cap_clearance_mm: float = .04
     axial_gap_mm: float = 0.
     closeout_mm: float = .8
-    insert_cover_mm: float = .05
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
