@@ -143,7 +143,7 @@ class BackgroundJobs:
             raise
         from .availability import detailed
         # Coincident STEP faces on a trimmed stack can require several minutes.
-        extended = kind=="layer-solids" and detailed(project) and self.timeout==300
+        extended = kind.startswith("layer-") and detailed(project) and self.timeout==300
         self._active={"id":job_id,"kind":kind,"folder":folder,"process":process,"log":log,
                       "timeout":1200 if extended else self.timeout,
                       "started":time.monotonic(),"target":target,"staged":staged,

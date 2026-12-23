@@ -288,6 +288,8 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         identity = dict(operation=operation, revision=2 if release else revisions.get(operation,1),
                         geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
+        if operation.startswith("layer-"):
+            identity["revision"] += 1
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()
         plane = frame(project, operating)
