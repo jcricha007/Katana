@@ -1,5 +1,23 @@
 # KATANA build plan
 
+## 0.7 application workbench candidate
+
+This candidate follows [#49](https://github.com/jcricha007/Katana/pull/49) on the #46 → #47 → #48 → #49 review stack. The four base comparisons contained 22, 22, 12 and 26 changed files in that order. Each comparison used its declared parent as the merge base. Preserve review order and keep the schema 26 files separate from originals.
+
+The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The remaining gates below take priority over the earlier planning sections.
+
+| Area | Current evidence | Remaining application work |
+| --- | --- | --- |
+| A · Preview and fit | The desktop loaded the 48-, 37- and 28-solid designs. Pose changes clear fit readings. | Track latency on repeated edits and larger user models. |
+| B · Command eligibility | Loop CSV uses actual arms. Inactive fields are disabled, and inactive conventional shape edits preserve loop identity. | Keep the same checks on future exchange commands. |
+| C · Compatibility | 14 desktop sample round trips, recovery and an older build rejection. Version 0.7.0, schema 26. | Recheck a packaged Windows executable before standalone distribution. |
+| D · Finished geometry | Local transition controls and source plus STEP seam measurements. Main and tail shoulder, bore and tip cases reopened. | Measure more custom caps and tight shoulders. Surface diagnostics sample the seams. |
+| E · Molds | Independent pull, gap and mesh diagnostics. Finished-surface split accepts the detailed C2 example. | Resolve the detailed blade chord error and design positive axial release allowance. Keep held cases visible. |
+| F · Layers | Section charts, extra drop and bore probes, independent line checks and full-span detailed ply partitions with 3D checks. | Correct the confirmed edge gap. Add detailed partial plies, bonded closeouts and normal offsets on trimmed surfaces. |
+| G · Propellers | Rounded asymmetric arm thickness distribution, hub fillets and full-depth passage check. | Extend clearance measurements through the closing bend when a design needs a local width there. |
+| H · Motion | Signed travel on fixed-length tail and three-servo pitch links with rod limits and sampled shaft checks. | Add solid travel checks for housings, joints, guides, horns, grips and blades. |
+| I · Inspection and handoff | Isolate, section and export named parts. Reopened a single blade, grip and pin, and the complete cyclic assembly. | Verify recipient transformations in the consuming CAD application. |
+
 ## December 22, 2026 review
 
 KATANA owns editable blade and rotor geometry, CAD exchange and manufacturing studies. Keep hover analysis, polar data and CFD handoff working. Structural sizing, dynamics and new solvers stay outside this phase. Native SolidWorks acceptance remains deferred.
@@ -16,7 +34,7 @@ KATANA owns editable blade and rotor geometry, CAD exchange and manufacturing st
 
 The review started from main at 13d0042 and the three dependent branches at 8d8161b, 4a23662 and d76966a. Review in dependency order. After each merge, verify the next base and diff before retargeting. Keep the original projects for older builds.
 
-### Four development priorities
+### Earlier development priorities
 
 | Priority | Working now | Next acceptance test |
 | --- | --- | --- |

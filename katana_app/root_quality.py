@@ -35,7 +35,12 @@ def root_joints(model, blade, project, station_y):
         samples["root_strip"] = []
     if project.root_fillet_mm:
         samples["bore_rim"] = []
+    samples.update(root_cap=[], tip_cap=[], span_edges=[])
+    if project.shoulder_radius_mm:
+        samples["shoulder_trim"] = []
     skipped = 0
+    tip = project.span_mm - abs(math.tan(math.radians(project.tip_rake_deg)))*project.stations[-1].chord_mm
+    tip = max(tip, project.stations[-2].radius_fraction*project.span_mm+.0001)
     for edge, faces in adjacent.items():
         if len(faces) != 2:
             continue
@@ -48,6 +53,14 @@ def root_joints(model, blade, project, station_y):
                 abs(math.hypot(x,y-project.root_bore_offset_mm)-project.bore_diameter_mm/2)
                 <= project.root_fillet_mm*2+.001 for x,y,_ in points) and np.ptp(points[:,0])+np.ptp(points[:,1]) > 1.e-4:
             joint = "bore_rim"
+        elif all(abs(y)<1.e-5 for y in points[:,1]):
+            joint = "root_cap"
+        elif project.shoulder_radius_mm and max(points[:,1]) <= project.shoulder_radius_mm + .001:
+            joint = "shoulder_trim"
+        elif min(points[:,1]) >= tip-.0001:
+            joint = "tip_cap"
+        elif np.ptp(points[:,1]) > .001:
+            joint = "span_edges"
         else:
             continue
         for t, point in zip(params, points):

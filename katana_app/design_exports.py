@@ -4,6 +4,7 @@ from importlib import import_module
 
 RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","tolerance_mm")
 TOOL_PACKAGES = {
+    "mold-exact": ("Finished-surface STEP split and withdrawal", ("flange_mm","wall_mm","pin_mm","fit_mm","axial_gap_mm","tolerance_mm")),
     "mold-sweep": ("Continuous mold withdrawal study", ("flange_mm","wall_mm","pin_mm","fit_mm",
                     "relief_mm","root_clearance_mm","cap_clearance_mm","axial_gap_mm","tolerance_mm")),
     "layer-bonded": ("Bonded core and edge closeouts", ("drop_length_mm", "closeout_mm")),
@@ -26,6 +27,8 @@ TOOL_PACKAGES = {
 BLADE_PACKAGES = (set(TOOL_PACKAGES) - {"toroidal"}) | {"manufacturing"}
 
 BUNDLE_EXPORTS = {
+    "assembly": dict(label="Named STEP assembly", help="Export selected or all posed components and shaft datum",
+                     module="assembly_exchange", function="export_assembly"),
     "openvsp": {
         "label": "OpenVSP blade exchange",
         "help": "Export blade curves and a reconstruction script for optional OpenVSP",
@@ -55,6 +58,9 @@ BUNDLE_EXPORTS["toroidal"].update(module="toroidal", function="export_loop")
 
 def capture_export_options(kind, options=None):
     """Validate live options and return an independent JSON-ready snapshot."""
+    if kind == "assembly":
+        from .assembly_exchange import selection
+        return selection(options)
     if kind == "plate-step":
         from dataclasses import asdict
         from .swashplate import Swashplate, LinkedPlate, TailSlider
@@ -82,6 +88,8 @@ def capture_export_options(kind, options=None):
 
 def restore_export_options(kind, values):
     """Validate worker option records before constructing any output."""
+    if kind == "assembly":
+        return capture_export_options(kind, values)
     if kind == "plate-step":
         from .swashplate import plate_from_dict
         return plate_from_dict(values)
@@ -107,12 +115,18 @@ def export_design_bundle(kind, project, output, operating_point=None, options=No
     """Dispatch only registered built-in exporters; no user-provided code."""
     if kind not in BUNDLE_EXPORTS:
         raise ValueError("Unknown design export.")
+    from .availability import reason
+    why = reason(project, kind)
+    if why:
+        if kind == "layer-bonded":
+            raise RuntimeError(why)
+        raise ValueError(why)
     spec = BUNDLE_EXPORTS[kind]
     module = import_module("." + spec["module"], package=__package__)
     captured = capture_export_options(kind, options)
     kwargs = {"operating_point": operating_point}
     if kind in TOOL_PACKAGES:
         kwargs["operation"] = kind
-    if kind == "manufacturing" or kind in TOOL_PACKAGES:
+    if kind in ("manufacturing","assembly") or kind in TOOL_PACKAGES:
         kwargs["options"] = restore_export_options(kind, captured)
     return getattr(module, spec["function"])(project, output, **kwargs)

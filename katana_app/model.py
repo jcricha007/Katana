@@ -260,6 +260,10 @@ class Project:
     return_ratio: float = 0
     loop_flare_mm: float = 0
     loop_bend_mm: float = 0
+    loop_profile: str = "ellipse"
+    loop_blend_mm: float = 0
+    root_tangent: float = 1
+    tip_tangent: float = 1
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -279,6 +283,11 @@ class Project:
         if self.loft_mode not in ("ruled", "C1", "C2"):
             raise ValueError("Choose ruled, C1 or C2 loft continuity.")
         finite(self.tangent_scale, "Loft tangent scale", 0, 1)
+        finite(self.root_tangent, "Local root tangent multiplier", 0, 1)
+        finite(self.tip_tangent, "Local tip tangent multiplier", 0, 1)
+        if self.loop_profile not in ("ellipse", "airfoil"):
+            raise ValueError("Choose ellipse or airfoil for loop sections.")
+        finite(self.loop_blend_mm, "Loop hub fillet", 0, 2)
         finite(self.root_fillet_mm, "Root fillet", 0, 20)
         finite(self.shoulder_radius_mm, "Shoulder radius", 0, 100)
         if self.shoulder_style not in ("circular", "quintic"):
@@ -387,7 +396,7 @@ class Project:
                 raise ValueError("Use a thickness ratio of 0.005 to 0.5 or zero to inherit.")
         finite(self.loop_flare_mm, "Extra chord at the hub", 0, 50)
         finite(self.loop_bend_mm, "Loop bend reach", 0, 200)
-        if (self.loop_spacing_mm or self.loop_chord_mm or self.return_twist_deg or self.loop_bend_mm or
+        if (self.loop_profile != "ellipse" or self.loop_blend_mm or self.loop_spacing_mm or self.loop_chord_mm or self.return_twist_deg or self.loop_bend_mm or
                 any(getattr(self, key) for key in LOOP_PROFILE_FIELDS)):
             if (self.family != "fpv-tri-blade" or self.boss_height_mm or self.bolt_count or
                     self.root_fillet_mm or self.layers or self.fill_material):
@@ -503,14 +512,35 @@ class Project:
         data.pop("layers")
         data.pop("fill_material")
         data.pop("fill_density_kg_m3")
-        for key in (*LOOP_PROFILE_FIELDS, "loop_bend_mm", "loop_spacing_mm", "loop_chord_mm", "return_twist_deg", "prop_hand",
+        # Conventional profiles remain editable when the operator switches
+        # back. Canonicalize their inactive values to the corresponding starter
+        # so existing circular starter hashes stay stable.
+        if self.loop_spacing_mm:
+            base = Project.default({2:"prop-twin",4:"prop-quad"}.get(self.blade_count, "fpv-tri-blade")).to_dict()
+            for key in ("airfoil","airfoil_sections","twist_axis_fraction","tip_shape",
+                        "planform_interpolation","curve_subdivisions","tip_rake_deg",
+                        "loft_mode","tangent_scale","root_tangent","tip_tangent","root_bore_offset_mm"):
+                data[key] = base[key]
+            for i, station in enumerate(data["stations"]):
+                defaults = base["stations"][min(i,len(base["stations"])-1)]
+                for key in ("chord_mm", "sweep_mm", "dihedral_mm"):
+                    station[key] = defaults[key]
+                if self.outbound_ratio and self.return_ratio:
+                    station["thickness_ratio"] = defaults["thickness_ratio"]
+        if data["loft_mode"] == "ruled":
+            data.pop("root_tangent")
+            data.pop("tip_tangent")
+        for key in (*LOOP_PROFILE_FIELDS, "loop_profile", "loop_blend_mm", "loop_bend_mm", "loop_spacing_mm", "loop_chord_mm", "return_twist_deg", "prop_hand",
                     "shoulder_radius_mm", "shoulder_style", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
                     "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
             if data[key] == self.__dataclass_fields__[key].default:
                 data.pop(key)
         if not self.shoulder_radius_mm:
             data.pop("shoulder_style", None)
-        if self.loft_mode == "ruled":
+        for key in ("root_tangent", "tip_tangent"):
+            if data.get(key) == 1:
+                data.pop(key)
+        if data["loft_mode"] == "ruled":
             data.pop("loft_mode")
             data.pop("tangent_scale", None)
         data.pop("reference_image")
@@ -521,7 +551,7 @@ class Project:
             data["swashplate"]["plate"].pop("name")
         if self.hardware is None:
             data.pop("hardware")
-        if self.tip_shape is None:
+        if data['tip_shape'] is None:
             data.pop("tip_shape")
         data.pop("display_units")
         data.pop("name")
@@ -529,12 +559,12 @@ class Project:
         for key, default in (("twist_axis_fraction", .25), ("root_offset_mm", 0), ("precone_deg", 0), ("azimuth_deg", 0)):
             if data[key] == default:
                 data.pop(key)
-        if not self.airfoil_sections:
+        if not data['airfoil_sections']:
             data.pop("airfoil_sections")
         else:
             for frame in data["airfoil_sections"]:
                 frame["airfoil"].pop("name")
-        if self.planform_interpolation == "linear" and self.tip_rake_deg == 0:
+        if data["planform_interpolation"] == "linear" and data["tip_rake_deg"] == 0:
             for key in ("planform_interpolation", "curve_subdivisions", "tip_rake_deg"):
                 data.pop(key)
         return fingerprint({"construction_revision":GEOMETRY_REVISION,"parameters":data})

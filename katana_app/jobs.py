@@ -13,7 +13,9 @@ import time
 import uuid
 
 from .model import Project, OperatingPoint
-from .session import atomic_write, json_bytes, read_record
+from .session import atomic_write, json_bytes, read_record, read_bounded_json
+
+MAX_PREVIEW_BYTES = 96 * 1024 * 1024
 from .design_exports import (BUNDLE_EXPORTS, export_design_bundle,
                              capture_export_options, restore_export_options)
 
@@ -60,8 +62,11 @@ def worker_main(request_path,response_path):
     except Exception as exc:
         response={"status":"failed","error":f"{type(exc).__name__}: {exc}"}
         code=1
-    # Dense CAD previews fit the reader's size limit without pretty-print whitespace.
-    atomic_write(response_path, json.dumps(response, separators=(",", ":"), allow_nan=False).encode("utf-8"))
+    data = json.dumps(response, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if len(data) > MAX_PREVIEW_BYTES:
+        data = json_bytes(dict(status="failed", error="Worker result exceeds 96 MiB. Reduce preview density."))
+        code = 1
+    atomic_write(response_path, data)
     return code
 
 
@@ -136,7 +141,11 @@ class BackgroundJobs:
             log.close()
             shutil.rmtree(folder)
             raise
+        from .availability import detailed
+        # Coincident STEP faces on a trimmed stack can require several minutes.
+        extended = kind=="layer-solids" and detailed(project) and self.timeout==300
         self._active={"id":job_id,"kind":kind,"folder":folder,"process":process,"log":log,
+                      "timeout":1200 if extended else self.timeout,
                       "started":time.monotonic(),"target":target,"staged":staged,
                       "overwrite":overwrite,
                       "geometry_hash":(options if kind == "plate-step" else project).geometry_hash()}
@@ -154,8 +163,9 @@ class BackgroundJobs:
             return events
         process=job["process"]
         if process.poll() is None:
-            if time.monotonic()-job["started"]>self.timeout:
-                self.cancel(reason=f"Job exceeded {self.timeout:g} seconds. No export was published.")
+            limit = job["timeout"]
+            if time.monotonic()-job["started"]>limit:
+                self.cancel(reason=f"Job exceeded {limit:g} seconds. No export was published.")
                 events.extend(self._events)
                 self._events=[]
             return events
@@ -166,7 +176,10 @@ class BackgroundJobs:
                 job["log"].flush()
                 tail=(job["folder"]/"worker.log").read_bytes()[-3000:].decode("utf-8",errors="replace")
                 raise RuntimeError(f"Worker exited with code {process.returncode}: {tail}")
-            response=read_record(response_path)
+            # Only generated meshes get the higher budget. Project and request
+            # JSON, including imported files, retain their independent limit.
+            response = (read_bounded_json(response_path, MAX_PREVIEW_BYTES, "Preview")
+                        if job["kind"] == "preview" else read_record(response_path))
             if process.returncode or response.get("status")!="completed":
                 raise RuntimeError(response.get("error","Worker did not complete."))
             result=response["result"]

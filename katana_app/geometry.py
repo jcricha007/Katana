@@ -143,8 +143,7 @@ def _build_bodies(gmsh, project, collective_deg=0, *, diagnostics=None):
     base = _build_solid(gmsh, project, collective_deg if project.family=="fpv-tri-blade" else 0)
     solids = [base]
     if project.family == "rc-heli-blade":
-        if diagnostics is not None and (project.root_fillet_mm or (
-                project.shoulder_radius_mm and project.loft_mode != "ruled")):
+        if diagnostics is not None:
             from .root_quality import root_joints
             station_y = effective_stations(project)[1].radius_fraction*project.span_mm
             diagnostics["root_surface"] = root_joints(gmsh.model, base, project, station_y)
@@ -578,6 +577,7 @@ not change geometry or STEP units.
                 "root_strip": "ruled with matched span derivative" if project.shoulder_radius_mm and project.loft_mode!="ruled" else None,
                 "prop_hand": project.prop_hand if project.family == "fpv-tri-blade" else None,
                 "root_fillet_mm": project.root_fillet_mm, "tangent_scale": project.tangent_scale,
+                "root_tangent": project.root_tangent, "tip_tangent": project.tip_tangent,
                 "bolt_count": project.bolt_count}
     if project.loop_spacing_mm:
         from .toroidal import sections
@@ -591,7 +591,7 @@ not change geometry or STEP units.
             metadata["root_fit"] = root_fit(gmsh.model.occ, project, solids)
         return solids
 
-    return _checked_step(path, overwrite, build, expected_solid_count(project), project.span_mm, metadata)
+    return _checked_step(path, overwrite, build, expected_solid_count(project), project.span_mm, metadata, project)
 
 
 def plate_bodies(plate, paired=False):
@@ -614,7 +614,7 @@ def export_swashplate_step(plate, path, *, overwrite=False):
                          len(names), max(plate.outer_mm, plate.height_mm), metadata)
 
 
-def _integrate_bodies(solids, records):
+def _integrate_bodies(solids, records, *, mapped=None):
     """Use adaptive integration for every trimmed body, independent of import order."""
     from .tooling import bounds
     if not records or len(solids) != len(records):
@@ -636,12 +636,14 @@ def _integrate_bodies(solids, records):
         if len(records) > 1 and (error(item) > .05*scale or
                 any(other is not item and error(other) <= error(item)+1.e-6 for other in remaining)):
             raise ValueError("Cannot match the integrated body to its CAD bounds.")
+        if mapped is not None:
+            mapped[item["id"]] = solid
         item["volume_mm3"] = volume
         remaining.remove(item)
     return math.fsum(item["volume_mm3"] for item in records)
 
 
-def _checked_step(path, overwrite, build, count, size_mm, metadata):
+def _checked_step(path, overwrite, build, count, size_mm, metadata, project=None):
     output = Path(path)
     if output.suffix.lower() not in {".step", ".stp"}:
         raise ValueError("Use a .step or .stp filename.")
@@ -666,6 +668,9 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
                 gmsh.write(str(brep))
                 reference = kernel().Shape.importBrep(str(brep))
                 source_volume = _integrate_bodies(reference.Solids(), source_bodies)
+                if metadata.get("loop_check"):
+                    from .tooling import bounds as tight_bounds
+                    source_bounds = source_bodies[0]["bounds_mm"] = tight_bounds(reference)
             gmsh.write(str(staged))
             blend = bool(metadata.get("root_fillet_mm") or metadata.get("shoulder_radius_mm"))
             if blend or adaptive:
@@ -695,18 +700,37 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata):
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, volumes, checked_blend=blend)
             if adaptive:
                 volume = _integrate_bodies(check, bodies)
+                if "loop_openings" in metadata:
+                    bounds = bodies[0]["bounds_mm"] = tight_bounds(check[0])
             if not math.isclose(volume, source_volume, rel_tol=relative, abs_tol=1e-6):
                 raise RuntimeError("STEP readback changed the solid volume.")
             tolerance = max(.0002 if blend else 1e-5, size_mm * 1e-7)
             if any(abs(a - b) > tolerance for a, b in zip(bounds, source_bounds)):
                 raise RuntimeError("STEP readback changed the solid bounds.")
             unmatched = list(bodies)
-            for original in source_bodies:
+            if project is not None:
+                from .components import components
+                labels = components(project)
+            for index,original in enumerate(source_bodies):
                 match = next((body for body in unmatched if math.isclose(body["volume_mm3"], original["volume_mm3"], rel_tol=relative, abs_tol=1e-6)
                               and all(abs(a-b) <= tolerance for a,b in zip(body["bounds_mm"], original["bounds_mm"]))), None)
                 if match is None:
                     raise RuntimeError("STEP readback changed an individual body.")
                 unmatched.remove(match)
+                if project is not None:
+                    match.update(labels[index])
+                    if index == 0 and project.family == "rc-heli-blade":
+                        from .root_quality import root_joints
+                        # Restore the local blade axes in the independent readback model.
+                        occ = gmsh.model.occ
+                        copy = occ.copy([volumes[bodies.index(match)]])
+                        occ.rotate(copy,0,0,0,0,0,1,-math.radians(project.azimuth_deg))
+                        occ.translate(copy,0,-project.root_offset_mm,0)
+                        occ.rotate(copy,0,0,0,1,0,0,-math.radians(project.precone_deg))
+                        pitch_entities(occ,project,copy,-metadata["collective_deg"])
+                        occ.synchronize()
+                        y = effective_stations(project)[1].radius_fraction * project.span_mm
+                        metadata["step_surface"] = root_joints(gmsh.model,copy[0],project,y)
             report = {
                 "schema_version": 1, **metadata,
                 "units": "mm", "coordinate_frame": FRAME,
@@ -764,7 +788,9 @@ does not replace STEP readback or receiving-CAD acceptance.
                 edges.add((len(points)-1,start))
         if not triangles or not edges:
             raise ValueError("Loop tessellation produced no visible geometry.")
-        data = dict(volume_mm3=body.Volume(1.e-8),bounds_mm=box(body),face_count=len(body.Faces()))
+        from .components import components
+        data = dict(volume_mm3=body.Volume(1.e-8),bounds_mm=box(body),face_count=len(body.Faces()),
+                    face_start=0,mesh_faces=len(triangles),**components(project)[0])
         return PreviewMesh(tuple(p.toTuple() for p in points),tuple(sorted(edges)),tuple(triangles),
                            tuple(data["bounds_mm"]),dict(**data,representation="cad_boundary",units="mm",
                            solid_count=1,bodies=[data],loop_openings=openings,geometry_hash=project.geometry_hash(),
@@ -798,14 +824,19 @@ does not replace STEP readback or receiving-CAD acceptance.
             lookup = {int(tag): i for i, tag in enumerate(tags)}
             vertices = tuple(tuple(float(v) for v in coords[i:i + 3])
                              for i in range(0, len(coords), 3))
-            types, _, node_lists = gmsh.model.mesh.getElements(2)
+            from .components import components
             faces = []
-            for element_type, nodes in zip(types, node_lists):
-                _, dim, order, node_count, _, primary_count = gmsh.model.mesh.getElementProperties(element_type)
-                if dim != 2 or order != 1 or primary_count not in (3, 4):
-                    raise RuntimeError("Unexpected CAD preview element type.")
-                faces.extend(tuple(lookup[int(node)] for node in nodes[i:i + primary_count])
-                             for i in range(0, len(nodes), node_count))
+            for solid,record,label in zip(solids,bodies,components(project),strict=True):
+                record.update(label,face_start=len(faces))
+                for _,surface in gmsh.model.getBoundary([solid],oriented=False):
+                    types, _, node_lists = gmsh.model.mesh.getElements(2,surface)
+                    for element_type, nodes in zip(types, node_lists):
+                        _, dim, order, node_count, _, primary_count = gmsh.model.mesh.getElementProperties(element_type)
+                        if dim != 2 or order != 1 or primary_count not in (3, 4):
+                            raise RuntimeError("Unexpected CAD preview element type.")
+                        faces.extend(tuple(lookup[int(node)] for node in nodes[i:i + primary_count])
+                                     for i in range(0, len(nodes), node_count))
+                record["mesh_faces"] = len(faces)-record["face_start"]
             edge_set = set()
             # Draw only CAD boundary curves in wireframe, not triangle seams.
             for _, tag in gmsh.model.getEntities(1):

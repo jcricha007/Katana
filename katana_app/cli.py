@@ -48,6 +48,7 @@ def main(argv=None):
     export=sub.add_parser("export",help="Generate and independently reimport a STEP solid")
     export.add_argument("project",type=Path)
     export.add_argument("--step",required=True,type=Path)
+    export.add_argument("--report",type=Path,help="Write verified export details as a separate JSON file")
     blade_help = "Use one helicopter blade at the local root, retaining collective and omitting hardware"
     export.add_argument("--blade-only", action="store_true", help=blade_help)
     analyze=sub.add_parser("analyze",help="Run preliminary hover BEMT")
@@ -65,6 +66,8 @@ def main(argv=None):
         command = sub.add_parser(name, help=spec["help"])
         command.add_argument("project", type=Path)
         command.add_argument("--output", required=True, type=Path)
+        if name == "assembly":
+            command.add_argument("--part",action="append",help="Component ID, repeat for each part. Defaults to all.")
         if name in BLADE_PACKAGES:
             command.add_argument("--blade-only", action="store_true", help=blade_help)
         if name in TOOL_PACKAGES:
@@ -79,6 +82,12 @@ def main(argv=None):
                                  help="Gap between full-scale profiles, in mm (5-100)")
             command.add_argument("--template-width-mm", type=float, default=210.0,
                                  help="Nominal template sheet width, in mm (50-5000)")
+    motion = sub.add_parser("motion",help="Check rigid slider or three-servo pitch links")
+    motion.add_argument("project",type=Path)
+    motion.add_argument("--inputs",nargs="+",type=float,required=True,help="Slider mm or three servo angles")
+    motion.add_argument("--steps",type=int,default=12)
+    motion.add_argument("--rod-limit",type=float,help="Maximum rod tilt from vertical, in degrees")
+    motion.add_argument("--output",required=True,type=Path)
     worker=sub.add_parser("worker",help=argparse.SUPPRESS)
     worker.add_argument("request",type=Path)
     worker.add_argument("response",type=Path)
@@ -144,6 +153,12 @@ def main(argv=None):
             return 0
         doc=Document.open(args.project)
         project = doc.project.local_blade() if getattr(args, "blade_only", False) else doc.project
+        if args.command=="motion":
+            from .motion import sweep
+            report = sweep(doc.project,args.inputs,args.steps,rod_limit_deg=args.rod_limit)
+            atomic_write(args.output,json_bytes(report),overwrite=False)
+            print(json.dumps(dict(output=str(args.output),samples=len(report["rows"]),first_issue=report["first_issue"])))
+            return 0
         if args.command=="materials":
             from .layup import schedule
             print(json.dumps(schedule(doc.project), indent=2))
@@ -152,8 +167,17 @@ def main(argv=None):
                               "units":"mm","project":doc.project.name},indent=2))
         elif args.command=="export":
             from .geometry import export_step
-            print(json.dumps(export_step(project,args.step,operating_point=doc.operating_point),indent=2))
+            if args.report and (args.report.exists() or args.report.is_symlink()
+                                or args.step.resolve()==args.report.resolve() or not args.report.parent.is_dir()):
+                raise ValueError("Choose a new report file distinct from STEP in an existing directory.")
+            report = export_step(project,args.step,operating_point=doc.operating_point)
+            if args.report:
+                atomic_write(args.report,json_bytes(report),overwrite=False)
+            print(json.dumps(report,indent=2))
         elif args.command=="analyze":
+            from .availability import reason
+            if reason(doc.project,"bemt"):
+                raise ValueError(reason(doc.project,"bemt"))
             from .analysis import solve_hover
             result=solve_hover(doc.project,doc.operating_point).to_dict()
             atomic_write(args.output,json_bytes(result),overwrite=False)
@@ -162,7 +186,7 @@ def main(argv=None):
             from .cfd import export_cfd_bundle
             print(json.dumps(export_cfd_bundle(doc.project,doc.operating_point,args.output),indent=2))
         elif args.command in BUNDLE_EXPORTS:
-            options = None
+            options = getattr(args,"part",None)
             if args.command in TOOL_PACKAGES:
                 from .tooling import initial_options, ToolOptions
                 defaults = initial_options(args.command, doc.project)

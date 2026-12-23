@@ -96,7 +96,7 @@ def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None
         clipped += len(squeezed)
         if diagnostics is not None:
             for j in squeezed:
-                diagnostics.append((r, "both", "", j, "compression", .85*height[j]/total[j]))
+                diagnostics.append((r, "both", "", int(j), "compression", .85*height[j]/total[j]))
         direction = gap/np.maximum(height, np.maximum(total/.85,1.e-9))[:,None]
         for n,(p,h) in enumerate(zip(project.layers, thickness),1):
             if not p.start <= r <= p.end:
@@ -139,8 +139,10 @@ def enclose(rows, name, interval=None):
 
 
 def make_layers(stage, part, options, record, plane, project):
-    if not project.layers or project.loft_mode != "ruled" or project.root_fillet_mm or project.shoulder_radius_mm:
-        raise ValueError("Select a ruled layered blade without fillets.")
+    from .availability import detailed
+    finished = detailed(project)
+    if not project.layers or (finished and record["operation"] != "layer-solids"):
+        raise ValueError("Use ply and core STEP with full-span layers for a detailed blade.")
     normal = record["operation"] == "layer-normal"
     bonded = record["operation"] == "layer-bonded"
     stats = dict(normal_samples=0, fallback_samples=0)
@@ -162,9 +164,27 @@ def make_layers(stage, part, options, record, plane, project):
         a,b = np.interp([ratio, 1-ratio], x, np.arange(mid,-1,-1))
         intervals = {"core": (b,a), "closeout-leading": (a,mid), "closeout-trailing": (0,b)}
     from .layer_audit import audit_sections, materials, table
-    diagnostics,probes = [],[]
-    bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None,
-                                 diagnostics=diagnostics, probes=probes, edge=ratio/2 if bonded else .04)
+    diagnostics,probes,refined = [],[],[]
+    if finished:
+        from .finished_layers import split_layers, probes_for
+        bodies, depth = split_layers(part,project)
+        probes, diagnostics = probes_for(part,project,depth)
+        clipped = 0
+    else:
+        bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None,
+                                     diagnostics=diagnostics, probes=probes, edge=ratio/2 if bonded else .04)
+        # Probe immediately inboard/outboard of drops and through the bore wall.
+        from .finished_layers import probes_for
+        if not project.tip_shape:
+            extra,_ = probes_for(part,project,dict(upper=0., lower=0.))
+            refined.extend(row for row in extra if row[1] == "bore")
+            for ply in project.layers:
+                for r in (ply.start,ply.end):
+                    if 0 < r < 1:
+                        for sign in (-1,1):
+                            rr = r + sign*.015/project.span_mm
+                            if 0 < rr < 1:
+                                refined.append((rr,"drop",(0,rr*project.span_mm,0),(0,0,1)))
     if bonded:
         for label in ("closeout-leading", "closeout-trailing"):
             bodies[label] = bodies["core"]
@@ -178,7 +198,7 @@ def make_layers(stage, part, options, record, plane, project):
     mass = volume = 0.
     reopened = {}
     for name, rows in bodies.items():
-        shape = single(enclose(rows,name,intervals.get(name)).cut(bore),name)
+        shape = rows if finished else single(enclose(rows,name,intervals.get(name)).cut(bore),name)
         body = checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
         reopened[name] = body.transformShape(plane.fG)
         item = record["solids"][name+".step"]
@@ -205,7 +225,12 @@ def make_layers(stage, part, options, record, plane, project):
     table(stage/"material-balance.csv", totals)
     if diagnostics:
         fields = ("span_fraction","side","ply","index_from_trailing_edge","condition","retained_fraction")
+        if finished:
+            fields += ("x_mm","y_mm")
         table(stage/"layer-limits.csv", [dict(zip(fields,row)) for row in diagnostics])
+        retained = [row for row in diagnostics if row[5] != ""]
+        if retained:
+            record["laminate"]["worst_retained"] = dict(zip(fields,min(retained,key=lambda row:row[5])))
     audit = audit_sections(stage, part, reopened, probes)
     record["laminate"].update(materials=totals, sections=audit)
     record["status"] = "Layer study - inspect edge thinning and mass comparison"
@@ -213,6 +238,27 @@ def make_layers(stage, part, options, record, plane, project):
     worst = max(audit["max_overlap_mm"],audit["max_gap_mm"],audit["max_excess_mm"])
     if audit["unresolved"] or worst > audit["review_limit_mm"]:
         record["status"] = "HOLD - inspect layer-sections.csv for stack discrepancies or missed probes"
+    if refined:
+        detail = audit_sections(stage, part, reopened, refined, filename="layer-refined.csv")
+        record["laminate"]["refinement"] = detail
+        if detail["unresolved"] or max(detail["max_overlap_mm"],detail["max_gap_mm"],detail["max_excess_mm"]) > audit["review_limit_mm"]:
+            record["status"] = "HOLD - inspect layer-refined.csv near bores and drops"
+    if finished:
+        from .finished_layers import volume_check
+        stack = record["laminate"]
+        stack.update(method="Finished STEP, local Z offsets, outside in, upper first. "
+                     "Thin regions terminate at the envelope. Inspect the edge treatment.",
+                     terminated_samples=len(diagnostics), depth_mm=depth)
+        record["status"] = ("HOLD - inspect edge termination and remaining thickness"
+                            if diagnostics and not record["status"].startswith("HOLD") else record["status"])
+        try:
+            check = volume_check(part,reopened)
+            stack["intersections"] = check
+            if max(check[key] for key in ("overlap_mm3","excess_mm3","missing_mm3")) > check["review_limit_mm3"]:
+                record["status"] = "HOLD - finished ply volume discrepancy"
+        except (ValueError,RuntimeError) as exc:
+            stack["intersection_error"] = str(exc)
+            record["status"] = "HOLD - unresolved volume intersection"
     if normal:
         record["laminate"].update(method="Local outer normal projection, capped at twice nominal depth. "
                                    "15% depth reserved for core. No drape or fit certification.")

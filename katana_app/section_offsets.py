@@ -40,7 +40,7 @@ def offsets(surface, inward, amounts, evidence, diagnostics=None, radius=None, s
         evidence["fallback_samples"] += int((~good).sum())
         if diagnostics is not None:
             for j in np.flatnonzero(~good[::-1]):
-                diagnostics.append((radius, side, ply, j, "normal fallback", ""))
+                diagnostics.append((radius, side, ply, int(j), "normal fallback", ""))
         du,dv = curve(t,1).T
         delta = np.where(good, depth-previous, amount/np.clip(du/np.maximum(np.hypot(du,dv),1.e-12),.5,1.))
         previous += delta

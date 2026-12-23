@@ -21,6 +21,7 @@ class ModelViewport(tk.Canvas):
         self.vertices = []
         self.edges = []
         self._paths = []
+        self._dense = None
         self.faces = []
         self.yaw, self.pitch = self.VIEWS["Isometric"]
         self.zoom = 1.0
@@ -113,6 +114,13 @@ class ModelViewport(tk.Canvas):
             else:
                 self._paths.append([a, b])
         self.faces = list(faces)
+        self._dense = None
+        if len(vertices) > 6000:
+            try:
+                from .display_mesh import DisplayMesh
+                self._dense = DisplayMesh(self.vertices, self.edges, self.faces)
+            except ImportError:
+                pass  # The minimal, non-CAD installation only requires Pillow.
         if fit:
             self.fit()
         else:
@@ -207,12 +215,15 @@ class ModelViewport(tk.Canvas):
         cy, sy, cp, sp = math.cos(self.yaw), math.sin(self.yaw), math.cos(self.pitch), math.sin(self.pitch)
         projected = []
         cx, cy0, cz = self.center
-        for vx, vy, vz in self.vertices:
-            x, y, z = vx - cx, vy - cy0, vz - cz
-            u, depth = x * cy - y * sy, x * sy + y * cy
-            v, depth = z * cp - depth * sp, z * sp + depth * cp
-            projected.append((width / 2 + self.pan_x + (u - self._fit_offset[0]) * scale,
-                              height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth * scale))
+        if self._dense is not None:
+            projected = self._dense.project(self, width, height, scale, interactive)
+        else:
+            for vx, vy, vz in self.vertices:
+                x, y, z = vx - cx, vy - cy0, vz - cz
+                u, depth = x * cy - y * sy, x * sy + y * cy
+                v, depth = z * cp - depth * sp, z * sp + depth * cp
+                projected.append((width / 2 + self.pan_x + (u - self._fit_offset[0]) * scale,
+                                  height / 2 + self.pan_y - (v - self._fit_offset[1]) * scale, depth * scale))
         p = palette_for(self)
         step = self._scale_step(scale)
         grid = []
@@ -251,10 +262,16 @@ class ModelViewport(tk.Canvas):
         # Limit image allocation to the visible part of the model.
         if width < 2 or height < 2:
             return
-        left = max(0, math.floor(min(q[0] for q in points))-3)
-        top = max(0, math.floor(min(q[1] for q in points))-3)
-        w = min(width, math.ceil(max(q[0] for q in points))+3)-left
-        h = min(height, math.ceil(max(q[1] for q in points))+3)-top
+        if self._dense is None:
+            x0, y0, x1, y1 = (min(q[0] for q in points), min(q[1] for q in points),
+                              max(q[0] for q in points), max(q[1] for q in points))
+        else:
+            x0, y0 = points[:, :2].min(axis=0)
+            x1, y1 = points[:, :2].max(axis=0)
+        left = max(0, math.floor(x0)-3)
+        top = max(0, math.floor(y0)-3)
+        w = min(width, math.ceil(x1)+3)-left
+        h = min(height, math.ceil(y1)+3)-top
         if w <= 0 or h <= 0:
             return
         self._can_translate = (not grid and left > 0 and top > 0
@@ -268,6 +285,16 @@ class ModelViewport(tk.Canvas):
             pen.line(((round(x0)-left)*factor, (round(y0)-top)*factor,
                       (round(x1)-left)*factor, (round(y1)-top)*factor),
                      fill=p["grid"], width=factor)
+        if self._dense is not None:
+            self._dense.draw(self, pen, points, left, top, factor, p, interactive)
+        else:
+            self._polygons(pen, points, left, top, factor, p)
+        if factor > 1:
+            image = image.resize((w,h), Image.Resampling.LANCZOS)
+        self._image = ImageTk.PhotoImage(image, master=self)
+        self.create_image(left, top, anchor="nw", image=self._image, tags=("model",))
+
+    def _polygons(self, pen, points, left, top, factor, p):
         xy = [((x-left)*factor, (y-top)*factor) for x,y,_ in points]
         mode = self.mode.get()
         if mode != "Wireframe":
@@ -289,10 +316,6 @@ class ModelViewport(tk.Canvas):
             wire = ImageColor.getrgb(p["wire"])
             for path in self._paths:
                 pen.line([xy[i] for i in path], fill=wire, width=factor)
-        if factor > 1:
-            image = image.resize((w,h), Image.Resampling.LANCZOS)
-        self._image = ImageTk.PhotoImage(image, master=self)
-        self.create_image(left, top, anchor="nw", image=self._image, tags=("model",))
 
     @staticmethod
     def _basis(cy, sy, cp, sp):

@@ -1,5 +1,9 @@
 # Editable workflow examples
 
+Use the 0.7 workbench launcher for all 14 designs. The files retain their original schemas. Edit a sample and save a copy in schema 26. Older applications cannot open that copy. Keep the original for use on earlier builds.
+
+Try **View → Inspect components and sections** on the two-blade cyclic head. Select Blade grip 1 and Retention pin 1, isolate them and export their named STEP. Use **View → Linkage motion** for a separate signed-travel sweep. Open the three-loop example to compare the two arm profiles or export its 3 mm arm sections. On the layered swept example, create a normal thickness study and choose **View → Review latest mold or layer study**. Inspect the first row for the thinnest retained sample.
+
 - [tail-rotor.katana](tail-rotor.katana) pairs two 95 mm blades with a collective slider and one stationary input. The full assembly exports 13 solids.
 - [eight-blade-tail-rotor.katana](eight-blade-tail-rotor.katana) has eight blades at 45° spacing, a −22.5° pickup phase and 37 solids.
 
