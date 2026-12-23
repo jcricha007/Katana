@@ -34,3 +34,17 @@ Before manufacturing, design the spindle assembly sequence and retention, specif
 ## Original sample findings
 
 The two-blade tail and cyclic commands above each flagged 48 of 60 poses with nonzero interference above the threshold. The tail blade and fixed pin reached 0.227 mm³ overlap. The rotating plate and mast reached 4.411 mm³. The cyclic guide and scissor pivots also need review. At 1 mm slider amplitude with four azimuths the eight-blade tail flagged 16 of 20 poses, including a 3.579 mm³ blade and fork overlap. The original examples remain unchanged so the results can be reproduced.
+
+## Bushed grips and continuous pair checks
+
+Open any design under `samples/bushed`. Set the hardware stop angle to 2–45 degrees on a travel-fit head. Zero retains the original hardware. Each station has a journal sleeve, a thrust stop with paired fixed dogs, a rotating grip dog, an extended pin and a separate hex keeper. The stop setting is measured from neutral in either direction. The report lists the nominal fits, land, thrust and dog engagement, and subtracts one tolerance on each mating face. Stop margin also accounts for larger dogs.
+
+In **View → Linkage motion** select **Continuous pair**, choose two component IDs and enter the allowed variation per face. For the tail sample run
+
+```
+python -m katana_app motion samples/bushed/tail-rotor.katana --inputs 1 --steps 12 --solids --pair spindle-stop-1 journal-bushing-1 --surface-tolerance-mm 0.01 --output tail-check.json
+```
+
+Inspect `spindle_fit`, the sampled solid results and `continuous` separately. The last check joins adjacent solved poses by relative rigid screw motion. It covers the signed input grid and the azimuth wrap. A speed bound over the moving solid's box bounds possible distance loss. If the endpoints leave insufficient margin, the checker bisects and measures the CAD gap again. Exhausted budgets, missing endpoints and contact put the pair on HOLD. Only this pair and these interpolated paths are covered. Re-solve a finer grid for strong linkage nonlinearities.
+
+At 12 azimuths and 0.010 mm per face the stop and sleeve cleared 108 intervals each for the tail, two-blade cyclic and eight-blade tail samples. The last bound was 0.02077 mm against 0.020 mm required. Check clocking, actual bearing fits, locking, threads, mounting sequence, wear and loads independently. This is a dimensional study.

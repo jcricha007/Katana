@@ -171,7 +171,7 @@ def wireframes(study):
     return result
 
 
-def check_solids(project,report, *, preview=False):
+def check_solids(project,report, *, preview=False,pair=None,tolerance=0.):
     """Annotate the same signed poses as the rod study without editing the project."""
     study = ContactStudy(assembly(project))
     baseline = None
@@ -221,11 +221,17 @@ def check_solids(project,report, *, preview=False):
         new_contact_poses=sum(bool(r.get("new_contacts")) for r in report["rows"]),
         deflection_mm=DEFLECTION_MM,angular_deflection_rad=ANGLE_RAD,
         triangles=sum(m.data.GetNumberOfCells() for m in study.meshes.values()))
+    if pair is not None:
+        from .continuous_motion import inspect
+        report["continuous"] = inspect(project,report["rows"],study.meshes,pair,2*tolerance)
     if preview:
         report["_wireframes"] = wireframes(study)
     report["first_solid_contact"] = first
     flagged = next((r for r in report["rows"] if r["status"]!="closed" or
                     r.get("solid_status") in ("unresolved","guide limit") or r.get("new_contacts") or r.get("interferences")),None)
+    if flagged is None and report.get("continuous",{}).get("status")=="HOLD":
+        index = next((it["start_row"] for it in report["continuous"]["intervals"] if it["status"]!="clear"),0)
+        flagged = report["rows"][index]
     report["first_issue"] = flagged
     note = ""
     if is_tail(project):

@@ -191,6 +191,21 @@ def motion_view(app):
     rod_limit = tk.StringVar(window,"")
     ttk.Label(form,text="Rod limit (deg)").pack(side="left")
     ttk.Entry(form,textvariable=rod_limit,width=6).pack(side="left",padx=5)
+    from .components import components
+    pair_form = ttk.Frame(window)
+    pair_form.pack(fill="x",padx=12)
+    ids = [entry["id"] for entry in components(project)]
+    enabled = tk.BooleanVar(window,False)
+    ttk.Checkbutton(pair_form,text="Continuous pair",variable=enabled).pack(side="left")
+    defaults = ("spindle-stop-1","journal-bushing-1") if project.hardware.stop_deg else ("blade-1","retention-pin-1")
+    pair = [tk.StringVar(window,key) for key in defaults]
+    for var in pair:
+        ttk.Combobox(pair_form,state="readonly",width=27,values=ids,textvariable=var).pack(side="left",padx=4)
+    tolerance = tk.StringVar(window,"0")
+    ttk.Label(pair_form,text="Per face (mm)").pack(side="left")
+    ttk.Entry(pair_form,textvariable=tolerance,width=7).pack(side="left",padx=5)
+    fit_message = tk.StringVar(window)
+    ttk.Label(window,textvariable=fit_message,wraplength=970).pack(anchor="w",padx=12)
     message = tk.StringVar(window)
     ttk.Label(window,textvariable=message,wraplength=860).pack(anchor="w",padx=14,pady=4)
     view = ModelViewport(window,width=560,height=185)
@@ -201,7 +216,7 @@ def motion_view(app):
     active = None
     frames = {}
     data = {}
-    window.geometry("1040x730")
+    window.geometry("1060x795")
     controls = ttk.Frame(window)
     controls.pack(fill="x",padx=12,pady=4)
     contact = ttk.Combobox(controls,state="readonly",width=74)
@@ -275,6 +290,19 @@ def motion_view(app):
         else:
             summary = "Review flagged poses. " if first else "All sampled rod poses closed. "
         message.set(summary+data["scope"])
+        labels = []
+        fit = data.get("spindle_fit")
+        if fit:
+            margin = fit["minimum_margin_deg"]
+            pitch = f"{margin:+.3f} deg" if margin is not None else "unresolved"
+            gap = min(fit["lower_gaps_mm"].values())
+            labels.append(f"Spindle {fit['status']}    Stop margin {pitch}    Worst fit gap {gap:.4f} mm")
+        path = data.get("continuous")
+        if path:
+            labels.append(f"Relative screw paths   {path['status']}    {path['breaches']} below limit    "
+                          f"{path['unresolved']} unresolved    {path['queries']} CAD distances. "
+                          "Save JSON for interval bounds.")
+        fit_message.set("    /    ".join(labels))
         for i,row in enumerate(data["rows"]):
             def fmt(key):
                 return f"{row[key]:.4g}" if key in row else ""
@@ -289,6 +317,7 @@ def motion_view(app):
     def clear():
         table.delete(*table.get_children())
         data.clear()
+        fit_message.set("")
         frames.clear()
         contact.configure(values=())
         contact.set("")
@@ -328,7 +357,10 @@ def motion_view(app):
         clear()
         try:
             cap = float(rod_limit.get()) if rod_limit.get().strip() else None
-            args = dict(commands=[float(v.get()) for v in values],rod_limit_deg=cap,steps=12)
+            args = dict(commands=[float(v.get()) for v in values],rod_limit_deg=cap,steps=12,
+                        surface_tolerance_mm=float(tolerance.get()))
+            if solids and enabled.get():
+                args["pair"] = [var.get() for var in pair]
             if solids:
                 active = job_id = jobs.submit("motion-check",project,options=args)
                 check.configure(text="Cancel solid check")
@@ -356,7 +388,7 @@ def motion_view(app):
             cancel()
             clear()
             message.set("Inputs changed. Sweep again to update the diagram and report.")
-    for var in [*values,rod_limit]:
+    for var in [*values,rod_limit,enabled,*pair,tolerance]:
         var.trace_add("write",invalidate)
     run()
     return window

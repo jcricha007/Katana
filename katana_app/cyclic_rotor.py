@@ -35,7 +35,8 @@ def layout(project, collective=0):
     bearing = .82 * radius
     pin_at = project.root_offset_mm + project.root_bore_offset_mm
     pin_radius = project.bore_diameter_mm/2
-    parts = [Part(name, group="Pitch drive") for name in NAMES]
+    from .hardware import spindle_names
+    parts = [Part(name, group="Pitch drive") for name in spindle_names(project)]
     yoke = parts[0]
     yoke.solids.append(Sleeve(-half, half, hub, h.shaft_bore_mm/2))
     # Recessed cheek fasteners and a raised shoulder around the mast.
@@ -66,13 +67,16 @@ def layout(project, collective=0):
             return Cylinder(point(0, pin_at, z0), point(0, pin_at, z1), size)
 
         # A short shoulder, exposed shaft and blind socket inside the sleeve.
-        yoke.solids.extend([spindle(.4*hub, hub+1.25, bearing*.87),
-                            spindle(hub+1, hub+13, shaft)])
+        yoke.solids.append(spindle(.4*hub, hub+1.25, bearing*.87))
+        if h.stop_deg:
+            from .spindle_service import install
+            install(project,index,collective,yoke,grip,pin,parts)
+        else:
+            yoke.solids.append(spindle(hub+1, hub+13, shaft))
+            grip.cuts.append(spindle(hub+1.6, hub+13.3, shaft+.12))
         grip.solids.extend([spindle(hub+2, hub+16, bearing),
                             spindle(hub+2, hub+4, bearing*1.12),
                             spindle(hub+5, hub+6, bearing*1.07)])
-        grip.cuts.append(spindle(hub+1.6, hub+13.3, shaft+.12))
-
         # Flare into two fork plates with a round end concentric with the pin.
         neck, flare = hub+7, hub+16
         back = project.root_offset_mm - .5

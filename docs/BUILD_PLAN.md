@@ -15,7 +15,7 @@ The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The re
 | E · Molds | Independent pull, gap and mesh diagnostics. Finished-surface split accepts the detailed C2 example. | Resolve the detailed blade chord error and design positive axial release allowance. Keep held cases visible. |
 | F · Layers | Section charts, extra drop and bore probes, independent line checks and full-span detailed ply partitions with 3D checks. | Correct the confirmed edge gap. Add detailed partial plies, bonded closeouts and normal offsets on trimmed surfaces. |
 | G · Propellers | Rounded asymmetric arm thickness distribution, hub fillets and full-depth passage check. | Extend clearance measurements through the closing bend when a design needs a local width there. |
-| H · [Motion](MOVING_ASSEMBLY.md) | Optional articulated tail and cyclic hardware cleared the original sampled commands. Original fixed hardware retains the interference examples. | Verify unsampled poses, joint ranges, tolerance stacks and retention details. The extended commands still expose limits. |
+| H · [Motion](MOVING_ASSEMBLY.md) | Optional articulated tail and cyclic hardware cleared the original sampled commands. Original fixed hardware retains the interference examples. | Bushed grips add mechanical stops, a keeper, fit margins and continuous CAD bounds for one selected pair. Verify actual linkage trajectories, locking and loaded bearing fits separately. |
 | I · Inspection and handoff | Isolate, section and export named parts. Reopened a single blade, grip and pin, and the complete cyclic assembly. | Verify recipient transformations in the consuming CAD application. |
 
 ## December 22, 2026 review
