@@ -23,11 +23,16 @@ BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
 STEP_KINDS = {"step", "plate-step"}
 KINDS = {"preview","bemt","reference"} | STEP_KINDS | BUNDLE_KINDS
 
+KINDS.add("verify-mold")
+
 
 def perform(request):
     """Execute a single immutable request in a CLI or a fresh worker process."""
     if not isinstance(request,dict) or request.get("kind") not in KINDS:
         raise ValueError("Unknown Katana job type.")
+    if request["kind"]=="verify-mold":
+        from .mold_return import inputs, verify
+        return verify(**inputs(request.get("options")))
     project=Project.from_dict(request["project"])
     operating=OperatingPoint(**request["operating_point"])
     kind=request["kind"]
@@ -91,6 +96,8 @@ class BackgroundJobs:
             raise RuntimeError("A job is already running. Wait or cancel it first.")
         if kind not in KINDS:
             raise ValueError("Unknown job type.")
+        if kind=="verify-mold" and (output is not None or overwrite):
+            raise ValueError("Save the mold report after inspection.")
         if not isinstance(project,Project):
             raise ValueError("Job needs an accepted Katana project.")
         operating=operating_point if operating_point is not None else OperatingPoint()

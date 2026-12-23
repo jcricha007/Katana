@@ -87,7 +87,11 @@ def make_study(stage, part, options, record, plane, project):
     lo = min(z, box[2])-options.wall_mm
     hi = max(Z, box[5])+options.wall_mm
     block = cq.Solid.makeBox(X-x+2*f, Y-y+2*f, hi-lo, (x-f,y-f,lo))
-    axes = [(*point, drill) for point in pins] + [(0,project.root_bore_offset_mm,project.bore_diameter_mm/2)]
+    core_fit = options.core_fit_mm if exact else 0.
+    if core_fit and (not allowance_mm or core_fit/2 > options.tolerance_mm):
+        raise ValueError("Core guide clearance needs a relieved master and must fit the radial tolerance.")
+    # Enlarge the tooling guides only. Keep the core and blade hole at design diameter.
+    axes = [(*point, drill) for point in pins] + [(0,project.root_bore_offset_mm,(project.bore_diameter_mm+core_fit)/2)]
     holes = [cq.Solid.makeCylinder(r, hi-lo+2, (a,b,lo-1)) for a,b,r in axes]
     stock = single(block.cut(*holes), "Drilled stock")
     cavity = single(stock.cut(master), "Cavity")
@@ -149,6 +153,7 @@ def make_study(stage, part, options, record, plane, project):
         record["mold"].update(chord_relief_mm=options.relief_mm, height_factor=1.0018,
                               missed_volume_mm3=lost, method="Projected edge rails with local cap relief")
     if exact:
+        record["mold"]["core_guide_clearance_mm"] = core_fit
         record["mold"].update(method="Direct subtraction of reopened finished blade, nominal fit",
                              missed_volume_mm3=0., split_offset_mm=0.)
     if allowance_mm:
@@ -228,6 +233,7 @@ def summary(record):
         if "chord_relief_mm" in mold:
             lines.append(f"Total chord relief {mold['chord_relief_mm']:.4f} mm.")
         else:
+            lines.append(f"Core guide clearance {mold.get('core_guide_clearance_mm',0.):.4f} mm diametral.")
             lines.append(f"Cavity allowance {mold.get('cavity_allowance_mm',0.):.4f} mm per side.")
         lines.append(f"Requested axial separation {mold['requested_axial_gap_mm']:.4f} mm.")
     for check in mold.get("reverse_pulls",[]):

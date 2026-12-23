@@ -27,6 +27,12 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description="Katana blade design workbench")
     parser.add_argument("--version",action="version",version=__version__)
     sub=parser.add_subparsers(dest="command")
+    received = sub.add_parser("verify-mold",help="Measure returned finished-mold STEP parts against a study")
+    received.add_argument("source",type=Path,help="Original mold-exact study")
+    received.add_argument("returned",type=Path,help="Folder containing returned lower, upper and core STEP files")
+    received.add_argument("--surface-mm",type=float,required=True,help="Maximum machining variation per face in mm")
+    received.add_argument("--exchange-mm",type=float,default=.001,help="Allowed STEP dimensional drift in mm")
+    received.add_argument("--output",type=Path,required=True,help="New JSON report")
     verify = sub.add_parser("verify-release", help="Verify a manufacturing review folder")
     verify.add_argument("folder", type=Path)
     verify.add_argument("--allow-legacy", action="store_true",
@@ -93,6 +99,14 @@ def main(argv=None):
     worker.add_argument("response",type=Path)
     args=parser.parse_args(argv)
     try:
+        if args.command == "verify-mold":
+            from .mold_return import verify as verify_mold
+            if args.output.exists() or args.output.is_symlink():
+                raise FileExistsError("Choose a new report filename.")
+            report = verify_mold(args.source,args.returned,args.surface_mm,args.exchange_mm)
+            atomic_write(args.output,json_bytes(report),overwrite=False)
+            print(json.dumps(dict(output=str(args.output),status=report["status"],flags=report["flags"])))
+            return 2 if report["flags"] else 0
         if args.command == "verify-release":
             from .release import verify_release
             print(json.dumps(verify_release(args.folder, allow_legacy=args.allow_legacy),indent=2))
