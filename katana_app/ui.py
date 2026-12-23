@@ -85,7 +85,7 @@ class ToolDialog(ManufacturingOptionsDialog):
         if kind in ("layer-solids", "layer-normal"):
             self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
         if kind == "mold-exact":
-            self.note = "Cut the reopened blade directly. No cavity allowance. A nominal contact stays on HOLD."
+            self.note = "Cavity allowance changes the cutting master. Minimum axial separation checks the resulting fit. Zero allowance uses the finished blade."
         if kind in ("mold-study", "mold-fit", "mold-sweep"):
             self.note = "Study only. STEP halves may have undercuts. Check READ-ME-FIRST.txt and the pull report."
         super().__init__(parent, units, options or ToolOptions())
