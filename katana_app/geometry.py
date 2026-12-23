@@ -375,9 +375,9 @@ def _round_shoulders(gmsh, project, blade, sections, extent):
         slope = side*(extreme(next_row)[0]-x)/dy
         if slope > 1.e-8:
             raise ValueError("Shoulder rounds need an outward flaring or straight root.")
-        if project.shoulder_style == "quintic":
+        if project.shoulder_style in ("quintic","septic"):
             from .shoulder import make_cutter
-            cutter = make_cutter(occ, x, side, slope, radius, extent)
+            cutter = make_cutter(occ, x, side, slope, radius, extent,project.shoulder_style)
         else:
             norm = math.hypot(1, slope)
             # Clear exact tangencies by 0.1 micron so both cutters intersect the
@@ -731,6 +731,10 @@ def _checked_step(path, overwrite, build, count, size_mm, metadata, project=None
                         occ.synchronize()
                         y = effective_stations(project)[1].radius_fraction * project.span_mm
                         metadata["step_surface"] = root_joints(gmsh.model,copy[0],project,y)
+                        if project.tip_shape:
+                            from .tip_quality import compare
+                            metadata["tip_comparison"] = compare(metadata["root_surface"]["tip_skin"],
+                                                                 metadata["step_surface"]["tip_skin"])
             report = {
                 "schema_version": 1, **metadata,
                 "units": "mm", "coordinate_frame": FRAME,

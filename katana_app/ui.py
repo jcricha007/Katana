@@ -759,6 +759,14 @@ class KatanaWindow(ttk.Frame):
             if "verified_passage_mm" in stats["loop_openings"]:
                 gap = stats["loop_openings"]["verified_passage_mm"]
                 lines.append(f"Verified full-depth passage {self._display(gap,True)} {units}")
+        tip = stats.get("tip_comparison")
+        if tip:
+            peak = tip["worst"]["peak_per_mm"]
+            curvature = (peak["peak_per_mm"]*(25.4 if units=="in" else 1)) if peak else None
+            lines.append(f"Tip transfer {tip['status']}    {tip['matched']} matched    {tip['unresolved']} unresolved"
+                         + (f"    Peak curvature {curvature:.4g}/{units}" if peak else ""))
+            if tip["flags"]:
+                lines.append("Inspect tip    "+", ".join(tip["flags"]))
         root = stats.get("root_surface", {})
         for key, label in (("root_strip","Root strip"), ("bore_rim","Bore rim")):
             joint = root.get(key)

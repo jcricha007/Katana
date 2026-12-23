@@ -290,8 +290,8 @@ class Project:
         finite(self.loop_blend_mm, "Loop hub fillet", 0, 2)
         finite(self.root_fillet_mm, "Root fillet", 0, 20)
         finite(self.shoulder_radius_mm, "Shoulder radius", 0, 100)
-        if self.shoulder_style not in ("circular", "quintic"):
-            raise ValueError("Select circular or quintic shoulders.")
+        if self.shoulder_style not in ("circular", "quintic", "septic"):
+            raise ValueError("Select circular, quintic or septic shoulders.")
         if self.shoulder_radius_mm:
             if self.family != "rc-heli-blade":
                 raise ValueError("Shoulder rounds require helicopter blades.")
