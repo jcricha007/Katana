@@ -15,7 +15,7 @@ The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The re
 | E · Molds | Independent pull, gap and mesh diagnostics. Finished-surface split accepts the detailed C2 example. | Resolve the detailed blade chord error and design positive axial release allowance. Keep held cases visible. |
 | F · Layers | Section charts, extra drop and bore probes, independent line checks and full-span detailed ply partitions with 3D checks. | Correct the confirmed edge gap. Add detailed partial plies, bonded closeouts and normal offsets on trimmed surfaces. |
 | G · Propellers | Rounded asymmetric arm thickness distribution, hub fillets and full-depth passage check. | Extend clearance measurements through the closing bend when a design needs a local width there. |
-| H · Motion | Signed travel on fixed-length tail and three-servo pitch links with rod limits and sampled shaft checks. | Add solid travel checks for housings, joints, guides, horns, grips and blades. |
+| H · [Motion](MOVING_ASSEMBLY.md) | Reopened STEP checks on 13-, 37- and 48-part rotors. The desktop shows the selected pair, sampled contact location and overlap volume. | Review fixed tail pins, fork clearance, cyclic mast, guide and scissor pivots. Verify joint travel and clearances between sampled poses. |
 | I · Inspection and handoff | Isolate, section and export named parts. Reopened a single blade, grip and pin, and the complete cyclic assembly. | Verify recipient transformations in the consuming CAD application. |
 
 ## December 22, 2026 review
