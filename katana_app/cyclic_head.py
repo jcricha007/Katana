@@ -176,7 +176,13 @@ def _servo(case, arm, p, angle, eye_z, front, deck):
     arm.cuts.extend([shaft(x, 3.4, 9.6, 2), shaft(x*.48, 4, 9, 1.05)])
 
 
-def servos(part, p, low):
+GUIDE_TOP_MM = 5.
+GUIDE_FLOOR_MM = -11.
+GUIDE_HALF_DEPTH_MM = 3.
+GUIDE_BEVEL_MM = .65
+
+
+def servos(part, p, low, *, travel=False):
     """Stationary deck with three outriggers and a boxed anti-rotation fork."""
     base = part("Control base and anti-rotation guide", "Servo bank")
     eye_z, front, deck = _mount(p, low)
@@ -204,8 +210,12 @@ def servos(part, p, low):
             case.cuts.append(bore)
 
     stop, radius = p.servo_phase_deg + 180, outer + 5
-    gap = 3 + p.guide_gap_mm
+    gap = 3 + p.guide_gap_mm + (.65 if travel else 0.)
+    # The articulated guide is open at the scissor end. The ball center
+    # must remain between the two rails throughout the commanded travel.
     for side in (-1, 1):
-        base.solids.append(_pad(stop, side*(gap+1.5), radius, deck-1, low+5, 3, 6, .65))
-    for level in (deck+4, low-11, low+4):
+        base.solids.append(_pad(stop, side*(gap+1.5), radius, deck-1, low+GUIDE_TOP_MM,
+                                3, 2*GUIDE_HALF_DEPTH_MM, GUIDE_BEVEL_MM))
+    levels = (deck+4,low+GUIDE_FLOOR_MM) if travel else (deck+4,low+GUIDE_FLOOR_MM,low+4)
+    for level in levels:
         base.solids.append(Case(radial(stop, radius, level), stop, (2*gap+4, 4, 1.6)))

@@ -49,6 +49,8 @@ Choose **View → Linkage motion** with the two-blade cyclic head or a mounted t
 
 The solver uses a zero-collective reference. Each horn tip rotates around its blade axis and the rods retain their neutral lengths. The study bounds pitch to ±45 degrees and plate tilt to 30 degrees. These are numerical study limits. The quick gap covers rod shafts and mast. **Check moving solids** adds the reopened assembly, including joints, guides, housings, grips and blades. Select a pair to view the contact witness. See [moving assembly checks](MOVING_ASSEMBLY.md) for CLI examples and assumptions. The saved project stays unchanged.
 
+For an A/B comparison, open a copy of a tail or cyclic rotor and select **Hardware → Use articulated travel hardware**, apply, then run **Check moving solids**. The [three travel examples](../samples/travel) are already configured. Old files retain their original hardware. The separate tail grips increase the exported part count by one per blade. Detaching the control assembly clears the option.
+
 ## Command examples
 
 Run these from the checkout with the tooling environment active. Choose unused output paths. The separate report file remains machine-readable even when the native STEP writer prints transfer logs.

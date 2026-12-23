@@ -74,6 +74,22 @@ def scissors(project, poses, rotor, plate):
         poses["knee-pivot"+suffix] = poses["upper-scissor"+suffix]
 
 
+def guide_capture(project,poses):
+    """Signed center margin to the flat guide faces, including their open end."""
+    import numpy as np
+    from .cyclic_head import GUIDE_TOP_MM, GUIDE_FLOOR_MM, GUIDE_HALF_DEPTH_MM, GUIDE_BEVEL_MM
+    p = project.swashplate.plate
+    phi = p.servo_phase_deg+180.
+    low = -project.swashplate.drop_mm-p.spacing_mm/2
+    center = radial(phi,p.outer_mm/2+5,low)
+    delta = point(poses["stationary-plate-and-control-balls"],center)-center
+    dr = float(delta@np.asarray(radial(phi,1,0)))
+    dx = float(delta@np.asarray(radial(phi,0,0,1)))
+    dz = float(delta[2])
+    return min(GUIDE_TOP_MM-dz, dz-GUIDE_FLOOR_MM-.8-3.,
+               GUIDE_HALF_DEPTH_MM-GUIDE_BEVEL_MM-abs(dr),p.guide_gap_mm+.65-abs(dx))
+
+
 def transforms(project,row):
     """Map every named body explicitly. Missing and extra IDs fail the study."""
     import numpy as np
@@ -87,6 +103,8 @@ def transforms(project,row):
     if tail:
         poses = {"tail-shaft":rotor,"hub-and-forks":rotor,"rotating-slider":slide@rotor,
                  "slider-bearing":slide,"stationary-control-collar":slide}
+        if project.hardware.travel_fit:
+            poses["spindle-yoke"] = poses.pop("hub-and-forks")
         high = p.height_mm/2+3-drop
     else:
         r,t,_ = _control(p,drop,row["inputs"])
@@ -117,8 +135,9 @@ def transforms(project,row):
         axis = radial(angle,math.cos(cone),math.sin(cone))
         blade = rotor@rigid(turn(axis,pitch),pivot)
         poses[f"blade-{i}"] = poses[f"{prefix}pitch-horn-{i}"] = blade
-        poses[f"retention-pin-{i}"] = rotor if tail else blade
-        if not tail:
+        fixed_fork = tail and not project.hardware.travel_fit
+        poses[f"retention-pin-{i}"] = rotor if fixed_fork else blade
+        if not fixed_fork:
             poses[f"blade-grip-{i}"] = blade
     for rod in row["rods"]:
         kind,idx = rod["name"].lower().split()

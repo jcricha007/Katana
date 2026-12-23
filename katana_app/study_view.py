@@ -253,6 +253,8 @@ def motion_view(app):
                     pos = list(point)
                     pos[axis] += sign*2
                     nodes.append(pos)
+            if "guide_margin_mm" in item:
+                note += f"   Guide margin {item['guide_margin_mm']:.3f} mm"
             note += "   Witness (mm)   "+", ".join(f"{v:.3f}" for v in point)
         elif "closest_pair" in item:
             note += "   Closest rods or mast   "+" / ".join(item["closest_pair"])

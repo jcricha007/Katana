@@ -100,8 +100,8 @@ def expected_solid_count(project):
     if not project.swashplate:
         return blades_and_hub
     if has_spindle_grips(project):
-        from .cyclic_rotor import NAMES
-        blades_and_hub = project.blade_count + len(NAMES)
+        from .hardware import spindle_names
+        blades_and_hub = project.blade_count + len(spindle_names(project))
     return blades_and_hub + len(plate_bodies(project.swashplate.plate, paired=True))
 
 
@@ -565,8 +565,8 @@ not change geometry or STEP units.
               "detached helicopter blades; hub/grips not included" if project.family == "rc-heli-blade"
               else "fused propeller and hub")
     if has_spindle_grips(project):
-        from .cyclic_rotor import NAMES
-        layout = "blades, " + ", ".join(NAMES)
+        from .hardware import spindle_names
+        layout = "blades, " + ", ".join(spindle_names(project))
     if project.swashplate:
         layout += ", " + ", ".join(plate_bodies(project.swashplate.plate, paired=True))
     collective = collective_angle(operating_point)

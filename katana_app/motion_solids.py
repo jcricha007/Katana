@@ -4,7 +4,8 @@ from pathlib import Path
 import tempfile
 import math
 
-from .motion_pose import point, transforms
+from .motion_pose import point, transforms, guide_capture
+from .tail_rotor import is_tail
 
 DEFLECTION_MM = .025
 ANGLE_RAD = .15
@@ -180,7 +181,10 @@ def check_solids(project,report, *, preview=False):
         if "clearance_mm" not in row:
             continue
         try:
-            contacts = study.contacts(transforms(project,row))
+            poses = transforms(project,row)
+            if project.hardware.travel_fit and not is_tail(project):
+                row["guide_margin_mm"] = guide_capture(project,poses)
+            contacts = study.contacts(poses)
         except (RuntimeError,ValueError) as exc:
             row.update(solid_status="unresolved",solid_error=str(exc))
             unresolved += 1
@@ -201,10 +205,15 @@ def check_solids(project,report, *, preview=False):
         clashes = sum(c["interference"] for c in contacts)
         row.update(solid_status="interference" if clashes else "new contact" if introduced else "mating" if contacts else "clear",
                    contacts=contacts,new_contacts=introduced,interferences=clashes)
+        if row.get("guide_margin_mm",1.) <= 0:
+            row.update(solid_status="guide limit",solid_error="Guide ball leaves the usable rail face.")
         if (introduced or clashes) and first is None:
             first = row
         tested += 1
-    report["solids"] = dict(body_ids=sorted(study.meshes),tested_poses=tested,
+    margins = [r["guide_margin_mm"] for r in report["rows"] if "guide_margin_mm" in r]
+    report["solids"] = dict(articulated_hardware=project.hardware.travel_fit,
+        guide_limit_poses=sum(m<=0 for m in margins),minimum_guide_margin_mm=min(margins,default=None),
+        body_ids=sorted(study.meshes),tested_poses=tested,
         unresolved_poses=unresolved,unreachable_poses=len(report["rows"])-tested-unresolved,
         neutral_pairs=sorted(map(list,baseline or {})),candidate_checks=study.count,
         interference_poses=sum(bool(r.get("interferences")) for r in report["rows"]),
@@ -216,10 +225,16 @@ def check_solids(project,report, *, preview=False):
         report["_wireframes"] = wireframes(study)
     report["first_solid_contact"] = first
     flagged = next((r for r in report["rows"] if r["status"]!="closed" or
-                    r.get("solid_status")=="unresolved" or r.get("new_contacts") or r.get("interferences")),None)
+                    r.get("solid_status") in ("unresolved","guide limit") or r.get("new_contacts") or r.get("interferences")),None)
     report["first_issue"] = flagged
+    note = ""
+    if is_tail(project):
+        note = ("Tail grips and pins feather with each blade. " if project.hardware.travel_fit
+                else "Tail forks and pins follow the hub. ")
+    elif margins:
+        note = f"Minimum guide margin {min(margins):.3f} mm. "
     report["scope"] = ("Neutral STEP, sampled rigid motion. Gap is for rods and mast only. "
                        "Triangle candidates checked by CAD volume. Neutral contacts include mating faces. "
-                       "Tail forks and pins follow the hub. "
+                       + note +
                        "Scissors use outboard knees and links use minimal twist. No continuous collision guarantee.")
     return report

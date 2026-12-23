@@ -18,6 +18,8 @@ class HardwareEditor(ttk.Frame):
         self.app = app
         self.enabled = tk.BooleanVar(self)
         self.enabled.trace_add("write", app._draft_changed)
+        self.travel_fit = tk.BooleanVar(self)
+        self.travel_fit.trace_add("write",app._draft_changed)
         self.units = tk.StringVar(self)
         self.values = {}
         ttk.Label(self, text="Hub and grip hardware", style="Section.TLabel").pack(anchor="w")
@@ -25,6 +27,10 @@ class HardwareEditor(ttk.Frame):
                   "1 mm beyond the hub radius on the Blade tab.", style="Muted.TLabel",
                   wraplength=305).pack(fill="x", pady=8)
         ttk.Checkbutton(self, text="Include hub, grips and pins", variable=self.enabled).pack(anchor="w")
+        self.travel = ttk.Checkbutton(self, text="Use articulated travel hardware",variable=self.travel_fit)
+        self.travel.pack(anchor="w")
+        ttk.Label(self,text="Tail spindle grips or cyclic joint relief. Recheck the commanded range in View → Linkage motion.",
+                  style="Muted.TLabel",wraplength=305).pack(fill="x",pady=3)
         ttk.Label(self, textvariable=self.units, style="Section.TLabel").pack(anchor="w", pady=(14, 4))
         for key, label in self.FIELDS:
             app._field(self, key, label, self.values)
@@ -67,6 +73,10 @@ class HardwareEditor(ttk.Frame):
                 "See Hardware for each blade.")
 
     def sync(self, project):
+        from .swashplate import CyclicHead, TailSlider
+        supported = isinstance(getattr(project.swashplate,"plate",None),(CyclicHead,TailSlider))
+        self.travel.state(["!disabled" if supported else "disabled"])
+        self.travel_fit.set(bool(project.hardware and project.hardware.travel_fit))
         self.enabled.set(project.hardware is not None)
         self.units.set(f"Dimensions ({project.display_units})")
         hardware = project.hardware or RotorHardware()
@@ -77,7 +87,7 @@ class HardwareEditor(ttk.Frame):
         if not self.enabled.get():
             return None
         hardware = project.hardware or RotorHardware()
-        return RotorHardware(**{
+        return RotorHardware(travel_fit=self.travel_fit.get(),**{
             key: self.app._parse_or_original(var.get(), getattr(hardware, key), length=True)
             for key, var in self.values.items()
         })

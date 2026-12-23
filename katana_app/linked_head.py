@@ -128,6 +128,7 @@ def layout(plate, drop=0, azimuth=0, project=None, collective=0):
     cyclic = isinstance(plate, CyclicHead)
     detailed = isinstance(plate, TwoBladeHead)
     p = plate
+    travel = bool(cyclic and project and project.hardware and project.hardware.travel_fit)
     parts = []
     high, low = -drop + p.spacing_mm / 2, -drop - p.spacing_mm / 2
     outer, globe, ball = p.outer_mm / 2, p.gimbal_mm / 2, p.ball_mm / 2
@@ -155,6 +156,8 @@ def layout(plate, drop=0, azimuth=0, project=None, collective=0):
     upper = part("Rotating plate and pitch balls")
     if cyclic:
         bore = p.bore_mm / 2
+        if travel:
+            bore = max(bore,p.mast_mm/2+1.8)
         upper.solids.extend([Sleeve(low, high + 1.2, sleeve, bore),
                              Sleeve(high - 2, high + 2, outer, sleeve - 1),
                              Sleeve(high + 1, high + 3.5, globe + .5, bore),
@@ -262,7 +265,8 @@ def layout(plate, drop=0, azimuth=0, project=None, collective=0):
         drive = azimuth + p.pitch_phase_deg + 180 / p.pitch_count + (180 if suffix else 0)
         def pivot(body, point, lane):
             body.solids.append(across(drive, *point, 2.8, 3.2, lane))
-            body.cuts.append(across(drive, *point, 4, 1.45, lane))
+            relief = travel and point==bottom and lane<0
+            body.cuts.append(across(drive, *point, 4, 1.85 if relief else 1.45, lane))
 
         for body, point, start, lane in ((upper, bottom, outer - 1, 1.7),
                                          (collar, top, p.mast_mm / 2 + .6, -1.7)):
@@ -279,12 +283,14 @@ def layout(plate, drop=0, azimuth=0, project=None, collective=0):
                 link.solids.append(Cylinder(radial(drive, *point, lane), radial(drive, *knee, lane), 1.3))
         for label, point in (("Plate pivot", bottom), ("Knee pivot", knee), ("Collar pivot", top)):
             pin = part(label + suffix, "Pitch drive")
-            pin.solids.extend([across(drive, *point, 7.6, 1.3), across(drive, *point, .8, 2.2, 3.7)])
+            # Stand the inboard head off the tilted lower strap.
+            stand = .45 if travel and point==bottom else 0.
+            pin.solids.extend([across(drive, *point, 7.6+stand, 1.3, -stand/2), across(drive, *point, .8, 2.2, 3.7)])
             if detailed:
-                pin.solids.append(across(drive, *point, 1.1, 2.2, -3.85))
+                pin.solids.append(across(drive, *point, 1.1, 2.2, -3.85-stand))
                 pin.cuts.append(across(drive, *point, .8, .95, 4.05))
     if cyclic:
-        cyclic_head.servos(part, p, low)
+        cyclic_head.servos(part, p, low, travel=travel)
     elif isinstance(p, GuidedPlate):
         # All features below stay in the stationary frame, including the fork
         # on either side of the 6 mm anti-rotation pickup.
