@@ -18,6 +18,8 @@ The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The re
 | H · Motion | Signed travel on fixed-length tail and three-servo pitch links with rod limits and sampled shaft checks. | Add solid travel checks for housings, joints, guides, horns, grips and blades. |
 | I · Inspection and handoff | Isolate, section and export named parts. Reopened a single blade, grip and pin, and the complete cyclic assembly. | Verify recipient transformations in the consuming CAD application. |
 
+**G · [Closing bend follow-up](WORKBENCH.md#checking-a-loop-bend)** — The full-depth check now continues into the bend. The desktop shows the narrowest sampled opening and the verified passage width through 99% of the closing distance. The final 1% ends in intentional closure. Verify any required manufacturing clearance separately.
+
 ## December 22, 2026 review
 
 KATANA owns editable blade and rotor geometry, CAD exchange and manufacturing studies. Keep hover analysis, polar data and CFD handoff working. Structural sizing, dynamics and new solvers stay outside this phase. Native SolidWorks acceptance remains deferred.

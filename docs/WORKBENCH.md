@@ -24,7 +24,7 @@ For C1 and C2 blades, the root and tip multipliers control the local chordwise a
 
 The source and independent STEP reports cover the first blade in local coordinates. They sample root strip, bore rim, shoulder trim, root and tip caps, and span edges where present. Review the worst tangent change, normal curvature change, local coordinates and unresolved count. Sharp caps have intentional breaks. A low sampled value cannot establish continuity everywhere.
 
-For a closed propeller use **Shape and pitch controls**. The airfoil option is an analytic rounded section with chordwise thickness bias. It has no associated polar. The construction CSV follows the outbound arm, bend and return arm before hand mirroring or azimuth placement. The passage check tests a central rectangular volume through the full axial depth from 0.001 mm beyond the hub to 0.001 mm before the bend. The width is the smaller of one quarter of arm spacing and half the smallest sampled straight-arm opening. This is a verified lower bound for that corridor. The closing bend still uses sampled sections.
+For a closed propeller use **Shape and pitch controls**. The airfoil option is an analytic rounded section with chordwise thickness bias. It has no associated polar. The construction CSV follows the outbound arm, bend and return arm before hand mirroring or azimuth placement. The passage check tests a central rectangular volume through the full axial depth from 0.001 mm beyond the hub to 0.001 mm before the bend. The width is the smaller of one quarter of arm spacing and half the smallest sampled straight-arm opening. This is a verified lower bound for that corridor. The [bend inspection](#checking-a-loop-bend) continues from the straight passage into the closure.
 
 ## Read the tooling results
 
@@ -61,3 +61,13 @@ python -m katana_app motion samples/tail-rotor.katana --inputs 1 --steps 24 --ou
 python -m katana_app mold-sweep samples/tail-rotor.katana --blade-only --relief-mm 0.045 --axial-gap-mm 0.010 --output tail-study
 python -m katana_app layer-normal samples/layered-swept.katana --output layered-study
 ```
+
+## Checking a loop bend
+
+Run **Solid preview** or export a loop STEP to see the full-depth straight passage, narrowest sampled bend opening, loop number, radius and verified bend passage. The toroidal study package also includes `bend-clearance.csv` and the per-loop measurements under `loop_openings` in `manifest.json`. All saved dimensions use millimeters. The display follows the project's unit setting.
+
+1. Each reopened loop is aligned to its local radial axis. A longitudinal plane through the shaft and the window measures where material first closes the centerline at any axial depth. A separate obstruction before the closing wall fails the check.
+2. Transverse planes cut the solid at 0%, 25%, 50%, 75%, 90%, 95% and 99% of the distance from bend entry to that closure. Each cut projects material through the entire axial depth. The opening is the distance between the nearest left and right obstructions. The centered width is twice the smaller side clearance. An offset arm can reduce the centered width while leaving the total opening unchanged.
+3. A stepped solid spans the entire axial depth and overlaps the straight passage by 0.001 mm. Each segment uses 80% of the smaller centered opening at its ends, capped by the straight passage width. A Boolean intersection checks for material anywhere inside the proposed passage, including between planes. In the CSV, each noninitial row includes the segment ending at that station.
+
+The smallest measured opening is a sample. The verified width is a conservative geometric bound through the tested region. The final 1% runs into the intentional closure. Allow for fabrication tolerances separately.

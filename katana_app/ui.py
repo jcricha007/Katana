@@ -758,7 +758,13 @@ class KatanaWindow(ttk.Frame):
             lines.append(f"Smallest sampled arm opening {self._display(value, True)} {units} at mid-plane")
             if "verified_passage_mm" in stats["loop_openings"]:
                 gap = stats["loop_openings"]["verified_passage_mm"]
-                lines.append(f"Verified full-depth passage {self._display(gap,True)} {units}")
+                lines.append(f"Verified full-depth straight passage {self._display(gap,True)} {units}")
+            bend = stats["loop_openings"].get("smallest_sampled_bend")
+            if bend:
+                gap = stats["loop_openings"]["verified_bend_passage_mm"]
+                lines.append(f"Loop {bend['loop']} narrowest sampled bend {self._display(bend['opening_mm'],True)} "
+                             f"{units} at radius {self._display(bend['radius_mm'],True)} {units}")
+                lines.append(f"Verified passage through 99% of bend {self._display(gap,True)} {units}")
         root = stats.get("root_surface", {})
         for key, label in (("root_strip","Root strip"), ("bore_rim","Bore rim")):
             joint = root.get(key)
@@ -1333,6 +1339,7 @@ class KatanaWindow(ttk.Frame):
                         kind = event.get("kind")
                         if kind == "step":
                             self._show_fit(result)
+                        if kind in ("step","toroidal"):
                             quality = self._quality_summary(result)
                             if quality:
                                 self.export_details.set(self.export_details.get()+"\n"+quality)
