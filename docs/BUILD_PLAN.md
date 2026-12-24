@@ -18,6 +18,8 @@ The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The re
 | H · [Motion](MOVING_ASSEMBLY.md) | Reopened STEP checks on 13-, 37- and 48-part rotors. The desktop shows the selected pair, sampled contact location and overlap volume. | Review fixed tail pins, fork clearance, cyclic mast, guide and scissor pivots. Verify joint travel and clearances between sampled poses. |
 | I · Inspection and handoff | Isolate, section and export named parts. Reopened a single blade, grip and pin, and the complete cyclic assembly. | Verify recipient transformations in the consuming CAD application. |
 
+**G · [Closing bend follow-up](WORKBENCH.md#checking-a-loop-bend)** — The full-depth check now continues into the bend. The desktop shows the narrowest sampled opening and the verified passage width through 99% of the closing distance. The final 1% ends in intentional closure. Verify any required manufacturing clearance separately.
+
 ## December 22, 2026 review
 
 KATANA owns editable blade and rotor geometry, CAD exchange and manufacturing studies. Keep hover analysis, polar data and CFD handoff working. Structural sizing, dynamics and new solvers stay outside this phase. Native SolidWorks acceptance remains deferred.
