@@ -21,7 +21,7 @@ from .design_exports import (BUNDLE_EXPORTS, export_design_bundle,
 
 BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
 STEP_KINDS = {"step", "plate-step"}
-KINDS = {"preview","bemt","reference"} | STEP_KINDS | BUNDLE_KINDS
+KINDS = {"preview","bemt","reference","motion-check"} | STEP_KINDS | BUNDLE_KINDS
 
 
 def perform(request):
@@ -31,6 +31,9 @@ def perform(request):
     project=Project.from_dict(request["project"])
     operating=OperatingPoint(**request["operating_point"])
     kind=request["kind"]
+    if kind=="motion-check":
+        from .motion import sweep, study_options
+        return sweep(project,solids=True,preview=True,**study_options(request.get("options")))
     options=restore_export_options(kind,request.get("options"))
     if kind=="reference":
         from .reference_geometry import inspect_reference_geometry
@@ -96,7 +99,13 @@ class BackgroundJobs:
         operating=operating_point if operating_point is not None else OperatingPoint()
         if not isinstance(operating,OperatingPoint):
             raise ValueError("Use an accepted OperatingPoint.")
-        captured_options=capture_export_options(kind,options)
+        if kind=="motion-check":
+            from .motion import study_options
+            if output is not None or overwrite:
+                raise ValueError("Save the motion report from the study window.")
+            captured_options=study_options(options)
+        else:
+            captured_options=capture_export_options(kind,options)
         if kind=="reference":
             if source is None or units not in ("mm","in","m"):
                 raise ValueError("Choose a reference file and its units.")

@@ -47,7 +47,7 @@ The finished-blade partition uses translated copies of the actual STEP along loc
 
 Choose **View → Linkage motion** with the two-blade cyclic head or a mounted tail slider. Enter three servo angles in degrees or one signed slider displacement in millimetres. The optional rod angle limit is measured from vertical. Use **Sweep +/- travel** to evaluate neutral, half and full command in both directions at 12 azimuths. Select a row to see the rod centerlines and the nearest pair. Save JSON to retain the inputs, endpoints, closure error and flagged samples.
 
-The solver uses a zero-collective reference. Each horn tip rotates around its blade axis and the rods retain their neutral lengths. The study bounds pitch to ±45 degrees and plate tilt to 30 degrees. These are numerical study limits. The clearance check covers rod shafts and mast at sampled poses. Joints, guides, housings, grips and blades still require separate interference checks. The study leaves the static CAD project unchanged.
+The solver uses a zero-collective reference. Each horn tip rotates around its blade axis and the rods retain their neutral lengths. The study bounds pitch to ±45 degrees and plate tilt to 30 degrees. These are numerical study limits. The quick gap covers rod shafts and mast. **Check moving solids** adds the reopened assembly, including joints, guides, housings, grips and blades. Select a pair to view the contact witness. See [moving assembly checks](MOVING_ASSEMBLY.md) for CLI examples and assumptions. The saved project stays unchanged.
 
 ## Command examples
 
