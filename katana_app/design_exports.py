@@ -4,7 +4,7 @@ from importlib import import_module
 
 RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","tolerance_mm")
 TOOL_PACKAGES = {
-    "mold-exact": ("Finished-surface STEP split and withdrawal", ("flange_mm","wall_mm","pin_mm","fit_mm","axial_gap_mm","tolerance_mm")),
+    "mold-exact": ("Finished-surface STEP split and withdrawal", ("flange_mm","wall_mm","pin_mm","fit_mm","cavity_allowance_mm","axial_gap_mm","tolerance_mm")),
     "mold-sweep": ("Continuous mold withdrawal study", ("flange_mm","wall_mm","pin_mm","fit_mm",
                     "relief_mm","root_clearance_mm","cap_clearance_mm","axial_gap_mm","tolerance_mm")),
     "layer-bonded": ("Bonded core and edge closeouts", ("drop_length_mm", "closeout_mm")),

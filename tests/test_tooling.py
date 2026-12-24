@@ -83,7 +83,7 @@ class ToolTests(unittest.TestCase):
         target = self.root/"sweep"
         export_design_bundle("mold-sweep", Project.default("curved-swept-blade"), target)
         data = json.loads((target/"manifest.json").read_text())
-        self.assertEqual(data["revision"], 3)
+        self.assertEqual(data["revision"], 5)
         self.assertEqual(data["options"]["axial_gap_mm"], 0)
         self.assertTrue(data["status"].startswith("Study only"))
         mold = data["mold"]

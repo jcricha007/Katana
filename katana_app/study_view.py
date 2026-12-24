@@ -56,7 +56,8 @@ def study(parent,folder):
         from .mold_study import summary
         description = summary(data)
         rows = [[r["half"],f"{r['setup_z_mm']:+.5f}",f"{r['overlap_mm3']:.6g}",
-                 ", ".join(f"{x:.3f}" for x in (r["bounds_mm"] or []))] for r in mold["pulls"]]
+                 ", ".join(f"{x:.3f}" for x in (r.get("bounds_mm") or []))] for r in mold["pulls"]+[
+                     dict(x,half=x["half"]+" reverse") for x in mold.get("reverse_pulls",[])]]
         win = _window(parent,"Withdrawal  /  "+folder.name)
         ttk.Label(win,text=description,wraplength=870).pack(anchor="w",padx=15,pady=12)
         tree = _table(win,("Half","Pull Z (mm)","Overlap (mm3)","Overlap bounds XYZ (mm)"),(90,140,140,460))

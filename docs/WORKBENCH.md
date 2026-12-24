@@ -35,7 +35,7 @@ Select the design package and export to a new directory. **View → Review lates
 | Tail blade, 0.045 mm chord relief, zero requested axial gap | Both halves cleared the triangle sweep and ten sampled STEP pulls. |
 | Same blade, 0.010 mm requested axial gap | HOLD. Lower and upper reverse contacts were approximately 0.00083 and 0.00065 mm. The contact distances approach the mesh resolution. |
 | Swept blade, unrelieved | HOLD. The upper half produced 1.103 mm³ overlap in a sampled pull. |
-| C2 cyclic blade, 1 mm quintic shoulder, 0.15 mm bore fillet | The finished-surface route produced both halves and a core from the actual blade. HOLD. A blade mesh chord residual of 0.08031 mm near local Y = 16 mm exceeds the 0.001 mm check. The nominal split provides no additional release allowance. |
+| C2 cyclic blade, 1 mm quintic shoulder, 0.15 mm bore fillet | The reopened blade and halves meet the 0.001 mm mesh limit. The nominal split remains on HOLD. With 0.020 mm per side, both halves clear a 0.010 mm reverse stroke. See [finished mold setup](FINISHED_MOLD.md). |
 | Layered swept blade, normal thickness | The lowest retained depth was 5.80% at the tip. Of 398 compression samples, the worst is selected first. A 0.00582 mm gap remained after a separate solid intersection. HOLD. |
 | Detailed C2 blade with a 0.08 mm full-span layer on each side | Both skins and the core reopened. The three-dimensional check found zero missing, excess and overlapping volume. All 141 local lines resolved. HOLD. A thin edge retained only 29.30% of the combined requested depth. |
 
