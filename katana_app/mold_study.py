@@ -131,7 +131,10 @@ def make_study(stage, part, options, record, plane, project):
                     overlap_mm3=sum(abs(s.Volume(1.e-8)) for s in witness.Solids()))
         record["mold"]["continuous"] = results
         if any(r["flagged_pairs"] for r in results.values()):
-            record["status"] = "HOLD - possible mesh contact or insufficient axial clearance"
+            if any(r["first_pull_contact"] is not None for r in results.values()):
+                record["status"] = "HOLD - possible mesh contact during withdrawal"
+            else:
+                record["status"] = "HOLD - insufficient axial clearance"
         elif not record["status"].startswith("HOLD"):
             record["status"] = "Study only - triangle sweep and sampled STEP checks passed"
     (stage/"READ-ME-FIRST.txt").write_text(
@@ -139,6 +142,7 @@ def make_study(stage, part, options, record, plane, project):
         "See manifest.json for the signed Z pulls and deviations.csv for local edge samples.\n"
         + ("Continuous sweep uses tessellated surfaces. Contact includes sliding and mesh error. "
            "Negative travel tests axial clearance. Inspect continuous and withdrawal_mesh in manifest.json. "
+           "First pull contact excludes the reverse stroke. A null closing contact means none within the probe. "
            "Midpoint errors are samples on interior mesh edges within the padded blade footprint. "
            "They do not bound the full CAD surface error.\n" if continuous else "")
         + "STEP pulls are discrete. No physical draft, shrinkage or process qualification.\n",

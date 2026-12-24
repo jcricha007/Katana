@@ -26,7 +26,7 @@ def depth_factors(points, depth):
     return 1/np.clip(cosine,.5,1.)
 
 
-def interfaces(project, length, normal=False, evidence=None):
+def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None, probes=None, edge=.04):
     """Build all boundaries on one span grid in blade coordinates."""
     import numpy as np
     radii = [s.radius_fraction for s in effective_stations(project)]
@@ -42,7 +42,8 @@ def interfaces(project, length, normal=False, evidence=None):
             grid.add(ply.start+taper)
         if ply.end < 1:
             grid.add(ply.end-taper)
-    for profile, _ in section_profiles(project):
+    profiles = section_profiles(project)
+    for profile, _ in profiles:
         if len(profile)%2 != 1 or any(abs(a[0]-b[0]) > 1.e-8 for a,b in zip(profile, reversed(profile))):
             raise ValueError("Use paired upper and lower samples with a finite trailing edge.")
     rows = np.asarray(sample_sections(project))
@@ -52,15 +53,28 @@ def interfaces(project, length, normal=False, evidence=None):
                for surface in (outer,inner)]
     bodies = {"core":[]}
     clipped = 0
-    previous = None
+    previous = prior_row = None
     for r in sorted(grid):
         if previous is not None and (r-previous)*project.span_mm < .001:
             raise ValueError("Move a ply drop or taper at least 0.001 mm from adjacent stations.")
-        previous = r
         i = max(1, bisect_left(radii,r))
         t = (r-radii[i-1])/(radii[i]-radii[i-1])
         row = (1-t)*rows[i-1]+t*rows[i]
         upper, lower = row[:mid+1], row[:mid-1:-1]
+        if prior_row is not None and probes is not None:
+            # The core and closeout boundaries follow root chord sample indices.
+            profile = profiles[0][0]
+            # Probe each strip, including both sides of every taper boundary.
+            # The chordwise trace crosses the core and the edge closeouts.
+            midrow = (prior_row+row)/2
+            a, b = midrow[:mid+1], midrow[:mid-1:-1]
+            centers = (a+b)/2
+            span = (previous+r)/2
+            probes.append((span, "chord", centers[mid//2], centers[0]-centers[-1]))
+            for name, x in (("leading", edge), ("middle", .5), ("trailing", 1-edge)):
+                j = min(range(1,mid), key=lambda j:abs(profile[j][0]-x))
+                probes.append((span, name, centers[j], b[j]-a[j]))
+        previous,prior_row = r,row
         gap = lower-upper
         height = np.linalg.norm(gap, axis=1)
         thickness = [p.thickness_mm*fraction(p,r,taper,root) for p in project.layers]
@@ -69,8 +83,8 @@ def interfaces(project, length, normal=False, evidence=None):
         bottom = [h if p.side != "upper" else 0 for p,h in zip(project.layers, thickness)]
         if evidence is not None:
             from .section_offsets import offsets
-            top = offsets(upper, gap, top, evidence)
-            bottom = offsets(lower, -gap, bottom, evidence)
+            top = offsets(upper, gap, top, evidence, diagnostics, r, "upper")
+            bottom = offsets(lower, -gap, bottom, evidence, diagnostics, r, "lower")
         else:
             top = [h*up for h in top]
             bottom = [h*down for h in bottom]
@@ -78,7 +92,11 @@ def interfaces(project, length, normal=False, evidence=None):
         if min(height[:-1]) <= 1.e-6 or total[height.argmax()] >= max(height):
             raise ValueError("No clearance for the core at this section.")
         # Reserve 15% of local section depth for the core at thin edges.
-        clipped += int(np.sum(height[:-1]*.85 < total[:-1]))
+        squeezed = np.flatnonzero(height[:-1]*.85 < total[:-1])
+        clipped += len(squeezed)
+        if diagnostics is not None:
+            for j in squeezed:
+                diagnostics.append((r, "both", "", j, "compression", .85*height[j]/total[j]))
         direction = gap/np.maximum(height, np.maximum(total/.85,1.e-9))[:,None]
         for n,(p,h) in enumerate(zip(project.layers, thickness),1):
             if not p.start <= r <= p.end:
@@ -143,7 +161,10 @@ def make_layers(stage, part, options, record, plane, project):
             raise ValueError("Closeouts require ordered chord samples.")
         a,b = np.interp([ratio, 1-ratio], x, np.arange(mid,-1,-1))
         intervals = {"core": (b,a), "closeout-leading": (a,mid), "closeout-trailing": (0,b)}
-    bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None)
+    from .layer_audit import audit_sections, materials, table
+    diagnostics,probes = [],[]
+    bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None,
+                                 diagnostics=diagnostics, probes=probes, edge=ratio/2 if bonded else .04)
     if bonded:
         for label in ("closeout-leading", "closeout-trailing"):
             bodies[label] = bodies["core"]
@@ -155,14 +176,17 @@ def make_layers(stage, part, options, record, plane, project):
     record["solids"]["finished-blade.step"]["volume_mm3"] = net
     gross = write_schedule(stage, project, net)
     mass = volume = 0.
+    reopened = {}
     for name, rows in bodies.items():
         shape = single(enclose(rows,name,intervals.get(name)).cut(bore),name)
-        checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
+        body = checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
+        reopened[name] = body.transformShape(plane.fG)
         item = record["solids"][name+".step"]
         if name == "core":
             item.update(material=project.fill_material or "unassigned void",density_kg_m3=project.fill_density_kg_m3)
         elif name.startswith("closeout"):
-            item.update(material=film.material, density_kg_m3=film.density_kg_m3, kind="closeout")
+            item.update(material=film.material, density_kg_m3=film.density_kg_m3, kind="closeout",
+                        source=film.source, revision=film.revision)
         else:
             ply = project.layers[int(name.split("-")[1])-1]
             item.update(material=ply.material,density_kg_m3=ply.density_kg_m3, angle_deg=ply.angle_deg)
@@ -177,7 +201,18 @@ def make_layers(stage, part, options, record, plane, project):
     record["laminate"] = dict(volume_error=error, measured_mass_g=mass, nominal_mass_g=gross["blade_mass_g"],
                               compressed_samples=clipped, method="Depth along matched section pairs, tapered drops, "
                               "15% depth reserved for core. Edge thinning is illustrative. No drape or fit certification.")
+    totals = materials(record["solids"], gross, net)
+    table(stage/"material-balance.csv", totals)
+    if diagnostics:
+        fields = ("span_fraction","side","ply","index_from_trailing_edge","condition","retained_fraction")
+        table(stage/"layer-limits.csv", [dict(zip(fields,row)) for row in diagnostics])
+    audit = audit_sections(stage, part, reopened, probes)
+    record["laminate"].update(materials=totals, sections=audit)
     record["status"] = "Layer study - inspect edge thinning and mass comparison"
+    audit["review_limit_mm"] = .001
+    worst = max(audit["max_overlap_mm"],audit["max_gap_mm"],audit["max_excess_mm"])
+    if audit["unresolved"] or worst > audit["review_limit_mm"]:
+        record["status"] = "HOLD - inspect layer-sections.csv for stack discrepancies or missed probes"
     if normal:
         record["laminate"].update(method="Local outer normal projection, capped at twice nominal depth. "
                                    "15% depth reserved for core. No drape or fit certification.")

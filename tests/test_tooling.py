@@ -37,6 +37,15 @@ class ToolTests(unittest.TestCase):
         report = self.run_tool("layer-bonded")
         stats = report["laminate"]
         self.assertGreater(stats["normal_samples"], 0)
+        self.assertEqual(stats["sections"]["unresolved"], 0)
+        self.assertEqual(stats["sections"]["measured"], 152)
+        self.assertLess(stats["sections"]["max_overlap_mm"], .001)
+        self.assertNotIn("HOLD",report["status"])
+        self.assertTrue({"layer-limits.csv", "layer-sections.csv", "material-balance.csv"} <= report["files"].keys())
+        self.assertAlmostEqual(sum(m["measured_mass_g"] for m in stats["materials"]), stats["measured_mass_g"])
+        self.assertAlmostEqual(sum(m["nominal_mass_g"] for m in stats["materials"]), stats["nominal_mass_g"])
+        adhesive = next(m for m in stats["materials"] if m["material"] == "Example adhesive")
+        self.assertAlmostEqual(adhesive["measured_mass_g"],stats["adhesive_mass_g"])
         self.assertGreater(stats["adhesive_mass_g"], 0)
         self.assertLess(stats["volume_error"], .01)
         for edge in ("leading", "trailing"):
@@ -61,12 +70,16 @@ class ToolTests(unittest.TestCase):
         self.assertLess(normal["laminate"]["volume_error"], .001)
         self.assertGreater(normal["laminate"]["measured_mass_g"],report["laminate"]["measured_mass_g"])
         self.assertIn("layers.csv", report["files"])
+        for package in (report,normal):
+            self.assertGreater(package["laminate"]["sections"]["measured"], 0)
+            self.assertIn("material-balance.csv",package["files"])
+            self.assertIn("layer-limits.csv",package["files"])
 
     def test_adaptive_swept_withdrawal(self):
         target = self.root/"sweep"
         export_design_bundle("mold-sweep", Project.default("curved-swept-blade"), target)
         data = json.loads((target/"manifest.json").read_text())
-        self.assertEqual(data["revision"], 2)
+        self.assertEqual(data["revision"], 3)
         self.assertEqual(data["options"]["axial_gap_mm"], 0)
         self.assertTrue(data["status"].startswith("Study only"))
         mold = data["mold"]
@@ -83,6 +96,9 @@ class ToolTests(unittest.TestCase):
                 self.assertGreater(result["candidate_pairs"], 0)
                 self.assertEqual(result["flagged_pairs"], 0)
                 self.assertIsNone(result["last_contact_mm"])
+                self.assertIsNone(result["first_pull_contact"])
+                self.assertEqual(result["clearance_shortfall_mm"],0)
+                self.assertGreater(result["closing_contact_mm"],0)
 
     def test_fitted_swept_master(self):
         target = self.root/"fit"

@@ -664,6 +664,29 @@ class KatanaWindow(ttk.Frame):
                              for axis,value in zip("XYZ", dims))
         self.geometry_note.set(f"{source}    /    {lengths} {units}")
 
+    def _quality_summary(self, stats):
+        units = self.document.project.display_units
+        lines = []
+        if stats.get("loop_openings"):
+            value = stats["loop_openings"]["minimum_arm_opening_mm"]
+            lines.append(f"Smallest sampled arm opening {self._display(value, True)} {units} at mid-plane")
+        root = stats.get("root_surface", {})
+        for key, label in (("root_strip","Root strip"), ("bore_rim","Bore rim")):
+            joint = root.get(key)
+            if not joint:
+                continue
+            if joint["samples"]:
+                angle = joint["worst_angle"]["tangent_break_deg"]
+                jump = joint["worst_curvature"]["curvature_jump_per_mm"]
+                if units == "in":
+                    jump *= 25.4
+                lines.append(f"{label} · sampled tangent change {angle:.4f}° · curvature change {jump:.4g}/{units}")
+            else:
+                lines.append(label+" · no usable seam samples")
+        if root.get("unresolved_samples"):
+            lines.append(f"{root['unresolved_samples']} unresolved samples")
+        return "\n".join(lines)
+
     def _update_state(self):
         valid = not self._draft_dirty and not self._draft_error
         available = valid and not self.jobs.busy
@@ -1089,13 +1112,17 @@ class KatanaWindow(ttk.Frame):
         from datetime import datetime
         if not self.apply_inputs() or self.jobs.busy:
             return False
+        option_slot = "_tool_"+kind
+        if kind == "mold-sweep" and is_tail(self.document.project):
+            option_slot += "_tail"
         if kind in TOOL_PACKAGES and options is None:
+            from .tooling import initial_options
             if kind == "toroidal" and self.document.project.loop_spacing_mm:
                 from .tooling import ToolOptions
                 p = self.document.project
                 options = ToolOptions(loop_spacing_mm=p.loop_spacing_mm,loop_chord_mm=p.loop_chord_mm)
-            options = ToolDialog(self.root, self.document.project.display_units, kind,
-                                 options or getattr(self, "_tool_"+kind, None)).result
+            defaults = options or getattr(self, option_slot, None) or initial_options(kind,self.document.project)
+            options = ToolDialog(self.root, self.document.project.display_units, kind, defaults).result
             if options is None:
                 return False
         if kind == "manufacturing" and options is None:
@@ -1111,7 +1138,7 @@ class KatanaWindow(ttk.Frame):
         project = self.document.project.local_blade() if self._uses_local_blade(kind) else self.document.project
         submitted = self._submit(kind, output=str(directory), options=options, project=project)
         if submitted and kind in TOOL_PACKAGES:
-            setattr(self, "_tool_"+kind, options)
+            setattr(self, option_slot, options)
         if submitted and kind == "manufacturing":
             self._manufacturing_options = options
         return submitted
@@ -1143,6 +1170,9 @@ class KatanaWindow(ttk.Frame):
                                 self.tail_editor.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
                             self._geometry_summary("Solid boundary preview", result["vertices"])
                             stats = result.get("stats", {})
+                            quality = self._quality_summary(stats)
+                            if quality:
+                                self.geometry_note.set(self.geometry_note.get()+"\n"+quality)
                             self._show_fit(stats)
                             self.status.set(self.fit_summary.get() if stats.get("root_fit") else "Solid preview ready")
                         else:
@@ -1165,7 +1195,13 @@ class KatanaWindow(ttk.Frame):
                         kind = event.get("kind")
                         if kind == "step":
                             self._show_fit(result)
-                        self.status.set(result["status"] if kind in ("mold-study", "mold-fit", "mold-sweep") else
+                            quality = self._quality_summary(result)
+                            if quality:
+                                self.export_details.set(self.export_details.get()+"\n"+quality)
+                        if result.get("stack_summary"):
+                            self.export_details.set(self.export_details.get()+"\n"+result["stack_summary"])
+                        self.status.set(result["status"] if kind in ("mold-study", "mold-fit", "mold-sweep",
+                                                                 "layer-solids", "layer-normal", "layer-bonded") else
                                         "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else

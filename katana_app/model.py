@@ -47,7 +47,10 @@ def loop_dimensions(project, options):
     gap = options.loop_spacing_mm/2
     half = max(outbound+project.loop_flare_mm, returning+project.loop_flare_mm, tip_a, tip_b)/2
     root = .64*project.hub_radius_mm
-    bend = project.span_mm-gap-max(tip_a, tip_b)/2
+    reach = project.loop_bend_mm or gap
+    if gap <= 0 or min(gap*gap/reach, reach*reach/gap) <= max(tip_a,tip_b)/2:
+        raise ValueError("Adjust bend reach or spacing to keep the arm inside the bend curvature.")
+    bend = project.span_mm-reach-max(tip_a, tip_b)/2
     if (half >= gap*.85 or bend <= project.hub_radius_mm or
             math.hypot(root,gap+half) >= project.hub_radius_mm or root <= project.bore_diameter_mm/2 or
             gap+half >= project.hub_radius_mm*math.sin(math.pi/project.blade_count)):
@@ -256,6 +259,7 @@ class Project:
     outbound_ratio: float = 0
     return_ratio: float = 0
     loop_flare_mm: float = 0
+    loop_bend_mm: float = 0
 
     def __post_init__(self):
         if not isinstance(self.name,str) or not self.name.strip() or len(self.name)>160:
@@ -382,7 +386,8 @@ class Project:
             if 0 < value < .005:
                 raise ValueError("Use a thickness ratio of 0.005 to 0.5 or zero to inherit.")
         finite(self.loop_flare_mm, "Extra chord at the hub", 0, 50)
-        if (self.loop_spacing_mm or self.loop_chord_mm or self.return_twist_deg or
+        finite(self.loop_bend_mm, "Loop bend reach", 0, 200)
+        if (self.loop_spacing_mm or self.loop_chord_mm or self.return_twist_deg or self.loop_bend_mm or
                 any(getattr(self, key) for key in LOOP_PROFILE_FIELDS)):
             if (self.family != "fpv-tri-blade" or self.boss_height_mm or self.bolt_count or
                     self.root_fillet_mm or self.layers or self.fill_material):
@@ -498,7 +503,7 @@ class Project:
         data.pop("layers")
         data.pop("fill_material")
         data.pop("fill_density_kg_m3")
-        for key in (*LOOP_PROFILE_FIELDS, "loop_spacing_mm", "loop_chord_mm", "return_twist_deg", "prop_hand",
+        for key in (*LOOP_PROFILE_FIELDS, "loop_bend_mm", "loop_spacing_mm", "loop_chord_mm", "return_twist_deg", "prop_hand",
                     "shoulder_radius_mm", "shoulder_style", "boss_radius_mm", "boss_height_mm", "bolt_count", "bolt_pcd_mm",
                     "bolt_diameter_mm", "bolt_phase_deg", "root_fillet_mm", "tangent_scale"):
             if data[key] == self.__dataclass_fields__[key].default:

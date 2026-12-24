@@ -14,11 +14,17 @@ Change **Bore rim fillet** and **Shoulder radius** in the blade geometry fields.
 
 Use **Blade design → Hardware** for grip and pin dimensions and the [mounted clearance table](BLADE_DESIGN.md#mounted-blades-and-clearances). Return to **Tail rotor** for the assembled view. The separate main-rotor Swashplate and Rotor assembly tabs are disabled while a tail slider is mounted.
 
+For a **Continuous mold withdrawal study**, the desktop and CLI start the mounted tail at 0.045 mm total chord relief. The desktop remembers its last tail settings independently of main blade settings. CLI example using the original assembly as input and a new folder for the study
+
+```powershell
+python -m katana_app mold-sweep samples/tail-rotor.katana --blade-only --output tail-study
+```
+
 ## Control & swashplate
 
 The rotating sleeve carries one pickup per blade. A bearing separates it from the stationary collar and its single control eye. **Center drop** measures from the rotor plane to the collar center. Increasing it lengthens the modeled links. The displayed length runs between eye centers. Angles start on +Y and turn about the local +Z shaft. Change rotor azimuth to see the pickups rotate while the input stays fixed.
 
-The **Under hub** view looks up at the linkage so the blades leave the controls visible. **Control detail** fits the shaft and linkage. **Fit** restores the full assembly. **Solid preview** checks the actual bores, unions and body intersections at the chosen pose. Lengths display in mm or inches and save in mm. Use **Save** to retain both sections in a schema 24 project. Older projects migrate on open. Use **Save As** to keep a copy for older versions.
+The **Under hub** view looks up at the linkage so the blades leave the controls visible. **Control detail** fits the shaft and linkage. **Fit** restores the full assembly. **Solid preview** checks the actual bores, unions and body intersections at the chosen pose. Lengths display in mm or inches and save in mm. Use **Save** to retain both sections in a schema 25 project. Older projects migrate on open. Use **Save As** to keep a copy for older versions.
 
 | Command | STEP output for the starter |
 | --- | --- |

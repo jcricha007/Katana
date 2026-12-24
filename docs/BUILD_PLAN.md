@@ -11,18 +11,33 @@ KATANA owns editable blade and rotor geometry, CAD exchange and manufacturing st
 | Main through [#44](https://github.com/jcricha007/Katana/pull/44) and [#45](https://github.com/jcricha007/Katana/pull/45) | Adaptive mold triangulation, embedded assembly tabs and monochrome wireframe | The relieved swept starter cleared the mesh sweep and ten sampled pulls at 0 and 8 degrees collective. The separate unrelieved study remains on HOLD. |
 | [#46](https://github.com/jcricha007/Katana/pull/46) on main | Faster navigation, Hardware tab and [two-blade cyclic head](SWASHPLATE.md) with three servos | Open. Schema 23. The head and paired assembly passed 40- and 48-body STEP readback. The links represent individual static poses. |
 | [#47](https://github.com/jcricha007/Katana/pull/47) on #46 | [Tail rotor](TAIL_ROTOR.md) with two to eight blades and direct station inputs | Open. Schema 24. Review the two- and eight-blade examples, change the blade count and confirm the slider follows it. |
-| Mounted blade work on #47 | [Root clearances and isolated blade exports](BLADE_DESIGN.md#mounted-blades-and-clearances) | Keep the live assembly intact. Compare each finished blade to its grip and retention pin. Keep solid interference and STEP checks independent. |
+| [#48](https://github.com/jcricha007/Katana/pull/48) on #47 | [Root clearances and isolated blade exports](BLADE_DESIGN.md#mounted-blades-and-clearances) | Open. Compare each blade to its grip and pin. Verify the isolated export leaves the assembly intact. |
+| Design and tooling checks on #48 | Fitted tail molds, material balance, root seam measurements and toroidal bend reach | Schema 25. Reopen a schema 24 loop with the original circular bend and verify that the geometry identity is unchanged. |
 
-At review time main was at 13d0042. The two open branches were 8d8161b and 4a23662. Review in dependency order. After each merge, verify the next base and diff before retargeting. Keep the original projects for older builds. Schema 24 is unchanged here, but older builds reject shoulder rounds on mounted blades.
+The review started from main at 13d0042 and the three dependent branches at 8d8161b, 4a23662 and d76966a. Review in dependency order. After each merge, verify the next base and diff before retargeting. Keep the original projects for older builds.
 
 ### Four development priorities
 
 | Priority | Working now | Next acceptance test |
 | --- | --- | --- |
-| 1. Nonplanar molds | [Withdrawal studies](TOOLING.md) preserve shared trims and check a continuous triangle sweep. Blade-only tooling can use an assembled project's blade. | Compare straight, swept and tail profiles at several collective angles. Record local undershoot, clearance and the first contact. Keep true undercuts on HOLD. Extend fitted splits to blends and smooth lofts only after bounding local error. |
-| 2. Materials and layers | Ordered skins, adhesive, trimmed core and edge closeouts retain the stack on blade extraction. Ply solids require unfilleted ruled blades. | Compare physical volume and mass by material. Measure overlap and gaps independently at drops and closeouts. Report where normal offsets fall back or thin edges compress. |
-| 3. Root and loft fidelity | Check both shoulder styles with installed grips. Show CAD gaps by blade in the Hardware tab. | Sweep root twist, taper, setback and bore fillets. Inspect actual surface tangents and curvature near shoulders and tip caps. Check additional poses and validate the hub interfaces separately from linkage travel. |
-| 4. Parametric propellers | Independent loop arm chord, thickness, taper and flare, mirrored hands and direct station controls | Measure minimum opening along the entire loop for both hands and two to four blades. Then add non-elliptical profiles and a smooth transition to the hub. |
+| 1. Nonplanar molds | [Withdrawal studies](TOOLING.md) support negative twist, extend flat caps and distinguish the first obstruction from a closing clearance shortfall. | Sweep positive requested gaps and independent blade shape changes, including known undercuts. Bound local split error before enabling fillets and smooth lofts. |
+| 2. Materials and layers | [Stack checks](TOOLING.md#inspecting-the-stack) compare measured and nominal mass per material and trace local gaps, overlap and protrusion separately. | Refine around high deviations, drop ends and bore walls. Compare sampled sections against independent 3D intersections and measured laminate data. |
+| 3. Root and loft fidelity | [Root joints](LOFT.md#checking-a-finished-blade-root) report sampled tangent and curvature changes on trimmed C1 and C2 root strips and bore rims. | Map the full shoulder cutter and tip cap boundaries. Sweep setback and taper to find overshoot, then check post-transfer surfaces in a second kernel. |
+| 4. Parametric propellers | [Loop controls](BLADE_DESIGN.md) add elliptical bend reach. Mid-plane sections measure the openings on both hands and two to four blades. | Bound the minimum between sections and off the mid-plane. Add non-elliptical section profiles and a smooth hub transition. |
+
+### Local design checks
+
+Run `python -m scripts.check_mold_profiles` from the repository root with the tooling extra. The script creates temporary studies and returns a failure for errors or holds. Use `--profile tail --collective 8` to isolate one case. These readings use zero requested axial clearance. Changing collective rotates the tooling frame with the blade, so the second pose checks placement and STEP transfer.
+
+| Starter | Chord relief (mm) | Cavity volume difference | Largest sampled shell gap (mm) | Closest reverse contact (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| Straight | 0.070 | 0.4301% | 0.02240 | 0.000995 |
+| Swept | 0.070 | 0.4224% | 0.04251 | 0.000501 |
+| Tail | 0.045 | 0.4445% | 0.01440 | 0.000649 |
+
+The table records the zero-degree measurements. The three starters cleared both withdrawal directions and ten sampled STEP pulls each at 0° and 8° collective. No sampled pull showed a positive overlap volume. The tail with 0.070 mm relief exceeded the 0.5% cavity-volume limit at 0.5762%. Its smaller starting relief remains editable. The mesh clearance readings are comparable to the tessellation target and cannot establish a usable process allowance.
+
+On the layered swept sample with a 0.05 mm example adhesive at 1150 kg/m³, the bonded study measured 12.788 g. All 152 traces resolved, including six that needed a second solid intersection. The largest sampled gap was 0.000376 mm and the largest protrusion was 0.000966 mm. These are sample results for an illustrative stack. Inspect the reported edge compression and offset fallbacks before reusing it.
 
 ### Mounted blade verification
 

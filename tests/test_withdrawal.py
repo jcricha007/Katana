@@ -36,6 +36,23 @@ class WithdrawalTests(unittest.TestCase):
         self.assertEqual(sweep(a,a+[0,0,.05],1,10.,.06)["flagged_pairs"],1)
         self.assertEqual(sweep(a,a+[0,0,.05],1,10.,.04)["flagged_pairs"],0)
 
+    def test_first_obstruction_is_distinct_from_last_and_reverse_clearance(self):
+        import numpy as np
+        from katana_app.withdrawal import sweep
+        tri = np.array([[(0.,0.,0.),(1.,0.,0.),(0.,1.,0.)]])
+        travel = np.concatenate([tri+[0,0,z] for z in (.9,.3,-.04)])
+        report = sweep(tri,travel,-1,2.,.06)
+        self.assertEqual(report["flagged_pairs"],3)
+        self.assertAlmostEqual(report["first_pull_contact"]["setup_z_mm"],-.3)
+        self.assertAlmostEqual(report["last_contact_mm"],.9)
+        self.assertAlmostEqual(report["closing_contact_mm"],.04)
+        self.assertAlmostEqual(report["clearance_shortfall_mm"],.02)
+        clear = sweep(tri,tri+[0,0,.04],1,2.)
+        self.assertIsNone(clear["first_pull_contact"])
+        self.assertEqual(clear["flagged_pairs"],0)
+        self.assertAlmostEqual(clear["closing_contact_mm"],.04)
+        self.assertIsNone(sweep(tri,tri+[0,0,1],1,2.)["closing_contact_mm"])
+
     def test_vertical_sliding_and_multiple_leaves(self):
         import numpy as np
         from katana_app.withdrawal import sweep

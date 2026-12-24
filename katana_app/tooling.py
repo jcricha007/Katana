@@ -38,7 +38,7 @@ class ToolOptions:
 
 DIMENSIONS = {
     "root_clearance_mm": ("Root end clearance", 0, .5),
-    "cap_clearance_mm": ("Raked tip span allowance", 0, .5),
+    "cap_clearance_mm": ("Tip span allowance", 0, .5),
     "axial_gap_mm": ("Minimum axial separation", 0, .25),
     "relief_mm": ("Total chord relief", .01, .2),
     "loop_spacing_mm": ("Loop arm spacing", 1, 200),
@@ -54,6 +54,14 @@ DIMENSIONS = {
     "allowance_mm": ("Minimum blank allowance", .05, 25),
     "raw_margin_mm": ("Stock outside blank", .1, 500),
 }
+
+
+def initial_options(operation, project):
+    """Pick a starting relief before removing placement and control hardware."""
+    from .tail_rotor import is_tail
+    if operation == "mold-sweep" and is_tail(project):
+        return ToolOptions(relief_mm=.045)
+    return ToolOptions()
 
 
 def package_options(options, operation):
@@ -276,7 +284,9 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         report = export_step(project, step, operating_point=operating)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         release = operation.startswith("release")
-        identity = dict(operation=operation, revision=2 if release or operation in ("layer-solids", "mold-sweep") else 1, geometry_hash=project.geometry_hash(),
+        revisions = {"layer-solids":3, "layer-normal":2, "layer-bonded":2, "mold-fit":2, "mold-sweep":3}
+        identity = dict(operation=operation, revision=2 if release else revisions.get(operation,1),
+                        geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
         if project.layers or project.fill_material:
             identity["layup_hash"] = project.material_hash()
@@ -302,5 +312,10 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
             from .release import verify_release
             verify_release(stage)
         _publish_directory(stage, dest)
-    return dict(output=str(dest),status=record["status"],package_hash=record["package_hash"],geometry_hash=identity["geometry_hash"],
-                cad_pose_hash=identity["cad_pose_hash"],units="mm")
+    result = dict(output=str(dest),status=record["status"],package_hash=record["package_hash"],
+                  geometry_hash=identity["geometry_hash"],cad_pose_hash=identity["cad_pose_hash"],units="mm")
+    if "laminate" in record:
+        stack = record["laminate"]
+        result["stack_summary"] = (f"STEP mass {stack['measured_mass_g']:.3f} g · nominal {stack['nominal_mass_g']:.3f} g\n"
+                                   f"{stack['sections']['measured']} sections · {stack['compressed_samples']} compressed samples")
+    return result
