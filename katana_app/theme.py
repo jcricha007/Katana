@@ -97,6 +97,7 @@ def configure_style(root, mode="dark"):
     style.configure("TLabelframe.Label", background=p["panel"], foreground=p["foreground"])
     style.configure("TNotebook", background=p["panel"], borderwidth=0)
     style.configure("TNotebook.Tab", background=p["raised"], foreground=p["muted"], padding=(10, 7))
+    style.configure("Inspector.TNotebook.Tab", padding=(5, 7))
     style.map("TNotebook.Tab", background=[("selected", p["selection"]), ("active", p["active"])],
               foreground=[("selected", p["selected_text"]), ("active", p["foreground"])])
     style.configure("TProgressbar", background=p["accent"])

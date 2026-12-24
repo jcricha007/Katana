@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 23
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -262,6 +262,24 @@ class Document:
             if not isinstance(project, dict) or any(project.get(k, 0) != 0 for k in defaults):
                 raise ValueError("Invalid earlier loop profiles.")
             record = dict(record, project=dict(project, **defaults), schema_version=21)
+        if type(record.get("schema_version")) is int and record["schema_version"] == 21:
+            project = record.get("project")
+            if not isinstance(project, dict):
+                raise ValueError("Missing or invalid project data.")
+            mount = project.get("swashplate")
+            plate = mount.get("plate") if isinstance(mount, dict) else None
+            if isinstance(plate, dict) and {"servo_height_mm", "servo_arm_mm"}.intersection(plate):
+                raise ValueError("Unexpected servo head in an earlier project.")
+            record = dict(record, schema_version=22)
+        if type(record.get("schema_version")) is int and record["schema_version"] == 22:
+            project = record.get("project")
+            if not isinstance(project, dict):
+                raise ValueError("Missing or invalid project data.")
+            mount = project.get("swashplate")
+            plate = mount.get("plate") if isinstance(mount, dict) else None
+            if isinstance(plate, dict) and {"servo_width_mm", "servo_depth_mm", "rod_diameter_mm"}.intersection(plate):
+                raise ValueError("Unexpected cyclic head in an earlier project.")
+            record = dict(record, schema_version=23)
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"

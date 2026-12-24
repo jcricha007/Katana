@@ -22,7 +22,7 @@ class PlateFile:
         data = record.pop("plate", None)
         version = record.get("schema_version")
         if (record != {"type": "Katana.Swashplate", "schema_version": version, "units": "mm"}
-                or type(version) is not int or version not in (1, 2, 3)):
+                or type(version) is not int or version not in (1, 2, 3, 4, 5)):
             raise ValueError("Unsupported Katana swashplate file.")
         plate = plate_from_dict(data)
         if plate.version != version:
@@ -93,7 +93,7 @@ class Swashplate(PlateFile):
 
 @dataclass(frozen=True)
 class LinkedPlate(PlateFile):
-    """Static three-blade head. Dimensions and poses are in mm and degrees."""
+    """Static linked head. Dimensions and poses are in mm and degrees."""
     version = 2
     pitch_count = servo_count = 3
     name: str
@@ -160,9 +160,56 @@ class GuidedPlate(LinkedPlate):
         finite(self.guide_gap_mm, "Guide gap per side", .05, 1.5)
 
 
+@dataclass(frozen=True)
+class TwoBladeHead(GuidedPlate):
+    """Opposed pitch links and three stationary servo envelopes at neutral."""
+    version = 4
+    pitch_count = 2
+    servo_height_mm: float
+    servo_arm_mm: float
+
+    def __post_init__(self):
+        from .model import finite
+        super().__post_init__()
+        finite(self.servo_height_mm, "Servo case height", 14, 36)
+        finite(self.servo_arm_mm, "Servo arm length", 10, 22)
+
+
+@dataclass(frozen=True)
+class CyclicHead(TwoBladeHead):
+    """Neutral three-servo linkage with horizontal output shafts."""
+    version = 5
+    servo_width_mm: float
+    servo_depth_mm: float
+    rod_diameter_mm: float
+
+    def __post_init__(self):
+        from .model import finite
+        super().__post_init__()
+        finite(self.servo_height_mm, "Cyclic servo height", 22, 36)
+        finite(self.servo_width_mm, "Cyclic servo width", 16, 24)
+        finite(self.servo_depth_mm, "Cyclic servo depth", 16, 32)
+        finite(self.rod_diameter_mm, "Link rod diameter", 1.8, 3)
+        if self.outer_mm - self.gimbal_mm < 9:
+            raise ValueError("Leave at least 9 mm of diameter for the bearing and retaining rim.")
+        if self.lower_link_mm < 24:
+            raise ValueError("Use lower links of at least 24 mm for the servo horns.")
+        if self.mast_mm > 10:
+            raise ValueError("Use a mast up to 10 mm with the cyclic drive collar.")
+        if self.bore_mm >= self.mast_mm + 8:
+            raise ValueError("The gimbal bore must fit inside the mast support bearing.")
+
+    def check_mast(self, drop):
+        super().check_mast(drop)
+        # Allow the shaft to reach through the support deck at neutral.
+        deck_drop = drop + self.spacing_mm/2 + self.lower_link_mm + self.servo_height_mm - 8
+        if self.mast_length_mm < 6 + deck_drop + self.base_thickness_mm:
+            raise ValueError("Lengthen the mast to reach the servo support deck.")
+
+
 def plate_from_dict(data):
     if isinstance(data, dict):
-        for kind in (Swashplate, LinkedPlate, GuidedPlate):
+        for kind in (Swashplate, LinkedPlate, GuidedPlate, TwoBladeHead, CyclicHead):
             if set(data) == set(kind.__dataclass_fields__):
                 return kind(**data)
     raise ValueError("Unsupported swashplate fields.")
@@ -177,7 +224,20 @@ THREE_BLADE = LinkedPlate(
 )
 GUIDED_HEAD = GuidedPlate(**{**asdict(THREE_BLADE), "name": "Guided three-blade head"},
                           base_thickness_mm=5, guide_gap_mm=.25)
-PRESETS = {p.name: p for p in (THREE_BLADE, GUIDED_HEAD)}
+# Photo-inspired proportions, not dimensions measured from the reference.
+TWO_BLADE = TwoBladeHead(**{**asdict(GUIDED_HEAD), "name": "Two-blade servo head",
+                            "mast_length_mm": 150, "lower_link_mm": 32,
+                            "pitch_phase_deg": -42, "servo_phase_deg": 15},
+                         servo_height_mm=22, servo_arm_mm=13)
+CYCLIC_HEAD = CyclicHead(
+    name="Two-blade cyclic head", bore_mm=8.3, mast_mm=8, mast_length_mm=146,
+    gimbal_mm=22.5, outer_mm=34, spacing_mm=13, ball_mm=5.5,
+    pitch_pcd_mm=60, servo_pcd_mm=58, pitch_phase_deg=-55, servo_phase_deg=0,
+    upper_link_mm=36, lower_link_mm=32, base_thickness_mm=4, guide_gap_mm=.25,
+    servo_height_mm=32, servo_width_mm=20, servo_depth_mm=21, servo_arm_mm=18,
+    rod_diameter_mm=2.5,
+)
+PRESETS = {p.name: p for p in (CYCLIC_HEAD, TWO_BLADE, THREE_BLADE, GUIDED_HEAD)}
 
 
 @dataclass(frozen=True)
@@ -206,6 +266,9 @@ class SwashplateMount:
             depth = project.hardware.grip_gap_mm / 2 + project.hardware.plate_thickness_mm
             if self.drop_mm < p.spacing_mm / 2 + p.upper_link_mm + depth + 3:
                 raise ValueError("Increase center drop to clear the lower grip faces.")
+            if isinstance(p, CyclicHead):
+                from .cyclic_rotor import validate
+                validate(project)
             if project.root_offset_mm < p.pitch_pcd_mm / 2 + 5:
                 raise ValueError("Increase root offset to leave room for the pitch horns.")
             return

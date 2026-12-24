@@ -38,6 +38,11 @@ def validate_hardware(project):
         raise ValueError("Grip must end before the blade tip.")
 
 
+def has_spindle_grips(project):
+    from .swashplate import CyclicHead
+    return project.swashplate is not None and isinstance(project.swashplate.plate, CyclicHead)
+
+
 def grip_boxes(project):
     h=project.hardware
     start=project.hub_radius_mm*.4-project.root_offset_mm
@@ -56,6 +61,10 @@ def pin_cylinders(project):
 
 
 def build_hardware(gmsh, project, collective_deg=0):
+    if has_spindle_grips(project):
+        from .cyclic_rotor import layout
+        from .linked_head import build
+        return build(gmsh, layout(project, collective_deg))
     from .geometry import transform_blade_entities
     occ=gmsh.model.occ
     h=project.hardware
@@ -89,6 +98,10 @@ def build_hardware(gmsh, project, collective_deg=0):
 
 
 def preview_hardware(project, collective_deg=0):
+    if has_spindle_grips(project):
+        from .cyclic_rotor import layout
+        from .linked_head import preview
+        return preview(layout(project, collective_deg))
     from .geometry import place_blade_point
     vertices,edges,faces=[],[],[]
     def add(points, panels, blade=None, *, outline=True):
