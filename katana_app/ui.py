@@ -753,6 +753,14 @@ class KatanaWindow(ttk.Frame):
     def _quality_summary(self, stats):
         units = self.document.project.display_units
         lines = []
+        tip = stats.get("tip_comparison")
+        if tip:
+            peak = tip["worst"]["peak_per_mm"]
+            curvature = (peak["peak_per_mm"]*(25.4 if units=="in" else 1)) if peak else None
+            lines.append(f"Tip transfer {tip['status']}    {tip['matched']} matched    {tip['unresolved']} unresolved"
+                         + (f"    Peak curvature {curvature:.4g}/{units}" if peak else ""))
+            if tip["flags"]:
+                lines.append("Inspect tip    "+", ".join(tip["flags"]))
         if stats.get("loop_openings"):
             value = stats["loop_openings"]["minimum_arm_opening_mm"]
             lines.append(f"Smallest sampled arm opening {self._display(value, True)} {units} at mid-plane")

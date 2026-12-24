@@ -81,4 +81,7 @@ def root_joints(model, blade, project, station_y):
         report[name] = dict(samples=len(rows),
             worst_angle=max(rows,key=lambda r:r["tangent_break_deg"],default=None),
             worst_curvature=max(rows,key=lambda r:r["curvature_jump_per_mm"],default=None))
+    if project.tip_shape:
+        from .tip_quality import measure
+        report["tip_skin"] = measure(model,blade,project)
     return report
