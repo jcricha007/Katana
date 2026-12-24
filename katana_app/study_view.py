@@ -146,6 +146,8 @@ def study(parent,folder):
                 if abs(float(sample["span_fraction"])-r)>1.e-7 or not sample["index_from_trailing_edge"]:
                     continue
                 j = int(sample["index_from_trailing_edge"])
+                if sample["condition"] == "pole compression":
+                    j = min(range(len(pairs)//2+1), key=lambda k: abs(pairs[k][0]-float(sample["x_mm"])))
                 if not 0<=j<len(pairs):
                     continue
                 color = "#ffc75f" if "fallback" in sample["condition"] else "#ff886e"
@@ -153,7 +155,7 @@ def study(parent,folder):
                     px,pz = xy(*pt)
                     section.create_oval(px-2,pz-2,px+2,pz+2,outline=color,fill=color)
             idx = row.get("index_from_trailing_edge")
-            if idx and 0<=int(idx)<len(pairs):
+            if row.get("condition") != "pole compression" and idx and 0<=int(idx)<len(pairs):
                 x = pairs[int(idx)][0]
             elif row.get("x_mm"):
                 x = float(row["x_mm"])

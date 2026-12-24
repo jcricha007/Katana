@@ -83,7 +83,7 @@ class ToolDialog(ManufacturingOptionsDialog):
             self.note = ("Assign a core and a full-span adhesive last on both skins. "
                          "The same adhesive fills both edge bands.")
         if kind in ("layer-solids", "layer-normal"):
-            self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
+            self.note = "Use matched C1 or C2 skins for detailed normals or ply drops. Check thinner edges and compare measured and nominal mass."
         if kind == "mold-exact":
             self.note = "Cut the reopened blade directly. No cavity allowance. A nominal contact stays on HOLD."
         if kind in ("mold-study", "mold-fit", "mold-sweep"):

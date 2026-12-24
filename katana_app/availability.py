@@ -24,10 +24,9 @@ def reason(p, kind):
     if kind.startswith("layer-"):
         if not p.layers:
             return "Define the material layers first."
-        if detailed(p) and kind != "layer-solids":
-            return "Choose Ply and core STEP for a detailed blade. Normal and bonded modes require an untrimmed ruled skin."
-        if detailed(p) and any(row.start or row.end != 1 for row in p.layers):
-            return "Finished-surface ply cuts require full-span layers."
+        if detailed(p) and p.loft_mode == "ruled" and (kind != "layer-solids" or
+                any(row.start or row.end != 1 for row in p.layers)):
+            return "Choose matched C1 or C2 skins for trimmed normals, bonding or ply drops."
         if kind == "layer-bonded":
             film = p.layers[-1]
             if not (p.fill_material and len(p.layers)>1 and film.kind == "adhesive" and

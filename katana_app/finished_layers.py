@@ -30,7 +30,7 @@ def split_layers(part, project):
     return result, depth
 
 
-def probes_for(part, project, depth):
+def probes_for(part, project, depth, *, cuts=(), taper=None):
     query = LineSection(part)
     extent = 2*part.BoundingBox().DiagonalLength
     stations = [s.radius_fraction*project.span_mm for s in project.stations]
@@ -40,11 +40,18 @@ def probes_for(part, project, depth):
     ys = set(stations[1:-1])
     ys.update((x+y)/2 for x,y in zip(stations,stations[1:]))
     ys.update((.002*span,.998*span,bore))
+    for r in cuts:
+        ys.update((r*span-.015,r*span+.015))
     for sign in (-1,1):
         for dr in (-.05,.05,project.root_fillet_mm+.1):
             ys.add(bore+sign*(radius+dr))
     rows,limits = [],[]
     for y in sorted(v for v in ys if 0<v<span):
+        required = sum(depth.values())
+        if taper is not None:
+            from .layer_solids import fraction
+            required = sum((2 if ply.side == "both" else 1)*ply.thickness_mm*fraction(ply,y/span,taper,0.)
+                           for ply in project.layers)
         # Locate the real mid-depth chord, including both sides of the bore.
         i = next(i for i,t in enumerate(stations[1:]) if t >= y)
         a,b = project.stations[i:i+2]
@@ -63,9 +70,9 @@ def probes_for(part, project, depth):
                     limits.append((y/span,"both","","","unresolved","",x,y))
                     continue
                 available = sum(b-a for a,b in spans)
-                if available < sum(depth.values()):
+                if available < required:
                     limits.append((y/span,"both","","","edge termination",
-                                   available/sum(depth.values()),x,y))
+                                   available/required,x,y))
     return rows,limits
 
 

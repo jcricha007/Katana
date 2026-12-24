@@ -30,7 +30,7 @@ For a closed propeller use **Shape and pitch controls**. The airfoil option is a
 
 Select the design package and export to a new directory. **View → Review latest mold or layer study** reopens the latest result. **View → Open study folder** also reads previously saved packages. Keep each manifest and its files together.
 
-| Local check | Result and interpretation |
+| Local check | Result and interpretation (initial layer results precede the follow-up below) |
 | --- | --- |
 | Tail blade, 0.045 mm chord relief, zero requested axial gap | Both halves cleared the triangle sweep and ten sampled STEP pulls. |
 | Same blade, 0.010 mm requested axial gap | HOLD. Lower and upper reverse contacts were approximately 0.00083 and 0.00065 mm. The contact distances approach the mesh resolution. |
@@ -41,7 +41,7 @@ Select the design package and export to a new directory. **View → Review lates
 
 The layer chart shows where thickness is lost. Select a row to see its span, profile location and local measurements. The profile is sampled from the saved design. The table uses reopened solids. The additional lines around bores and drops are in `layer-refined.csv`. A disagreement above 0.001 mm triggers a separate solid intersection on the same line. The CSV preserves the original measurement and the recheck.
 
-The finished-blade partition uses translated copies of the actual STEP along local Z, upper skin first. It supports full-span plies. The 3D intersections of the reopened pieces can take several minutes. The default desktop timeout for this operation is 20 minutes. Inspect edge termination, thickness and the material table even when volume closes. Normal offsets, adhesive closeouts and partial plies still require a supported ruled skin.
+**[Detailed layer follow-up](DETAILED_LAYERS.md)** — The swept skin now uses chord-length interpolation on exposed faces. The earlier 0.00582 mm gap is below the 0.001 mm review limit on repeat checks. Edge compression still triggers HOLD. Matched C1 and C2 skins support tapered partial plies, projected normal depth and bonded closeouts. Trimmed ruled blades retain the full-span local Z partition. The independent STEP intersections can take several minutes. The desktop allows 20 minutes for detailed stacks.
 
 ## Check linkage motion
 

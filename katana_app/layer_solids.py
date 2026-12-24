@@ -26,7 +26,7 @@ def depth_factors(points, depth):
     return 1/np.clip(cosine,.5,1.)
 
 
-def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None, probes=None, edge=.04):
+def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None, probes=None, edge=.04, skin_ids=None):
     """Build all boundaries on one span grid in blade coordinates."""
     import numpy as np
     radii = [s.radius_fraction for s in effective_stations(project)]
@@ -75,6 +75,8 @@ def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None
                 j = min(range(1,mid), key=lambda j:abs(profile[j][0]-x))
                 probes.append((span, name, centers[j], b[j]-a[j]))
         previous,prior_row = r,row
+        if skin_ids is not None:
+            skin_ids.update((id(upper),id(lower)))
         gap = lower-upper
         height = np.linalg.norm(gap, axis=1)
         thickness = [p.thickness_mm*fraction(p,r,taper,root) for p in project.layers]
@@ -102,22 +104,28 @@ def interfaces(project, length, normal=False, evidence=None, *, diagnostics=None
             if not p.start <= r <= p.end:
                 continue
             if p.side != "lower":
-                inner = upper + top[n-1][:,None]*direction
+                inner = upper if h == 0 else upper + top[n-1][:,None]*direction
                 bodies.setdefault(f"ply-{n:02}-upper",[]).append((upper,inner))
                 upper = inner
             if p.side != "upper":
-                inner = lower - bottom[n-1][:,None]*direction
+                inner = lower if h == 0 else lower - bottom[n-1][:,None]*direction
                 bodies.setdefault(f"ply-{n:02}-lower",[]).append((lower,inner))
                 lower = inner
         bodies["core"].append((upper,lower))
     return bodies, clipped
 
 
-def enclose(rows, name, interval=None):
+def enclose(rows, name, interval=None, skin_ids=()):
     cq = kernel()
     def curve(points):
-        edge = cq.Edge.makeSpline([cq.Vector(*p) for p in points], parameters=list(range(len(points))))
-        return edge.trim(*interval) if interval else edge
+        import numpy as np
+        # Match the chord-length interpolation of the finished outer spline,
+        # including exposed patches after an asymmetric or tapered ply drop.
+        index = np.arange(len(points))
+        params = (np.r_[0., np.cumsum(np.linalg.norm(np.diff(points,axis=0),axis=1))]
+                  if id(points) in skin_ids else index)
+        edge = cq.Edge.makeSpline([cq.Vector(*p) for p in points], parameters=params.tolist())
+        return edge.trim(*np.interp(interval,index,params)) if interval else edge
     pairs = [(curve(a),curve(b)) for a,b in rows]
     ruled = cq.Face.makeRuledSurface
     faces = []
@@ -141,12 +149,14 @@ def enclose(rows, name, interval=None):
 def make_layers(stage, part, options, record, plane, project):
     from .availability import detailed
     finished = detailed(project)
-    if not project.layers or (finished and record["operation"] != "layer-solids"):
-        raise ValueError("Use ply and core STEP with full-span layers for a detailed blade.")
+    if not project.layers:
+        raise ValueError("Define the material layers first.")
+    matched = finished and project.loft_mode != "ruled"
     normal = record["operation"] == "layer-normal"
     bonded = record["operation"] == "layer-bonded"
     stats = dict(normal_samples=0, fallback_samples=0)
     intervals = {}
+    skin_ids = set()
     if bonded:
         import numpy as np
         film = project.layers[-1]
@@ -167,12 +177,21 @@ def make_layers(stage, part, options, record, plane, project):
     diagnostics,probes,refined = [],[],[]
     if finished:
         from .finished_layers import split_layers, probes_for
-        bodies, depth = split_layers(part,project)
-        probes, diagnostics = probes_for(part,project,depth)
-        clipped = 0
+        if matched:
+            from .skin_partitions import partition
+            bodies, depth, cuts = partition(part, project, options, intervals, normal or bonded, stats, diagnostics)
+            clipped = len(diagnostics)
+            probes, limits = probes_for(part, project, depth, cuts=cuts, taper=options.drop_length_mm/project.span_mm)
+            diagnostics.extend(limits)
+        else:
+            if normal or bonded:
+                raise ValueError("Use a matched C1 or C2 loft for detailed layers.")
+            bodies, depth = split_layers(part,project)
+            probes, diagnostics = probes_for(part,project,depth)
+            clipped = 0
     else:
         bodies, clipped = interfaces(project, options.drop_length_mm, normal, stats if bonded else None,
-                                     diagnostics=diagnostics, probes=probes, edge=ratio/2 if bonded else .04)
+                                     diagnostics=diagnostics, probes=probes, skin_ids=skin_ids, edge=ratio/2 if bonded else .04)
         # Probe immediately inboard/outboard of drops and through the bore wall.
         from .finished_layers import probes_for
         if not project.tip_shape:
@@ -185,7 +204,7 @@ def make_layers(stage, part, options, record, plane, project):
                             rr = r + sign*.015/project.span_mm
                             if 0 < rr < 1:
                                 refined.append((rr,"drop",(0,rr*project.span_mm,0),(0,0,1)))
-    if bonded:
+    if bonded and not finished:
         for label in ("closeout-leading", "closeout-trailing"):
             bodies[label] = bodies["core"]
     cq = kernel()
@@ -198,7 +217,7 @@ def make_layers(stage, part, options, record, plane, project):
     mass = volume = 0.
     reopened = {}
     for name, rows in bodies.items():
-        shape = rows if finished else single(enclose(rows,name,intervals.get(name)).cut(bore),name)
+        shape = rows if finished else single(enclose(rows,name,intervals.get(name),skin_ids).cut(bore),name)
         body = checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
         reopened[name] = body.transformShape(plane.fG)
         item = record["solids"][name+".step"]
@@ -248,7 +267,7 @@ def make_layers(stage, part, options, record, plane, project):
         stack = record["laminate"]
         stack.update(method="Finished STEP, local Z offsets, outside in, upper first. "
                      "Thin regions terminate at the envelope. Inspect the edge treatment.",
-                     terminated_samples=len(diagnostics), depth_mm=depth)
+                     terminated_samples=sum(row[4] == "edge termination" for row in diagnostics), depth_mm=depth)
         record["status"] = ("HOLD - inspect edge termination and remaining thickness"
                             if diagnostics and not record["status"].startswith("HOLD") else record["status"])
         try:
@@ -269,3 +288,12 @@ def make_layers(stage, part, options, record, plane, project):
                    "Closeout bands follow root chord fractions.",
             adhesive_mass_g=sum(item["mass_g"] for item in record["solids"].values()
                                 if item.get("kind") in ("adhesive", "closeout")))
+    if matched:
+        record["laminate"].update(method="Matched STEP spline control nets with tapered drops and shared interfaces. "
+            "Compression reserves 15% of depth at paired poles. " +
+            ("Normal projection capped at twice nominal depth. " if normal or bonded else "Section depth. ") +
+            ("Closeouts follow root chord fractions. " if bonded else "") + "Inspect skin and trim thickness.")
+        if normal:
+            record["laminate"].update(stats)
+    if clipped and not record["status"].startswith("HOLD"):
+        record["status"] = "HOLD - inspect layer-limits.csv for local compression"
