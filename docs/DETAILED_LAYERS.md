@@ -7,6 +7,7 @@ Select a helicopter blade or use one local blade from an assembly. Define the co
 | Ply and core STEP | Depth along corresponding upper and lower sections |
 | Normal thickness | Depth corrected by the sampled skin normal, capped at twice nominal depth |
 | Bonded core and edge closeouts | Normal projection, full-span adhesive film on both sides and two adhesive edge bands |
+| Bonded stack with full-depth edge fill | Plies and core end inboard of both thin edges. The final adhesive fills both bands through the blade depth. |
 
 A bonded stack needs a core and a final adhesive layer spanning both sides from root to tip. Place any partial or single-sided tape before the film. Each interior start and end needs room for the drop taper. Two ramps must fit inside a ply with two interior ends. Closeout widths are specified at the root and follow the corresponding section parameters through the blade.
 
@@ -21,3 +22,28 @@ Plain ruled skins keep the section workflow, with the outside spline using the s
 ## Reproducible example
 
 Start with the two-blade cyclic head and extract one blade. Use C2, a 1 mm quintic shoulder and a 0.15 mm root fillet. Assign a 0.08 mm full-span skin, a 0.04 mm tape from 25% to 70% span and a 0.05 mm full-span adhesive film. At 6 mm taper length and 0.8 mm edge width this creates nine material bodies. The test checks 205 section lines, STEP readback and independent volumes. The example retains an edge review hold.
+
+## Full-depth edge fill
+
+Use this alternate design when the available depth near a thin edge cannot fit the selected plies. The original layer studies keep their diagnostics. Choose **Bonded stack with full-depth edge fill** in the desktop or run either command from a checkout with the CAD dependencies installed. Choose a fresh output folder for each run.
+
+```powershell
+python -m katana_app layer-edge samples/layup/edge-fill-swept.katana --output swept-study
+python -m katana_app layer-edge samples/layup/edge-fill-tapered.katana --output tapered-study --drop-length-mm 6 --closeout-mm 0.8
+```
+
+The minimum root width starts at 0.8 mm per edge. The study uses a common band across the span. It moves the cuts inward to exclude compression and offset fallback locations, including the affected cubic basis support on matched skins. It rejects insufficient chord and a cut reaching the root bore allowance. The remaining skins, film and core share the new trim. The finished exterior stays fixed. The example assumes the adhesive can also serve as bulk fill. Verify the material and the mass penalty before adopting this design.
+
+| Example | Root leading / trailing fill (mm) | Chord retained | Fill mass (g) | Total STEP mass (g) | Retained ply checks | Section checks |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Swept ruled](../samples/layup/edge-fill-swept.katana) | 0.872 / 3.820 | 70.7% | 4.054 | 13.393 | 804 | 152 and 86 refined |
+| [Partial taper C2](../samples/layup/edge-fill-tapered.katana) | 0.872 / 1.528 | 85.0% | 1.672 | 6.807 | 114 | 205 |
+
+Inspect these outputs together.
+
+- `edge-fill.csv` gives nominal widths at design stations. `edge-replaced.csv` preserves the original compression and projection fallback samples outside the retained stack. The swept and C2 examples replace 441 and 293 compression locations respectively.
+- `ply-depth.csv` records the actual line and scheduled ramp thickness for every active side near both trims and mid-chord between successive stations and ramp breaks. The line follows the local upper-to-lower section pair. Shortfalls over 0.001 mm, unresolved intersections and unmeasured plies keep the study on HOLD.
+- `layer-sections.csv` checks the full envelope independently. A finished edge termination is intentional only where reopened fill accounts for the entire corresponding section line. Unexplained material loss remains visible in `layer-limits.csv`.
+- The trimmed C2 case also checks all nine reopened solids in their saved STEP frame. Each subtraction must remove the expected material volume. Separate checks bound missing, overlapping and excess volume. All three were zero in the partial taper example.
+
+Both examples returned **Study only**. Section depth can exceed actual normal thickness on a sloping surface. Evaluate fiber drape, load transfer at the abrupt chordwise ends, cured resin thickness, shrinkage and the physical edge detail separately.

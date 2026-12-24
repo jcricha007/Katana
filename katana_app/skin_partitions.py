@@ -53,7 +53,7 @@ def panels(part, span, cuts):
         raise ValueError("Incomplete finished loft. Use paired C1 or C2 skins.")
 
 
-def partition(part, project, options, intervals, normal, stats, limits):
+def partition(part, project, options, intervals, normal, stats, limits, *, edge_fill=None):
     """Split the remaining solid at each cumulative interface, retaining actual trims."""
     import numpy as np
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeEdge
@@ -75,6 +75,7 @@ def partition(part, project, options, intervals, normal, stats, limits):
 
     seam = None
     witnesses = {}
+    sections = []
     for upper, lower, rs in panels(part, project.span_mm, sorted(cuts)):
         n = upper.NbUPoles()
         def poles(surface, indices):
@@ -93,6 +94,9 @@ def partition(part, project, options, intervals, normal, stats, limits):
         if normal:
             stats["normal_samples"] += factors.size
             stats["fallback_samples"] += int(np.count_nonzero(factors >= 2.))
+            if edge_fill is not None:
+                for k,j,i in zip(*np.where(factors >= 2.)):
+                    limits.append((rs[j],("upper","lower")[k],"",int(i),"pole fallback","",*outside[k][j,i,:2]))
         total = np.zeros_like(length)
         layers = []
         for index, ply in enumerate(project.layers,1):
@@ -139,6 +143,13 @@ def partition(part, project, options, intervals, normal, stats, limits):
                 piece.Segment(u0,u1,parameter(start),parameter(stop))
                 builder = BRepBuilderAPI_MakeFace(piece,1.e-7)
                 tools.setdefault(name,[]).append(cq.Face(builder.Face()))
+        sections.append((upper,lower,rs,skin))
+
+    if edge_fill is not None:
+        from .edge_fill import plan
+        plan(project,intervals,limits,edge_fill)
+    for upper,lower,rs,skin in sections:
+        n = upper.NbUPoles()
         # Choose material by an interior point in the final core. A thick
         # asymmetric ply can be larger than the remainder. Never sort by mass.
         for label, (u0,u1) in (intervals or {"core":(0,n-3)}).items():
@@ -152,9 +163,10 @@ def partition(part, project, options, intervals, normal, stats, limits):
             if part.isInside(point):
                 witnesses[label] = point
         if intervals:
+            faces = (upper,lower) if edge_fill is not None else skin
             for u in intervals["core"]:
                 edges = [cq.Edge(BRepBuilderAPI_MakeEdge(s.UIso(t)).Edge())
-                         for s,t in ((skin[0],u),(skin[1],n-3-u))]
+                         for s,t in ((faces[0],u),(faces[1],n-3-u))]
                 closeouts.append(cq.Face.makeRuledSurface(*edges))
 
     def find_region(bodies,label):
@@ -165,20 +177,24 @@ def partition(part, project, options, intervals, normal, stats, limits):
         bodies.remove(found[0])
         return single(found[0],label)
 
-    current, pieces = part, {}
+    def separate_bands(current):
+        bodies = current.split(*closeouts).Solids()
+        if len(bodies) != 3:
+            raise ValueError("Closeouts cross a trim or do not split the core into three solids.")
+        for label in ("closeout-leading", "closeout-trailing"):
+            pieces[label] = find_region(bodies,label)
+        return find_region(bodies, "core")
+
+    pieces = {}
+    current = separate_bands(part) if edge_fill is not None else part
     for name, faces in sorted(tools.items(),key=lambda item: (int(item[0].split("-")[1]),item[0].endswith("lower"))):
         bodies = current.split(*faces).Solids()
         if len(bodies) != 2:
             raise ValueError(f"{name} does not form a contiguous tapered ply ({len(bodies)} regions).")
         current = find_region(bodies, "core")
         pieces[name] = single(bodies[0],name)
-    if closeouts:
-        bodies = current.split(*closeouts).Solids()
-        if len(bodies) != 3:
-            raise ValueError("Closeouts cross a trim or do not split the core into three solids.")
-        for label in ("closeout-leading", "closeout-trailing"):
-            pieces[label] = find_region(bodies,label)
-        current = find_region(bodies, "core")
+    if closeouts and edge_fill is None:
+        current = separate_bands(current)
     pieces["core"] = single(current,"Core")
     if not math.isclose(sum(b.Volume(1.e-8) for b in pieces.values()),part.Volume(1.e-8),rel_tol=1.e-5):
         raise ValueError("Finished skin cuts did not conserve volume.")
