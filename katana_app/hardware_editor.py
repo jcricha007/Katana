@@ -29,6 +29,8 @@ class HardwareEditor(ttk.Frame):
         ttk.Checkbutton(self, text="Include hub, grips and pins", variable=self.enabled).pack(anchor="w")
         self.travel = ttk.Checkbutton(self, text="Use articulated travel hardware",variable=self.travel_fit)
         self.travel.pack(anchor="w")
+        self.stop = {}
+        app._field(self,"stop_deg","Bushed grip stop (deg, 0 off)",self.stop)
         ttk.Label(self,text="Tail spindle grips or cyclic joint relief. Recheck the commanded range in View → Linkage motion.",
                   style="Muted.TLabel",wraplength=305).pack(fill="x",pady=3)
         ttk.Label(self, textvariable=self.units, style="Section.TLabel").pack(anchor="w", pady=(14, 4))
@@ -80,6 +82,7 @@ class HardwareEditor(ttk.Frame):
         self.enabled.set(project.hardware is not None)
         self.units.set(f"Dimensions ({project.display_units})")
         hardware = project.hardware or RotorHardware()
+        self.stop["stop_deg"].set(str(hardware.stop_deg))
         for key, var in self.values.items():
             var.set(self.app._display(getattr(hardware, key), length=True))
 
@@ -87,7 +90,8 @@ class HardwareEditor(ttk.Frame):
         if not self.enabled.get():
             return None
         hardware = project.hardware or RotorHardware()
-        return RotorHardware(travel_fit=self.travel_fit.get(),**{
+        stop = self.app._parse_or_original(self.stop["stop_deg"].get(),hardware.stop_deg,length=False)
+        return RotorHardware(travel_fit=self.travel_fit.get(),stop_deg=stop if self.travel_fit.get() else 0,**{
             key: self.app._parse_or_original(var.get(), getattr(hardware, key), length=True)
             for key, var in self.values.items()
         })

@@ -322,7 +322,7 @@ class SwashplateEditor(ttk.Frame):
         plate = self.plate()
         hardware = self.original.hardware
         if hardware and hardware.travel_fit and not isinstance(plate,CyclicHead):
-            hardware = replace(hardware,travel_fit=False)
+            hardware = replace(hardware,travel_fit=False,stop_deg=0)
         if isinstance(plate, LinkedPlate) and not hardware:
             from .hardware import RotorHardware
             hardware = RotorHardware(shaft_bore_mm=plate.bore_mm, grip_width_mm=18)
@@ -473,7 +473,7 @@ class SwashplateEditor(ttk.Frame):
         if self.discard(True):
             hardware = self.original.hardware
             if hardware and hardware.travel_fit:
-                hardware = replace(hardware,travel_fit=False)
+                hardware = replace(hardware,travel_fit=False,stop_deg=0)
             return self.commit(replace(self.original,swashplate=None,hardware=hardware))
         return False
 

@@ -42,10 +42,14 @@ def layout(project,collective=0):
             return Prism(tuple(at(x,y,z0) for x,y in profile),sub(at(0,0,z1),at(0,0,z0)))
 
         # A short shoulder, running journal and a recessed axial stop.
-        yoke.solids.extend([shaft(hub-1.8,hub+.65,2.25),shaft(hub+.2,root-5.1,1.35),
-                            shaft(root-6.5,root-5.,1.8)])
+        yoke.solids.append(shaft(hub-1.8,hub+.65,2.25))
+        if h.stop_deg:
+            from .spindle_service import install
+            install(project,i,collective,yoke,grip,pin,parts)
+        else:
+            yoke.solids.extend([shaft(hub+.2,root-5.1,1.35),shaft(root-6.5,root-5.,1.8)])
+            grip.cuts.extend([shaft(hub+.7,root-4.7,1.5),shaft(root-6.7,root-4.7,1.95)])
         grip.solids.append(shaft(hub+1.,root-2.,2.65))
-        grip.cuts.extend([shaft(hub+.7,root-4.7,1.5),shaft(root-6.7,root-4.7,1.95)])
         web = [(-2.,-4.6),(2.,-4.6),(half_width,-3.6),(half_width,-.5),
                (-half_width,-.5),(-half_width,-3.6)]
         grip.solids.append(extrusion(web,-depth,depth))

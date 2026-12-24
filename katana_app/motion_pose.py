@@ -139,6 +139,9 @@ def transforms(project,row):
         poses[f"retention-pin-{i}"] = rotor if fixed_fork else blade
         if not fixed_fork:
             poses[f"blade-grip-{i}"] = blade
+        if project.hardware.stop_deg:
+            poses[f"journal-bushing-{i}"] = poses[f"pin-keeper-{i}"] = blade
+            poses[f"spindle-stop-{i}"] = rotor
     for rod in row["rods"]:
         kind,idx = rod["name"].lower().split()
         i = int(idx)-1

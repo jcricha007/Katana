@@ -87,6 +87,8 @@ def main(argv=None):
     motion.add_argument("--inputs",nargs="+",type=float,required=True,help="Slider mm or three servo angles")
     motion.add_argument("--steps",type=int,default=12)
     motion.add_argument("--solids",action="store_true",help="Check named moving STEP bodies at each closed pose")
+    motion.add_argument("--pair",nargs=2,help="Component IDs for continuous relative motion checks with --solids")
+    motion.add_argument("--surface-tolerance-mm",type=float,default=0.,help="Allowed deviation per mating face")
     motion.add_argument("--rod-limit",type=float,help="Maximum rod tilt from vertical, in degrees")
     motion.add_argument("--output",required=True,type=Path)
     worker=sub.add_parser("worker",help=argparse.SUPPRESS)
@@ -156,9 +158,14 @@ def main(argv=None):
         project = doc.project.local_blade() if getattr(args, "blade_only", False) else doc.project
         if args.command=="motion":
             from .motion import sweep
-            report = sweep(doc.project,args.inputs,args.steps,rod_limit_deg=args.rod_limit,solids=args.solids)
+            report = sweep(doc.project,args.inputs,args.steps,rod_limit_deg=args.rod_limit,solids=args.solids,
+                           pair=args.pair,surface_tolerance_mm=args.surface_tolerance_mm)
             atomic_write(args.output,json_bytes(report),overwrite=False)
-            print(json.dumps(dict(output=str(args.output),samples=len(report["rows"]),first_issue=report["first_issue"])))
+            summary = dict(output=str(args.output),samples=len(report["rows"]),first_issue=report["first_issue"])
+            for check in ("spindle_fit","continuous"):
+                if check in report:
+                    summary[check] = report[check]["status"]
+            print(json.dumps(summary))
             return 0
         if args.command=="materials":
             from .layup import schedule

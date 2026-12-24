@@ -12,11 +12,15 @@ class RotorHardware:
     pin_end_margin_mm: float = 5
     pin_clearance_mm: float = .1
     travel_fit: bool = False
+    stop_deg: float = 0
 
     def __post_init__(self):
         from .model import finite
         if type(self.travel_fit) is not bool:
             raise ValueError("Travel hardware must be on or off.")
+        finite(self.stop_deg,"Spindle pitch stop",0,45)
+        if self.stop_deg and (not self.travel_fit or self.stop_deg < 2):
+            raise ValueError("Use articulated hardware and a stop from 2 to 45 degrees, or 0 to disable.")
         for key, lo, hi in (("shaft_bore_mm", .1, 500), ("grip_width_mm", 1, 1000),
                            ("grip_gap_mm", .1, 300), ("plate_thickness_mm", .1, 100),
                            ("pin_end_margin_mm", .1, 100), ("pin_clearance_mm", .001, 10)):
@@ -37,6 +41,9 @@ def validate_hardware(project):
         if isinstance(plate,TailSlider):
             from .tail_spindle import validate
             validate(project)
+        if h.stop_deg:
+            from .spindle_service import sizes
+            sizes(project)
     if h.shaft_bore_mm >= project.hub_radius_mm*1.5:
         raise ValueError("Shaft bore must leave at least one quarter of the hub radius as radial wall.")
     if project.root_offset_mm <= project.hub_radius_mm+1:
@@ -56,11 +63,15 @@ def has_spindle_grips(project):
 
 
 def spindle_names(project):
+    extra = [f"{label} {i+1}" for label in ("Journal bushing","Spindle stop","Pin keeper")
+             for i in range(project.blade_count)] if project.hardware.stop_deg else []
     return (["Spindle yoke"]+[f"Blade grip {i+1}" for i in range(project.blade_count)]
-            +[f"Retention pin {i+1}" for i in range(project.blade_count)])
+            +[f"Retention pin {i+1}" for i in range(project.blade_count)]+extra)
 
 
 def spindle_layout(project,collective):
+    if project.hardware.stop_deg and abs(collective)>project.hardware.stop_deg+1.e-8:
+        raise ValueError("Collective exceeds the spindle pitch stops.")
     from .tail_rotor import is_tail
     if is_tail(project):
         from .tail_spindle import layout

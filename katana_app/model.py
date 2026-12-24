@@ -468,6 +468,8 @@ class Project:
     def to_dict(self):
         data=asdict(self)
         # Preserve original geometry hashes and files for fixed hardware.
+        if self.hardware and not self.hardware.stop_deg:
+            data["hardware"].pop("stop_deg")
         if self.hardware and not self.hardware.travel_fit:
             data["hardware"].pop("travel_fit")
         data["layers"] = [p.record() for p in self.layers]
