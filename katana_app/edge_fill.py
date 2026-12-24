@@ -48,6 +48,8 @@ def classify_limits(part, pieces, rows):
     """An edge termination is intentional only if a reopened resin band fills the line."""
     envelope = LineSection(part)
     bands = [LineSection(pieces["closeout-"+side]) for side in ("leading","trailing")]
+    if "trailing-insert" in pieces:
+        bands.append(LineSection(pieces["trailing-insert"]))
     extent = part.BoundingBox().DiagonalLength*2
     unresolved = []
     covered = 0

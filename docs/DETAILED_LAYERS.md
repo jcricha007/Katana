@@ -47,3 +47,17 @@ Inspect these outputs together.
 - The trimmed C2 case also checks all nine reopened solids in their saved STEP frame. Each subtraction must remove the expected material volume. Separate checks bound missing, overlapping and excess volume. All three were zero in the partial taper example.
 
 Both examples returned **Study only**. Section depth can exceed actual normal thickness on a sloping surface. Evaluate fiber drape, load transfer at the abrupt chordwise ends, cured resin thickness, shrinkage and the physical edge detail separately.
+
+## Drape, ply ends and a lighter edge
+
+Start with either edge-fill sample under `samples/layup`. In the layup editor enter a spacing in millimeters and select **Stagger partial skins**. Start points and end points are handled separately on each side. Conflicting partial skin boundaries move inward. The film and existing full-length skins stay in place. Inspect the draft before Apply. The change is a single undo step.
+
+Use the encapsulated trailing insert export or run
+
+```
+python -m katana_app layer-insert samples/layup/edge-fill-tapered.katana --output tapered-review --drop-length-mm 6 --closeout-mm 0.8 --insert-cover-mm 0.05
+```
+
+The last adhesive supplies the closeout. A 29-section insert uses the lighter fill material from 12% to 82% span. The exporter tests the jacket, closed volumes, STEP shell distance, 27 interior sections and the stack ledger. A failed fit cannot silently fall back to an unprotected edge. Review `trailing-insert.step` and `insert-sections.csv` alongside the original edge study. The supplied swept and C2 examples saved 0.785 g and 0.142 g per blade against their all-resin closeouts. Their measured cover was 0.09481 mm and 0.06848 mm.
+
+The `fiber-map.csv` rows describe warp direction, length ratios and signed shear by skin, ply and cell. The map uses span and skin arc measured from a middle trace on a flat blank, transported onto the sampled outside skin without slip. Inspect the largest distortion in the desktop study. For partial plies `ply-ends.csv` lists the tip coordinate, full-depth coordinate, taper ratio and nearest other termination on that side. Confirm forming limits, compaction, reinforcement direction after forming, wet-out and adhesive compatibility with material and process data.

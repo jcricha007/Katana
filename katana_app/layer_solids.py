@@ -155,7 +155,8 @@ def make_layers(stage, part, options, record, plane, project):
         raise ValueError("Define the material layers first.")
     matched = finished and project.loft_mode != "ruled"
     normal = record["operation"] == "layer-normal"
-    fill = record["operation"] == "layer-edge"
+    insert = record["operation"]=="layer-insert"
+    fill = insert or record["operation"] == "layer-edge"
     bonded = fill or record["operation"] == "layer-bonded"
     edge_report = {} if fill else None
     replaced, envelope = [], []
@@ -231,12 +232,18 @@ def make_layers(stage, part, options, record, plane, project):
     gross = write_schedule(stage, project, net)
     mass = volume = 0.
     reopened = {}
-    for name, rows in bodies.items():
-        shape = rows if finished else single(enclose(rows,name,intervals.get(name),skin_ids).cut(bore),name)
+    parts = list(bodies.items())
+    for name, rows in parts:
+        shape = rows if finished or name=="trailing-insert" else single(
+            enclose(rows,name,intervals.get(name),skin_ids).cut(bore),name)
+        if insert and name=="closeout-trailing":
+            from .edge_insert import make_insert
+            shape,plug,spec,rings = make_insert(shape,project,options.insert_cover_mm)
+            parts.append(("trailing-insert",plug))
         body = checked_step(stage,name,shape.transformShape(plane.rG),record,adaptive=True)
         reopened[name] = body.transformShape(plane.fG)
         item = record["solids"][name+".step"]
-        if name == "core":
+        if name in ("core","trailing-insert"):
             item.update(material=project.fill_material or "unassigned void",density_kg_m3=project.fill_density_kg_m3)
         elif name.startswith("closeout"):
             item.update(material=film.material, density_kg_m3=film.density_kg_m3, kind="closeout",
@@ -255,6 +262,13 @@ def make_layers(stage, part, options, record, plane, project):
     record["laminate"] = dict(volume_error=error, measured_mass_g=mass, nominal_mass_g=gross["blade_mass_g"],
                               compressed_samples=clipped, method="Depth along matched section pairs, tapered drops, "
                               "15% depth reserved for core. Edge thinning is illustrative. No drape or fit certification.")
+    if insert:
+        from .edge_insert import verify_insert
+        verify_insert(stage,spec,rings,reopened,project)
+        spec["baseline_mass_g"] = mass+spec["mass_saved_g"]
+        record["laminate"]["insert"] = spec
+        from .drape import survey
+        record["laminate"]["drape"] = survey(stage,project,edge_report,options.drop_length_mm)
     totals = materials(record["solids"], gross, net)
     table(stage/"material-balance.csv", totals)
     if fill:
@@ -342,5 +356,10 @@ def make_layers(stage, part, options, record, plane, project):
             record["status"] = "HOLD - inspect missing or thin retained sections in ply-depth.csv"
         if not record["status"].startswith("HOLD"):
             record["status"] = "Study only - inspect full-depth edge fill and ply terminations"
+    if insert:
+        stack["method"] = ("Stack trimmed at both edges. A sealed trailing core insert replaces part of the "
+                           "bulk adhesive. Review the measured jacket cover, ply ends and fabric deformation.")
+        if not record["status"].startswith("HOLD"):
+            record["status"] = "Study only - inspect trailing insert, coverage and ply ends"
     if clipped and not record["status"].startswith("HOLD"):
         record["status"] = "HOLD - inspect layer-limits.csv for local compression"
