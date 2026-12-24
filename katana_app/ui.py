@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .pose import cad_pose_hash
+from .availability import reason
 from .model import PROJECT_PRESETS
 from .design_exports import BLADE_PACKAGES, BUNDLE_EXPORTS, TOOL_PACKAGES
 import math
@@ -83,6 +84,8 @@ class ToolDialog(ManufacturingOptionsDialog):
                          "The same adhesive fills both edge bands.")
         if kind in ("layer-solids", "layer-normal"):
             self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
+        if kind == "mold-exact":
+            self.note = "Cut the reopened blade directly. No cavity allowance. A nominal contact stays on HOLD."
         if kind in ("mold-study", "mold-fit", "mold-sweep"):
             self.note = "Study only. STEP halves may have undercuts. Check READ-ME-FIRST.txt and the pull report."
         super().__init__(parent, units, options or ToolOptions())
@@ -122,11 +125,15 @@ class KatanaWindow(ttk.Frame):
         self._selected_station = 0
         self._closed = False
         self._job_sources = {}
+        self._inspection = self._inspection_id = None
+        self._last_study = None
         self._results_signature = None
         self.vars = {}
         self.station_vars = {}
         self.operating_vars = {}
         self.action_buttons = {}
+        self._inputs = {}
+        self._conventional = []
         self.status = tk.StringVar(value="Ready")
         self.warning = tk.StringVar()
         self.project_summary = tk.StringVar()
@@ -170,7 +177,7 @@ class KatanaWindow(ttk.Frame):
         project.add_separator()
         project.add_command(label="Exit", command=self.request_close)
         menu.add_cascade(label="Project", menu=project)
-        edit = tk.Menu(menu, tearoff=False)
+        edit = self.design_menu = tk.Menu(menu, tearoff=False)
         edit.add_command(label="Undo", accelerator="Ctrl+Z", command=self.undo)
         edit.add_command(label="Redo", accelerator="Ctrl+Y", command=self.redo)
         edit.add_separator()
@@ -187,8 +194,14 @@ class KatanaWindow(ttk.Frame):
         view.add_separator()
         for mode in ("Dark", "Light"):
             view.add_radiobutton(label=mode + " mode", variable=self.theme_var, value=mode, command=self.change_theme)
+        view.add_separator()
+        view.add_command(label="Inspect components and sections...",command=self.inspect_components)
+        view.add_command(label="Linkage motion...",command=self.linkage_motion)
+        view.add_command(label="Review latest mold or layer study...",command=self.review_latest)
+        view.add_command(label="Open study folder...",command=self.open_study)
         menu.add_cascade(label="View", menu=view)
-        export = tk.Menu(menu, tearoff=False)
+        export = self.export_menu = tk.Menu(menu, tearoff=False)
+        self.export_indices = {}
         export.add_command(label="STEP solid…", command=self.export_step)
         export.add_command(label="CFD handoff…", command=self.export_cfd)
         export.add_command(label="Station CSV…", command=self.export_stations)
@@ -196,8 +209,15 @@ class KatanaWindow(ttk.Frame):
         export.add_separator()
         for kind, spec in BUNDLE_EXPORTS.items():
             export.add_command(label=spec["label"] + "...", command=lambda value=kind: self.export_design_package(value))
+            self.export_indices[kind] = export.index("end")
         export.add_separator()
         export.add_command(label="Inspect reference geometry...", command=self.inspect_reference)
+
+        from . import __version__
+        from .session import SCHEMA_VERSION
+        menu.add_command(label="About", command=lambda: messagebox.showinfo(
+            "About KATANA", f"KATANA {__version__}   /   Project schema {SCHEMA_VERSION}\n"
+            "Parametric rotor and propeller CAD\nEngineering studies require independent review.", parent=self.root))
 
     def _button(self, parent, text, command, key=None, **pack):
         button = ttk.Button(parent, text=text, command=command)
@@ -262,7 +282,10 @@ class KatanaWindow(ttk.Frame):
                              ("Materials and layers", self.open_layup_editor),
                              ("Hub and grips", self.open_hardware_editor),
                              ("CAD and tooling", lambda: self.show_page("exports"))):
-            ttk.Button(rail, text=text, command=action).pack(fill="x", pady=2)
+            tool = ttk.Button(rail,text=text,command=action)
+            tool.pack(fill="x",pady=2)
+            if text in ("Airfoil profiles","Planform","Materials and layers"):
+                self._conventional.append(tool)
         ttk.Label(rail, text="DISPLAY UNITS", style="Section.TLabel").pack(anchor="w", pady=(14, 6))
         self.unit_selector = ttk.Combobox(rail, textvariable=self.unit_var, values=("mm", "in"), state="readonly", width=10)
         self.unit_selector.pack(fill="x")
@@ -335,11 +358,14 @@ class KatanaWindow(ttk.Frame):
         entry.bind("<Return>", lambda _event: self.apply_inputs())
         variable.trace_add("write", self._draft_changed)
         mapping[name] = variable
+        self._inputs[name] = entry
         return entry
 
     def _build_blade_page(self):
         page = self.pages["blade"]
-        ttk.Button(page, text="Materials and layers...", command=self.open_layup_editor).pack(fill="x", pady=3)
+        tool = ttk.Button(page, text="Materials and layers...", command=self.open_layup_editor)
+        self._conventional.append(tool)
+        tool.pack(fill="x", pady=3)
         ttk.Button(page, text="Shape and pitch controls...", command=self.open_shape_editor).pack(fill="x", pady=3)
         ttk.Label(page, text="Blade geometry", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
         for key, label in (("name", "Project name"), ("span_mm", "Tip station radius / span"),
@@ -365,7 +391,9 @@ class KatanaWindow(ttk.Frame):
         self.airfoil_label = tk.StringVar()
         ttk.Label(page, text="Airfoil section", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
         ttk.Label(page, textvariable=self.airfoil_label, style="Muted.TLabel", wraplength=310).pack(fill="x")
-        ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil).pack(fill="x", pady=10)
+        tool = ttk.Button(page, text="Import .dat / coordinate file…", command=self.import_airfoil)
+        self._conventional.append(tool)
+        tool.pack(fill="x", pady=10)
         ttk.Label(page, text="Helicopter blades are separate bodies. Add optional hardware on the Hardware tab. Root offset and precone apply only to helicopter blades. Lengths use the selected display unit. Twist is in degrees. "
                   "Station positions and thickness ratios are dimensionless.", wraplength=315, style="Muted.TLabel").pack(fill="x", pady=12)
         ttk.Button(page, text="Apply inputs", command=self.apply_inputs).pack(fill="x", pady=4)
@@ -385,6 +413,9 @@ class KatanaWindow(ttk.Frame):
             return ShapeEditor(self)
 
     def open_polar_editor(self):
+        if reason(self.document.project,"airfoil"):
+            self.status.set(reason(self.document.project,"airfoil"))
+            return
         if self.apply_inputs():
             from .polar_editor import PolarEditor
             return PolarEditor(self)
@@ -394,6 +425,9 @@ class KatanaWindow(ttk.Frame):
         return self.hardware_editor
 
     def open_airfoil_editor(self):
+        if reason(self.document.project,"airfoil"):
+            self.status.set(reason(self.document.project,"airfoil"))
+            return
         if self.apply_inputs():
             from .airfoil_editor import AirfoilEditor
             return AirfoilEditor(self)
@@ -409,7 +443,9 @@ class KatanaWindow(ttk.Frame):
     def _build_stations_page(self):
         page = self.pages["stations"]
         ttk.Label(page, text="Spanwise blade definition", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
-        ttk.Button(page, text="Edit planform and tip...", command=self.open_planform_editor).pack(fill="x", pady=(0, 8))
+        tool = ttk.Button(page, text="Edit planform and tip...", command=self.open_planform_editor)
+        self._conventional.append(tool)
+        tool.pack(fill="x", pady=(0, 8))
         self.station_table = ttk.Treeview(page, columns=self.STATION_FIELDS, show="headings", height=7, selectmode="browse")
         for key, label in zip(self.STATION_FIELDS, ("r/R", "Chord", "t/c", "Twist°", "Sweep", "Height")):
             self.station_table.heading(key, text=label)
@@ -434,10 +470,14 @@ class KatanaWindow(ttk.Frame):
             self._field(page, key, label, self.operating_vars)
         ttk.Label(page, text="Hover BEMT supports propeller assemblies with zero axial velocity. Helicopter assemblies, including optional hub/grip hardware, are CAD-only. Review assumptions with each result.",
                   wraplength=315, style="Muted.TLabel").pack(fill="x", pady=14)
-        ttk.Button(page, text="Aerodynamic polar data...", command=self.open_polar_editor).pack(fill="x", pady=4)
+        tool = ttk.Button(page, text="Aerodynamic polar data...", command=self.open_polar_editor)
+        self._conventional.append(tool)
+        tool.pack(fill="x", pady=4)
         self._button(page, "Run BEMT", self.run_bemt, "bemt", side="top", fill="x", pady=4)
         ttk.Button(page, text="Import CFD result…", command=self.import_cfd).pack(fill="x", pady=4)
         ttk.Button(page, text="Compare latest BEMT / CFD", command=self.compare_results).pack(fill="x", pady=4)
+        self.analysis_note = tk.StringVar()
+        ttk.Label(page, textvariable=self.analysis_note, wraplength=310, style="Muted.TLabel").pack(fill="x")
         self._button(page, "Cancel running job", self.cancel_job, "cancel", side="top", fill="x", pady=4)
         self.analysis_details = tk.Text(page, height=14, width=38, wrap="word", background=palette_for(self)["field"],
                                         foreground=palette_for(self)["foreground"], relief="flat", padx=8, pady=8)
@@ -522,6 +562,18 @@ class KatanaWindow(ttk.Frame):
                 variable.set(value if key == "name" else self._display(value, key in self.LENGTH_FIELDS))
             for key, variable in self.operating_vars.items():
                 variable.set(self._display(getattr(self.document.operating_point, key)))
+            closed = bool(project.loop_spacing_mm)
+            for key,entry in self._inputs.items():
+                dormant = key in {"chord_mm","sweep_mm","dihedral_mm","twist_axis_fraction",
+                                   "root_bore_offset_mm","root_offset_mm","precone_deg","root_fillet_mm",
+                                   "shoulder_radius_mm","boss_height_mm","boss_radius_mm","bolt_count",
+                                   "bolt_pcd_mm","bolt_diameter_mm","bolt_phase_deg"}
+                dormant |= key=="thickness_ratio" and bool(project.outbound_ratio and project.return_ratio)
+                entry.configure(state="disabled" if closed and dormant else "normal")
+            for button in self._conventional:
+                button.configure(state="disabled" if closed else "normal")
+            for label in ("Materials and layers...","Import airfoil coordinates…"):
+                self.design_menu.entryconfigure(label,state="disabled" if closed else "normal")
             self.hardware_editor.sync(project)
             self.tail_editor.sync(project)
             self.unit_var.set(project.display_units)
@@ -535,6 +587,8 @@ class KatanaWindow(ttk.Frame):
             # This is a new-project action, not a persistent geometry-family field.
             self.preset_var.set(self.PRESET_PROMPT)
             self.airfoil_label.set(f"{len(project.airfoil_sections)} spanwise airfoil keyframes" if project.airfoil_sections else f"{project.airfoil.name} - {len(project.airfoil.coordinates)} coordinates")
+            if closed:
+                self.airfoil_label.set(f"Closed loops use {project.loop_profile} sections. Conventional settings are retained.")
             self._selected_station = min(self._selected_station, len(project.stations) - 1)
             self._refresh_station_table()
             self._sync_station_fields()
@@ -545,6 +599,12 @@ class KatanaWindow(ttk.Frame):
         self.warning.set("")
 
     def _refresh_station_table(self):
+        p = self.document.project
+        display = self.STATION_FIELDS
+        if p.loop_spacing_mm:
+            display = ("radius_fraction","twist_deg") if p.outbound_ratio and p.return_ratio else (
+                "radius_fraction","thickness_ratio","twist_deg")
+        self.station_table.configure(displaycolumns=display)
         self.station_table.delete(*self.station_table.get_children())
         for index, station in enumerate(self.document.project.stations):
             self.station_table.insert("", "end", iid=str(index), values=[
@@ -644,7 +704,33 @@ class KatanaWindow(ttk.Frame):
             return
         self.fit_summary.set(self.hardware_editor.show_fit(fit))
 
+    def inspect_components(self):
+        if not self.apply_inputs():
+            return
+        from .inspection import inspect
+        if self._inspection and self._inspection["stats"].get("cad_pose_hash") == cad_pose_hash(
+                self.document.project,self.document.operating_point):
+            return inspect(self,self._inspection)
+        if self.jobs.busy:
+            self.status.set("Wait for the active job before requesting component inspection.")
+        elif self.rebuild_solid_preview():
+            self._inspection_id = next(reversed(self._job_sources))
+
+    def linkage_motion(self):
+        if self.apply_inputs():
+            from .study_view import motion_view
+            return motion_view(self)
+
+    def open_study(self):
+        from .study_view import open_study
+        return open_study(self)
+
+    def review_latest(self):
+        from .study_view import open_study
+        return open_study(self,self._last_study)
+
     def refresh_preview(self, fit=False):
+        self._inspection = None
         self._clear_fit()
         from .geometry import preview_geometry
         geometry = preview_geometry(self.document.project,self.document.operating_point)
@@ -670,6 +756,9 @@ class KatanaWindow(ttk.Frame):
         if stats.get("loop_openings"):
             value = stats["loop_openings"]["minimum_arm_opening_mm"]
             lines.append(f"Smallest sampled arm opening {self._display(value, True)} {units} at mid-plane")
+            if "verified_passage_mm" in stats["loop_openings"]:
+                gap = stats["loop_openings"]["verified_passage_mm"]
+                lines.append(f"Verified full-depth passage {self._display(gap,True)} {units}")
         root = stats.get("root_surface", {})
         for key, label in (("root_strip","Root strip"), ("bore_rim","Bore rim")):
             joint = root.get(key)
@@ -683,6 +772,16 @@ class KatanaWindow(ttk.Frame):
                 lines.append(f"{label} · sampled tangent change {angle:.4f}° · curvature change {jump:.4g}/{units}")
             else:
                 lines.append(label+" · no usable seam samples")
+        for phase,report in (("Source",root),("STEP",stats.get("step_surface",{}))):
+            details = []
+            for seam in ("shoulder_trim","root_cap","tip_cap","span_edges"):
+                worst = report.get(seam,{}).get("worst_angle")
+                if worst:
+                    details.append(f"{seam.replace('_',' ')} {worst['tangent_break_deg']:.2f}°")
+            if details:
+                lines.append(phase+" edge angles   "+", ".join(details))
+            if phase=="STEP" and report.get("unresolved_samples"):
+                lines.append(f"STEP unresolved samples {report['unresolved_samples']}")
         if root.get("unresolved_samples"):
             lines.append(f"{root['unresolved_samples']} unresolved samples")
         return "\n".join(lines)
@@ -697,8 +796,14 @@ class KatanaWindow(ttk.Frame):
         self.action_buttons["blade_step"].configure(
             state="normal" if available and self.document.project.family == "rc-heli-blade" else "disabled")
         self._update_package_scope()
-        if self.document.project.family != "fpv-tri-blade":
+        project = self.document.project
+        self.analysis_note.set(reason(project, "bemt"))
+        if self.analysis_note.get():
             self.action_buttons["bemt"].configure(state="disabled")
+        for kind, index in self.export_indices.items():
+            self.export_menu.entryconfigure(index,state="disabled" if reason(project, kind) else "normal")
+        self.action_buttons["csv"].configure(text="Export loop sections CSV..." if project.loop_spacing_mm else "Export station CSV.")
+        self.export_menu.entryconfigure(2,label="Loop sections CSV..." if project.loop_spacing_mm else "Station CSV.")
         self.action_buttons["save"].configure(state="normal" if valid else "disabled")
         self.action_buttons["undo"].configure(state="normal" if self.document.can_undo or self._draft_dirty else "disabled")
         self.action_buttons["redo"].configure(state="normal" if self.document.can_redo and not self._draft_dirty else "disabled")
@@ -958,11 +1063,23 @@ class KatanaWindow(ttk.Frame):
     def save_project(self, path=None, save_as=False):
         if not self.apply_inputs():
             return False
+        from .session import SCHEMA_VERSION
+        doc = self.document
+        upgrading = doc.source_schema < SCHEMA_VERSION
+        if upgrading and doc.path and not save_as and (path is None or Path(path).resolve() == doc.path):
+            if not messagebox.askokcancel("Save an upgraded copy",
+                    f"This is a schema {doc.source_schema} project. This build saves schema {SCHEMA_VERSION}. "
+                    "Choose a new filename to keep the original readable by older builds.", parent=self.root):
+                return False
+            path,save_as = None,True
         if path is None and (save_as or self.document.path is None):
             path = filedialog.asksaveasfilename(parent=self.root, title="Save Katana project", defaultextension=".katana",
                                               initialfile=f"{self._safe_name()}.katana", filetypes=[("Katana project", "*.katana")])
             if not path:
                 return False
+        if upgrading and doc.path and Path(path).resolve() == doc.path:
+            self.status.set("Choose a different filename for an upgraded copy.")
+            return False
         try:
             self.document.save(path)
         except (OSError, ValueError) as exc:
@@ -973,6 +1090,9 @@ class KatanaWindow(ttk.Frame):
         return True
 
     def import_airfoil(self, path=None):
+        if reason(self.document.project,"airfoil"):
+            self.status.set(reason(self.document.project,"airfoil"))
+            return
         from .model import import_airfoil
         if not self.apply_inputs():
             return False
@@ -1027,8 +1147,8 @@ class KatanaWindow(ttk.Frame):
 
     def run_bemt(self):
         self.show_page("operating")
-        if self.document.project.family != "fpv-tri-blade":
-            self.status.set("Choose a propeller assembly for BEMT. Detached helicopter blade assemblies are CAD-only.")
+        if reason(self.document.project,"bemt"):
+            self.status.set(reason(self.document.project,"bemt"))
             return False
         return self._submit("bemt")
 
@@ -1075,6 +1195,13 @@ class KatanaWindow(ttk.Frame):
         try:
             stream = io.StringIO(newline="")
             writer = csv.writer(stream)
+            if self.document.project.loop_spacing_mm:
+                from .toroidal import write_loop_csv
+                write_loop_csv(writer, self.document.project, self.document.operating_point.collective_deg)
+                atomic_write(path, stream.getvalue().encode("utf-8"))
+                self.export_details.set(f"Loop sections saved to {path}\nLocal arm and bend geometry, mm. Collective included.")
+                self.status.set("Loop sections exported")
+                return True
             writer.writerow(("radius_fraction", "radius_mm", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm"))
             from .planform import effective_stations
             for station in effective_stations(self.document.project):
@@ -1100,8 +1227,12 @@ class KatanaWindow(ttk.Frame):
         return kind in BLADE_PACKAGES and project.family == "rc-heli-blade" and project.blade_count > 1
 
     def _update_package_scope(self):
-        local = self._uses_local_blade(self._package_kind())
-        self.package_scope.set("One blade at the local root, including its materials and collective." if local else "")
+        kind = self._package_kind()
+        local = self._uses_local_blade(kind)
+        why = reason(self.document.project,kind)
+        self.package_scope.set(why or ("One blade at the local root, including its materials and collective." if local else ""))
+        enabled = not (why or self.jobs.busy or self._draft_dirty or self._draft_error)
+        self.action_buttons["design_package"].configure(state="normal" if enabled else "disabled")
         self.action_buttons["design_package"].configure(
             text="Create one-blade package..." if local else "Create selected package...")
 
@@ -1111,6 +1242,10 @@ class KatanaWindow(ttk.Frame):
     def export_design_package(self, kind, directory=None, options=None):
         from datetime import datetime
         if not self.apply_inputs() or self.jobs.busy:
+            return False
+        why = reason(self.document.project, kind)
+        if why:
+            self.status.set(why)
             return False
         option_slot = "_tool_"+kind
         if kind == "mold-sweep" and is_tail(self.document.project):
@@ -1174,6 +1309,9 @@ class KatanaWindow(ttk.Frame):
                             if quality:
                                 self.geometry_note.set(self.geometry_note.get()+"\n"+quality)
                             self._show_fit(stats)
+                            self._inspection = result
+                            if self._inspection_id and self._inspection_id == event.get("id"):
+                                self.after_idle(self.inspect_components)
                             self.status.set(self.fit_summary.get() if stats.get("root_fit") else "Solid preview ready")
                         else:
                             self.status.set("Solid preview finished for an earlier design; rebuild to view the current design.")
@@ -1198,18 +1336,27 @@ class KatanaWindow(ttk.Frame):
                             quality = self._quality_summary(result)
                             if quality:
                                 self.export_details.set(self.export_details.get()+"\n"+quality)
+                        if result.get("study_summary") or result.get("stack_summary"):
+                            self._last_study = destination
+                            self.export_details.set(self.export_details.get()+"\nView > Review latest mold or layer study")
+                        if result.get("study_summary"):
+                            self.export_details.set(self.export_details.get()+"\n"+result["study_summary"])
                         if result.get("stack_summary"):
                             self.export_details.set(self.export_details.get()+"\n"+result["stack_summary"])
-                        self.status.set(result["status"] if kind in ("mold-study", "mold-fit", "mold-sweep",
+                        self.status.set(result["status"] if kind in ("mold-exact", "mold-study", "mold-fit", "mold-sweep",
                                                                  "layer-solids", "layer-normal", "layer-bonded") else
                                         "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else
                                         "CFD handoff created")
+                    if self._inspection_id == event.get("id"):
+                        self._inspection_id = None
                     self._job_sources.pop(event.get("id"), None)
                 elif status in ("failed", "cancelled"):
                     error = event.get("error") or "Job cancelled"
                     self.status.set(f"{event.get('kind', 'Job')}: {error}")
+                    if self._inspection_id == event.get("id"):
+                        self._inspection_id = None
                     self._job_sources.pop(event.get("id"), None)
                 elif event.get("message"):
                     self.status.set(event["message"])
@@ -1398,6 +1545,7 @@ class KatanaWindow(ttk.Frame):
         for timer in (self._edit_timer, self._poll_timer, self._autosave_timer):
             if timer:
                 self.after_cancel(timer)
+        self.progress.stop()
         self.jobs.close()
 
 

@@ -46,6 +46,12 @@ def build(occ, project, sections, leading, finite_te):
     r = [s.radius_fraction for s in effective_stations(project)]
     authored = {s.radius_fraction for s in project.stations}
     scales = [project.tangent_scale if radius in authored else 1. for radius in r]
+    # A trimmed shoulder fixes the first strip and its shared derivative.
+    # Adjust the next free knot without disturbing the matched seam.
+    if project.shoulder_radius_mm and len(r)<4 and project.root_tangent!=1.:
+        raise ValueError("Add a fourth section to adjust tangency beyond a trimmed root.")
+    scales[2 if project.shoulder_radius_mm and len(r)>3 else 0] *= project.root_tangent
+    scales[-1] *= project.tip_tangent
     degree = {"C1":3, "C2":5}[project.loft_mode]
     caps = [[], []]
     faces = []

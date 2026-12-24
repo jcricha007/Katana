@@ -61,10 +61,17 @@ class PlanformEditor(tk.Toplevel):
                      values=("ruled", "C1", "C2"), state="readonly").pack(side="right")
         self.subdivisions = tk.StringVar(value=str(self.project.curve_subdivisions))
         self.tangent = tk.StringVar(value=str(self.project.tangent_scale))
+        self.root_tangent = tk.StringVar(value=str(self.project.root_tangent))
+        self.tip_tangent = tk.StringVar(value=str(self.project.tip_tangent))
         row = ttk.Frame(panel)
         row.pack(fill="x", pady=2)
         ttk.Label(row, text="C1/C2 tangent scale (0-1)").pack(side="left")
         ttk.Entry(row, textvariable=self.tangent, width=9).pack(side="right")
+        for label, var in (("Root tangent multiplier",self.root_tangent),("Tip tangent multiplier",self.tip_tangent)):
+            local = ttk.Frame(row.master)
+            local.pack(fill="x")
+            ttk.Label(local,text=label+" (0-1)").pack(side="left")
+            ttk.Entry(local,textvariable=var,width=9).pack(side="right")
         row = ttk.Frame(panel)
         row.pack(fill="x", pady=5)
         ttk.Label(row, text="Samples per interval (2–8)").pack(side="left")
@@ -168,7 +175,8 @@ class PlanformEditor(tk.Toplevel):
             tip = None if self.tip_mode.get()=="flat" else TipShape(mode=self.tip_mode.get(), length_mm=float(self.tip_length.get())*self.factor,
                 end_scale=float(self.tip_end.get()), custom_points=self.custom_tip_points if self.tip_mode.get()=="custom" else ())
             candidate = replace(self.project, stations=tuple(stations), tip_shape=tip, loft_mode=self.loft.get(),
-                tangent_scale=float(self.tangent.get()),
+                tangent_scale=float(self.tangent.get()), root_tangent=float(self.root_tangent.get()),
+                tip_tangent=float(self.tip_tangent.get()),
                 planform_interpolation=self.interpolation.get(), curve_subdivisions=samples,
                 tip_rake_deg=float(self.values["rake"].get()))
             from .geometry import preview_geometry

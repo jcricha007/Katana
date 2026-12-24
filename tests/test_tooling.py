@@ -40,7 +40,11 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(stats["sections"]["unresolved"], 0)
         self.assertEqual(stats["sections"]["measured"], 152)
         self.assertLess(stats["sections"]["max_overlap_mm"], .001)
-        self.assertNotIn("HOLD",report["status"])
+        # The old 152 cuts miss a thin region near the leading edge.
+        self.assertGreater(stats["refinement"]["measured"],0)
+        self.assertGreater(stats["refinement"]["max_gap_mm"],.001)
+        self.assertIn("HOLD",report["status"])
+        self.assertIn("layer-refined.csv",report["files"])
         self.assertTrue({"layer-limits.csv", "layer-sections.csv", "material-balance.csv"} <= report["files"].keys())
         self.assertAlmostEqual(sum(m["measured_mass_g"] for m in stats["materials"]), stats["measured_mass_g"])
         self.assertAlmostEqual(sum(m["nominal_mass_g"] for m in stats["materials"]), stats["nominal_mass_g"])

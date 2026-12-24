@@ -67,12 +67,16 @@ class ShapeEditor(tk.Toplevel):
                     ("washout", "Tip washout (deg)", "0")]
         if self.original.family == "fpv-tri-blade":
             controls.append(("pitch", f"Pitch per revolution ({unit})", ""))
+        self.conventional = []
         for key, label, default in controls:
             row = ttk.Frame(panel)
             row.pack(fill="x", pady=3)
             ttk.Label(row, text=label).pack(side="left")
             self.values[key] = tk.StringVar(self, default)
-            ttk.Entry(row, textvariable=self.values[key], width=11).pack(side="right")
+            entry = ttk.Entry(row, textvariable=self.values[key], width=11)
+            entry.pack(side="right")
+            if key in ("chord","taper","sweep","rise"):
+                self.conventional.append(entry)
         if "pitch" in self.values:
             loop = ttk.LabelFrame(right,text="Toroidal geometry",padding=8)
             loop.pack(fill="x",pady=6)
@@ -89,7 +93,8 @@ class ShapeEditor(tk.Toplevel):
                     ("return_twist_deg","Return offset (deg)",0.),
                     ("outbound_ratio","Out thickness / chord",0.),
                     ("return_ratio","Return thickness / chord",0.),
-                    ("loop_bend_mm",f"Bend reach ({unit})",0.))):
+                    ("loop_bend_mm",f"Bend reach ({unit})",0.),
+                    ("loop_blend_mm",f"Hub fillet ({unit})",0.))):
                 value = getattr(self.original,key) or default
                 self.dimensions[key] = tk.StringVar(self,app._display(value,key.endswith("_mm")))
                 row,col = 1+2*(i//3),i%3
@@ -97,9 +102,13 @@ class ShapeEditor(tk.Toplevel):
                 ttk.Entry(loop,textvariable=self.dimensions[key],width=13).grid(
                     row=row+1,column=col,sticky="ew",padx=3)
                 loop.columnconfigure(col,weight=1)
+            self.profile = tk.StringVar(self,self.original.loop_profile)
+            ttk.Label(loop,text="Arm section").grid(row=7,column=2,sticky="w")
+            ttk.Combobox(loop,textvariable=self.profile,values=("ellipse","airfoil"),
+                         state="readonly",width=12).grid(row=8,column=2,sticky="ew")
             ttk.Label(loop,text="Zero reach gives a circular bend. Zero tips and return root inherit chord. "
                       "Zero ratios follow stations. Flare widens both roots.",
-                      wraplength=285,style="Muted.TLabel").grid(row=7,column=1,rowspan=2,columnspan=2,sticky="w",pady=5)
+                      wraplength=370,style="Muted.TLabel").grid(row=9,column=0,columnspan=3,sticky="w",pady=5)
             self.hand = tk.StringVar(self, self.original.prop_hand)
             ttk.Label(panel, text="Propeller hand").pack(anchor="w")
             ttk.Combobox(panel, textvariable=self.hand, state="readonly", values=("right","left")).pack(fill="x")
@@ -122,7 +131,7 @@ class ShapeEditor(tk.Toplevel):
         ttk.Button(panel, text="Apply to stations", command=self.apply).pack(fill="x", pady=4)
         ttk.Button(panel, text="Cancel", command=self.destroy).pack(fill="x")
         if "pitch" in self.values:
-            for var in (*self.values.values(),self.hand,self.distribution,self.loop,*self.dimensions.values()):
+            for var in (*self.values.values(),self.hand,self.distribution,self.loop,self.profile,*self.dimensions.values()):
                 var.trace_add("write",self.schedule_preview)
         self.refresh()
 
@@ -141,12 +150,18 @@ class ShapeEditor(tk.Toplevel):
             self.after_cancel(self.pending)
             self.pending = None
         try:
+            closed = hasattr(self,"loop") and self.loop.get()
+            for entry in self.conventional:
+                entry.configure(state="disabled" if closed else "normal")
             values = {k: self.app._number(v.get(), k in ("sweep", "rise", "pitch"))
                       for k, v in self.values.items() if k != "pitch" or v.get().strip()}
             if "pitch" in self.values:
                 values["hand"] = self.hand.get()
                 if self.distribution.get().strip():
                     values["pitches"] = [self.app._number(v.strip(), True) for v in self.distribution.get().split(",")]
+            if closed:
+                for field in ("chord","taper","sweep","rise"):
+                    values.pop(field,None)
             project = reshape(self.original, **values)
             if hasattr(self, "shoulder"):
                 project = replace(project, shoulder_style=self.shoulder.get())
@@ -155,7 +170,7 @@ class ShapeEditor(tk.Toplevel):
                         if self.loop.get() else 0 for key,var in self.dimensions.items()}
                 if self.loop.get() and not dims["loop_spacing_mm"]:
                     raise ValueError("Enter a positive arm spacing.")
-                project = replace(project,**dims)
+                project = replace(project,loop_profile=self.profile.get() if closed else "ellipse",**dims)
             mesh = preview_geometry(project, self.app.document.operating_point)
             self.view.set_geometry(mesh.vertices, mesh.edges, mesh.faces, fit=True)
             self.error.set("")

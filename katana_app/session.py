@@ -10,7 +10,7 @@ import uuid
 
 from .model import Project, OperatingPoint, fingerprint
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 MAX_PROJECT_BYTES = 16*1024*1024
 
 
@@ -43,10 +43,14 @@ def json_bytes(data):
 
 
 def read_record(path):
+    return read_bounded_json(path, MAX_PROJECT_BYTES, "Project")
+
+
+def read_bounded_json(path, limit, label):
     with Path(path).open("rb") as stream:
-        raw=stream.read(MAX_PROJECT_BYTES+1)
-    if len(raw)>MAX_PROJECT_BYTES:
-        raise ValueError("Project exceeds the 16 MiB input budget.")
+        raw = stream.read(limit+1)
+    if len(raw) > limit:
+        raise ValueError(f"{label} exceeds the {limit // (1024*1024)} MiB input budget.")
     try:
         def unique_pairs(pairs):
             result={}
@@ -80,6 +84,7 @@ class Document:
         self._undo=[]
         self._redo=[]
         self._saved=None
+        self.source_schema = SCHEMA_VERSION
         self._recovery_id=uuid.uuid4().hex
         self._recovery_source=None
 
@@ -294,6 +299,12 @@ class Document:
             if not isinstance(project, dict) or project.get("loop_bend_mm", 0) != 0:
                 raise ValueError("Unexpected loop bend in an earlier project.")
             record = dict(record, project=dict(project, loop_bend_mm=0), schema_version=25)
+        if type(record.get("schema_version")) is int and record["schema_version"] == 25:
+            project = record.get("project")
+            defaults = dict(loop_profile="ellipse",loop_blend_mm=0,root_tangent=1,tip_tangent=1)
+            if not isinstance(project, dict) or any(project.get(k,v)!=v for k,v in defaults.items()):
+                raise ValueError("Unexpected geometry settings in an earlier project.")
+            record = dict(record, project=dict(project, **defaults), schema_version=26)
         fields={"schema_version","application","units","project_id","project","operating_point","results"}
         if (set(record)!=fields or type(record["schema_version"]) is not int
                 or record["schema_version"]!=SCHEMA_VERSION or record["application"]!="Katana"
@@ -318,7 +329,9 @@ class Document:
 
     @classmethod
     def open(cls,path):
-        result=cls.from_dict(read_record(path))
+        record = read_record(path)
+        result=cls.from_dict(record)
+        result.source_schema = record.get('schema_version', 1)
         result.path=Path(path).resolve()
         result._saved=fingerprint(result.to_dict())
         return result
@@ -342,6 +355,7 @@ class Document:
                 atomic_write(Path(str(target)+".bak"),target.read_bytes())
         atomic_write(target,payload,overwrite=overwrite)
         self.path=target.resolve()
+        self.source_schema = SCHEMA_VERSION
         self._saved=fingerprint(self.to_dict())
         self.remove_recovery()
         return self.path

@@ -63,21 +63,46 @@ def sections(project, options, collective):
     return frames, (project.hub_radius_mm+bend)/2
 
 
+def write_loop_csv(writer, project, collective):
+    """Construction frames in the first loop's local, unmirrored coordinates."""
+    frames,_ = sections(project,project,collective)
+    arm = (len(frames)-19)//2
+    writer.writerow(("arm","profile","chord_mm","thickness_mm","x_mm","y_mm","z_mm",
+                     "tangent_x","tangent_y","tangent_z","chord_x","chord_y","chord_z",
+                     "hand","azimuth_deg","collective_deg","hub_fillet_mm"))
+    for i,(a,b,point,tangent,major) in enumerate(frames):
+        side = "outbound" if i < arm else "bend" if i < arm+19 else "return"
+        writer.writerow((side,project.loop_profile,2*a,2*b,*point,*tangent,*major,project.prop_hand,
+                         project.azimuth_deg,collective,project.loop_blend_mm))
+
+
+def section_points(frame, profile):
+    # Rounded asymmetric chord distribution, symmetric about its chord line.
+    a,b,origin,(tx,ty,_),(x,y,z) = frame
+    minor = (ty*z,-tx*z,tx*y-ty*x)
+    bias = .35 if profile == "airfoil" else 0.
+    peak = 2*bias/(1+math.sqrt(1+8*bias*bias))
+    scale = math.sqrt(1-peak*peak)*(1+bias*peak)
+    for i in range(64):
+        t = math.tau*i/64
+        u,v = math.cos(t),math.sin(t)*(1+bias*math.cos(t))/scale
+        yield tuple(c+a*d*u+b*n*v for c,d,n in zip(origin,(x,y,z),minor))
+
+
 def preview_sections(project, collective):
     frames,_ = sections(project,project,collective)
-    points = []
-    for a,b,origin,(tx,ty,_),(x,y,z) in frames:
-        minor = (ty*z,-tx*z,tx*y-ty*x)
-        points.append(tuple(tuple(c+a*u*math.cos(t)+b*v*math.sin(t)
-                                  for c,u,v in zip(origin,(x,y,z),minor))
-                            for t in (math.tau*i/64 for i in range(64))))
-    return tuple(points)
+    return tuple(tuple(section_points(frame,project.loop_profile)) for frame in frames)
 
 
 def build_loop(project, options, collective):
     cq = kernel()
     frames,radius = sections(project,options,collective)
-    wires = [cq.Wire.makeEllipse(*frame) for frame in frames]
+    if project.loop_profile == "ellipse":
+        wires = [cq.Wire.makeEllipse(*frame) for frame in frames]
+    else:
+        wires = [cq.Wire.assembleEdges([cq.Edge.makeSpline(
+            [cq.Vector(*point) for point in section_points(f,project.loop_profile)],periodic=True)])
+            for f in frames]
     # Keep a common seam through the bend. Automatic wire reordering can
     # silently twist a closed ellipse by half a turn on the return arm.
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
@@ -93,6 +118,16 @@ def build_loop(project, options, collective):
     hub = cq.Solid.makeCylinder(project.hub_radius_mm,h,(0,0,-h/2))
     loops = [arm.rotate((0,0,0),(0,0,1),360*i/project.blade_count) for i in range(project.blade_count)]
     body = single(hub.fuse(*loops),"Loop assembly")
+    if project.loop_blend_mm:
+        joints = [e for e in body.Edges() if e.geomType()=="BSPLINE" and
+                  all(abs(math.hypot(*e.positionAt(t).toTuple()[:2])-project.hub_radius_mm)<1.e-4
+                      for t in (.15,.45,.85))]
+        if len(joints)<2*project.blade_count:
+            raise ValueError("Unable to identify all loop roots for the fillet.")
+        try:
+            body = single(body.fillet(project.loop_blend_mm,joints),"Blended loop roots")
+        except Exception as exc:
+            raise ValueError("Loop hub fillet failed. Reduce radius or increase root clearance.") from exc
     drill = cq.Solid.makeCylinder(project.bore_diameter_mm/2,h+2,(0,0,-h/2-1))
     body = single(body.cut(drill),"Drilled loop assembly")
     if project.prop_hand == "left":
@@ -137,9 +172,18 @@ def verify_windows(measured, count, phase, spacing, radius, *, hub, bend):
                 raise ValueError(f"Loop {i+1} blocked or missing an arm at radius {y:.4f} mm.")
             samples.append(dict(radius_mm=y,opening_mm=right-left, region="arms" if j<=16 else "bend"))
         minimum = min(samples[:16], key=lambda s:s["opening_mm"])
+        # Challenge an uninterrupted rectangular opening across the entire
+        # shaft direction, including obstructions above or below Z=0.
+        width = min(spacing*.25,minimum["opening_mm"]*.5)
+        box = kernel().Solid.makeBox(width,bend-hub-.002,extent,
+                                     (-width/2,hub+.001,-extent/2))
+        intrusion = measured.intersect(box.rotate((0,0,0),(0,0,1),phase+360*i/count))
+        if not intrusion.isValid() or intrusion.Solids():
+            raise ValueError(f"Loop {i+1} fails the full-depth {width:.3f} mm passage check.")
         windows.append(dict(loop=i+1, length_mm=end-hub, minimum_arm_opening_mm=minimum["opening_mm"],
+                            verified_passage_mm=width, radial_limits_mm=[hub+.001,bend-.001],
                             minimum_radius_mm=minimum["radius_mm"], sections=samples))
-    return dict(plane_z_mm=0., windows=windows,
+    return dict(plane_z_mm=0., windows=windows, verified_passage_mm=min(w["verified_passage_mm"] for w in windows),
                 minimum_arm_opening_mm=min(row["minimum_arm_opening_mm"] for row in windows))
 
 

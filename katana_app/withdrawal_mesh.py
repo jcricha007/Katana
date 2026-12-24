@@ -66,7 +66,10 @@ def _refine(surface, uv, vertices, faces, window, target, budget):
         if maximum <= target:
             return vertices, faces, peak, maximum
         if depth == 12:
-            raise ValueError("Withdrawal mesh could not meet the interior chord tolerance.")
+            point = points[errors.argmax()]
+            raise ValueError(f"Withdrawal mesh could not meet the interior chord tolerance. "
+                             f"Residual {maximum:.5g} mm vs target {target:.5g} mm near XYZ "
+                             + ", ".join(f"{x:.4f}" for x in point))
         split = errors > target
         if depth >= 3:
             # A new diagonal can repeatedly span the same high-curvature

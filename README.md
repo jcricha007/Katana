@@ -1,5 +1,7 @@
 # Katana
 
+**0.7 workbench candidate** · Schema 26. See [the application review](docs/WORKBENCH.md) for new commands, tested configurations and open manufacturing holds. Older projects open in this build. The desktop asks for a new filename on upgrade.
+
 Katana is a standalone desktop workbench for rotor-blade design and manufacturing preparation. Its focus is editable blade geometry, root/hub hardware, dependable CAD exchange, and the tooling and drawings needed to make parts. The existing preliminary analysis and handoff features remain available; new solver development belongs in a separate application. See the [build plan](docs/BUILD_PLAN.md).
 
 The editor follows the HELIX workflow: parameters beside a live model, explicit units, inspection views, project history, and export from the accepted design. Katana runs independently of SKYFALL.

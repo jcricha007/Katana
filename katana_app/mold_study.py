@@ -47,8 +47,11 @@ def make_study(stage, part, options, record, plane, project):
         raise ValueError("Widen the flange for the selected alignment pins.")
     pins = [(x-f/2,y-f/2),(X+f/2,y-f/2),(x-f/2,Y+f/2)]
     offset = options.split_offset_mm
-    continuous = record["operation"] == "mold-sweep"
-    fitted = continuous or record["operation"] == "mold-fit"
+    exact = record["operation"] == "mold-exact"
+    continuous = exact or record["operation"] == "mold-sweep"
+    fitted = record["operation"] in ("mold-fit","mold-sweep")
+    if exact:
+        offset = 0.
     master = part
     if fitted:
         from .parting import fitted_master
@@ -76,13 +79,13 @@ def make_study(stage, part, options, record, plane, project):
     checked_step(stage, "study-core", core.transformShape(plane.rG), record)
     halves, pulls = [], []
     for side, sign, piece in zip(("lower","upper"), (-1,1), pieces):
-        checked = checked_step(stage, "study-"+side, piece.transformShape(plane.rG), record, adaptive=fitted)
+        checked = checked_step(stage, "study-"+side, piece.transformShape(plane.rG), record, adaptive=fitted or exact)
         local = checked.transformShape(plane.fG)
         halves.append(local)
-        for travel in ((.0025, .01, .05, .25, 1.) if fitted else (.01, .05, .25, 1.)):
+        for travel in ((.0025, .01, .05, .25, 1.) if fitted or exact else (.01, .05, .25, 1.)):
             dz = sign*travel*(Z-z)
             clash = local.translate((0,0,dz)).intersect(part)
-            amount = sum(abs(s.Volume(1.e-8)) for s in clash.Solids()) if fitted else volume(clash)
+            amount = sum(abs(s.Volume(1.e-8)) for s in clash.Solids()) if fitted or exact else volume(clash)
             if not math.isfinite(amount) or amount < 0:
                 raise ValueError("Invalid pull intersection.")
             pulls.append(dict(half=side, setup_z_mm=dz, overlap_mm3=amount,
@@ -106,39 +109,61 @@ def make_study(stage, part, options, record, plane, project):
                         "Study only - sampled checks passed")
     record["mold"] = dict(alignment_xy_mm=pins, relative_volume_error=drift, pulls=pulls,
                           sample_count=len(probes), max_sample_gap_mm=worst, split_offset_mm=None if fitted else offset)
+    record["mold"]["worst_gap_xyz_mm"] = max(probes,key=lambda row:row[-1])[:3]
     if fitted:
         record["mold"].update(chord_relief_mm=options.relief_mm, height_factor=1.0018,
                               missed_volume_mm3=lost, method="Projected edge rails with local cap relief")
+    if exact:
+        record["mold"].update(method="Direct subtraction of reopened finished blade, nominal fit",
+                             missed_volume_mm3=0., split_offset_mm=0.)
     if continuous:
         from .withdrawal import triangles, sweep
         mesh_stats = {"blade": {}, "lower": {}, "upper": {}}
         blade_box = (x, y, z, X, Y, Z)
-        blade = triangles(part, blade_bounds=blade_box, evidence=mesh_stats["blade"])
-        record["mold"]["withdrawal_mesh"] = mesh_stats
-        results = {}
-        for label,half,sign in zip(("lower","upper"),halves,(-1,1)):
-            b = bounds(half)
-            travel = (b[5]-z if sign<0 else Z-b[2])+options.axial_gap_mm+1
-            moving = triangles(half, blade_bounds=blade_box, evidence=mesh_stats[label])
-            results[label] = sweep(blade,moving,sign,travel,options.axial_gap_mm)
-            result = results[label]
-            if result["flagged_pairs"]:
-                distance = (result["witness_start_mm"]+result["last_contact_mm"])/2
-                witness = half.translate((0,0,sign*distance)).intersect(part)
-                if not witness.isValid():
-                    raise ValueError("Invalid STEP intersection at the mesh witness.")
-                result["witness_step"] = dict(setup_z_mm=sign*distance,
-                    overlap_mm3=sum(abs(s.Volume(1.e-8)) for s in witness.Solids()))
-        record["mold"]["continuous"] = results
-        if any(r["flagged_pairs"] for r in results.values()):
-            if any(r["first_pull_contact"] is not None for r in results.values()):
-                record["status"] = "HOLD - possible mesh contact during withdrawal"
-            else:
-                record["status"] = "HOLD - insufficient axial clearance"
-        elif not record["status"].startswith("HOLD"):
-            record["status"] = "Study only - triangle sweep and sampled STEP checks passed"
+        try:
+            current_mesh = "blade"
+            blade = triangles(part, blade_bounds=blade_box, evidence=mesh_stats["blade"])
+            record["mold"]["withdrawal_mesh"] = mesh_stats
+            results = {}
+            for label,half,sign in zip(("lower","upper"),halves,(-1,1)):
+                b = bounds(half)
+                travel = (b[5]-z if sign<0 else Z-b[2])+options.axial_gap_mm+1
+                current_mesh = label
+                moving = triangles(half, blade_bounds=blade_box, evidence=mesh_stats[label])
+                results[label] = sweep(blade,moving,sign,travel,options.axial_gap_mm)
+                result = results[label]
+                if result["flagged_pairs"]:
+                    distance = (result["witness_start_mm"]+result["last_contact_mm"])/2
+                    witness = half.translate((0,0,sign*distance)).intersect(part)
+                    if not witness.isValid():
+                        raise ValueError("Invalid STEP intersection at the mesh witness.")
+                    result["witness_step"] = dict(setup_z_mm=sign*distance,
+                        overlap_mm3=sum(abs(s.Volume(1.e-8)) for s in witness.Solids()))
+            record["mold"]["continuous"] = results
+            if any(r["flagged_pairs"] for r in results.values()):
+                if any(r["first_pull_contact"] is not None for r in results.values()):
+                    record["status"] = "HOLD - possible mesh contact during withdrawal"
+                else:
+                    record["status"] = "HOLD - insufficient axial clearance"
+            elif not record["status"].startswith("HOLD"):
+                record["status"] = "Study only - triangle sweep and sampled STEP checks passed"
+            if exact and not record["status"].startswith("HOLD"):
+                record["status"] = "HOLD - nominal contact, no demonstrated release allowance"
+            if continuous:
+                mesh_error = max((row.get("final_midpoint_error_mm",0.) for row in mesh_stats.values()), default=0.)
+                record["mold"]["resolution_warning"] = any(
+                    r.get("closing_contact_mm") is not None and r["closing_contact_mm"] <= 2*mesh_error
+                    for r in results.values())
+                if record["mold"]["resolution_warning"] and record["status"].startswith("HOLD - possible mesh") and not blocked:
+                    record["status"] = "HOLD - possible mesh contact, resolution inconclusive"
+        except (RuntimeError, ValueError) as exc:
+            if not exact:
+                raise
+            record["mold"].update(withdrawal_mesh=mesh_stats, sweep_error=f"{current_mesh} - {exc}")
+            record["status"] = "HOLD - continuous withdrawal unresolved"
+    record["mold"]["summary"] = summary(record)
     (stage/"READ-ME-FIRST.txt").write_text(
-        record["status"] + "\nEngineering study only. Remove core and pins before opening.\n"
+        summary(record) + "\nEngineering study only. Remove core and pins before opening.\n"
         "See manifest.json for the signed Z pulls and deviations.csv for local edge samples.\n"
         + ("Continuous sweep uses tessellated surfaces. Contact includes sliding and mesh error. "
            "Negative travel tests axial clearance. Inspect continuous and withdrawal_mesh in manifest.json. "
@@ -147,3 +172,37 @@ def make_study(stage, part, options, record, plane, project):
            "They do not bound the full CAD surface error.\n" if continuous else "")
         + "STEP pulls are discrete. No physical draft, shrinkage or process qualification.\n",
         encoding="utf8")
+
+
+def summary(record):
+    mold = record["mold"]
+    lines = [record["status"]]
+    worst = max(mold["pulls"],key=lambda r:r["overlap_mm3"])
+    if worst["overlap_mm3"] > 1.e-5:
+        lines.append(f"{worst['half']} at Z {worst['setup_z_mm']:+.4f} mm, overlap {worst['overlap_mm3']:.5g} mm³")
+        if worst.get("bounds_mm"):
+            box = worst["bounds_mm"]
+            lines.append("Overlap box center XYZ " + ", ".join(f"{(a+b)/2:.4f}" for a,b in zip(box[:3],box[3:])))
+    for half, row in mold.get("continuous",{}).items():
+        first = row.get("first_pull_contact")
+        point = (first or row).get("blade_triangle_mm")
+        label = f"{half}  "
+        if first:
+            label += f"first mesh contact at {first['setup_z_mm']:+.5f} mm"
+        elif row.get("closing_contact_mm") is not None:
+            label += f"reverse contact {row['closing_contact_mm']:.6f} mm"
+        else:
+            label += "clear in sampled range"
+        if row.get("clearance_shortfall_mm",0)>0:
+            label += f", short by {row['clearance_shortfall_mm']:.6f} mm"
+        if point:
+            label += ", near XYZ " + ", ".join(f"{sum(col)/3:.3f}" for col in zip(*point))
+        lines.append(label)
+    if mold.get("sweep_error"):
+        lines.append(mold["sweep_error"])
+    if mold.get("resolution_warning"):
+        lines.append("Mesh resolution is comparable to clearance. Confirm against CAD.")
+    if "worst_gap_xyz_mm" in mold:
+        lines.append(f"Max sampled shell gap {mold['max_sample_gap_mm']:.5f} mm at XYZ " +
+                     ", ".join(f"{x:.3f}" for x in mold["worst_gap_xyz_mm"]))
+    return "\n".join(lines)

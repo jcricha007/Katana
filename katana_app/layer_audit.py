@@ -65,7 +65,7 @@ def table(path, rows):
         writer.writerows(rows)
 
 
-def audit_sections(stage, finished, parts, probes):
+def audit_sections(stage, finished, parts, probes, *, filename="layer-sections.csv"):
     """Compare independent reopened solids along lines between station planes."""
     query = LineSection(finished)
     readers = {name: LineSection(shape) for name, shape in parts.items()}
@@ -73,7 +73,8 @@ def audit_sections(stage, finished, parts, probes):
     rows = []
     for r, label, point, direction in probes:
         row = dict(span_fraction=r, probe=label, x_mm=point[0], y_mm=point[1], z_mm=point[2],
-                   gap_mm=None, overlap_mm=None, excess_mm=None, rechecked="", status="measured")
+                   gap_mm=None, overlap_mm=None, excess_mm=None, rechecked="", status="measured",
+                   original_gap_mm=None, original_overlap_mm=None, original_excess_mm=None, original_status="")
         rows.append(row)
         try:
             measured = {}
@@ -86,13 +87,28 @@ def audit_sections(stage, finished, parts, probes):
             row["rechecked"] = " ".join(retries)
             envelope = measured.pop("finished-blade")
         except ValueError as exc:
-            row["status"] = f"{name} - {exc}"
-            continue
-        if not envelope:
-            row["status"] = "No blade material on line"
-            continue
-        row["gap_mm"],row["overlap_mm"],row["excess_mm"] = compare_intervals(envelope, measured)
-    table(stage/"layer-sections.csv", rows)
+            row["original_status"] = f"{name} - {exc}"
+            envelope = []
+        if envelope:
+            values = compare_intervals(envelope,measured)
+            if max(values) <= .001:
+                row["gap_mm"],row["overlap_mm"],row["excess_mm"] = values
+                continue
+            row["original_gap_mm"],row["original_overlap_mm"],row["original_excess_mm"] = values
+        elif not row["original_status"]:
+            row["original_status"] = "No blade material on line"
+        # Coincident station seams can also return an even number of false
+        # crossings, or no crossings at all. Keep the raw result for review.
+        row["rechecked"] = "solid Boolean"
+        try:
+            envelope = query.solid_intervals(point,direction,extent)
+            if not envelope:
+                raise ValueError("No blade material on line")
+            measured = {key:q.solid_intervals(point,direction,extent) for key,q in readers.items()}
+            row["gap_mm"],row["overlap_mm"],row["excess_mm"] = compare_intervals(envelope,measured)
+        except (ValueError,RuntimeError) as exc:
+            row["status"] = f"Unresolved solid section - {exc}"
+    table(stage/filename, rows)
     valid = [row for row in rows if row["gap_mm"] is not None]
     if not valid:
         raise ValueError("No usable layer sections on STEP readback.")

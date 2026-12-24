@@ -66,7 +66,7 @@ def initial_options(operation, project):
 
 def package_options(options, operation):
     from .design_exports import TOOL_PACKAGES
-    if operation in ("mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "toroidal"):
+    if operation in ("mold-exact", "mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}
     # Keep the original seven keys for all existing release identities.
     return {key:getattr(options,key) for key in ("allowance_mm","raw_margin_mm","flange_mm",
@@ -263,7 +263,7 @@ def make_release(*args):
 OPERATIONS = {"release": make_release, "release-mold": make_release, "release-conformal": make_release, "drawing": make_drawings,
               "blank": make_blank, "mold": make_mold, "mold-conformal": make_conformal,
               "fixture": make_fixture, "mold-study": make_study, "mold-fit": make_study,
-              "mold-sweep": make_study,
+              "mold-sweep": make_study, "mold-exact": make_study,
               "layer-solids": make_layers, "layer-normal": make_layers,
               "layer-bonded": make_layers}
 
@@ -284,7 +284,7 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         report = export_step(project, step, operating_point=operating)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         release = operation.startswith("release")
-        revisions = {"layer-solids":3, "layer-normal":2, "layer-bonded":2, "mold-fit":2, "mold-sweep":3}
+        revisions = {"layer-solids":4, "layer-normal":3, "layer-bonded":3, "mold-fit":3, "mold-sweep":4, "mold-exact":1}
         identity = dict(operation=operation, revision=2 if release else revisions.get(operation,1),
                         geometry_hash=project.geometry_hash(),
                         cad_pose_hash=cad_pose_hash(project, operating), options=package_options(options, operation))
@@ -314,8 +314,15 @@ def export_tooling(project, output, operating_point=None, options=None, *, opera
         _publish_directory(stage, dest)
     result = dict(output=str(dest),status=record["status"],package_hash=record["package_hash"],
                   geometry_hash=identity["geometry_hash"],cad_pose_hash=identity["cad_pose_hash"],units="mm")
+    if "mold" in record and "pulls" in record["mold"]:
+        from .mold_study import summary
+        result["study_summary"] = summary(record)
     if "laminate" in record:
         stack = record["laminate"]
         result["stack_summary"] = (f"STEP mass {stack['measured_mass_g']:.3f} g · nominal {stack['nominal_mass_g']:.3f} g\n"
                                    f"{stack['sections']['measured']} sections · {stack['compressed_samples']} compressed samples")
+        if "worst_retained" in stack:
+            worst = stack["worst_retained"]
+            result["stack_summary"] += (f"\nLowest retained depth {worst['retained_fraction']:.2%} at "
+                                        f"{worst['span_fraction']:.2%} span. Inspect edge treatment.")
     return result

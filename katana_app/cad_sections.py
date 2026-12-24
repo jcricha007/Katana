@@ -33,6 +33,10 @@ class LineSection:
             return self._recover(origin, direction, extent, points)
         return list(zip(points[::2], points[1::2]))
 
+    def solid_intervals(self, origin, direction, extent):
+        """Cut the whole solid on the original line, including legitimate empty cuts."""
+        return self._recover(origin,direction,extent,None)
+
     def _recover(self, origin, direction, extent, hits):
         """Recheck an odd crossing count with a solid Boolean on the same line."""
         from .tooling import kernel
@@ -50,8 +54,8 @@ class LineSection:
                 raise ValueError("Invalid or truncated section interval.")
             intervals.append((a,b))
         intervals.sort()
-        if (not intervals or any(a[1] > b[0] for a,b in zip(intervals,intervals[1:]))
-                or any(not any(abs(t-x) <= 1.e-5 for pair in intervals for x in pair) for t in hits)):
+        if ((hits is not None and not intervals) or any(a[1] > b[0] for a,b in zip(intervals,intervals[1:]))
+                or any(not any(abs(t-x) <= 1.e-5 for pair in intervals for x in pair) for t in (hits or ()))):
             raise ValueError("Conflicting CAD section intersections.")
         self.recovered += 1
         return intervals
