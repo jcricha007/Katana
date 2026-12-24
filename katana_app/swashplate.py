@@ -22,7 +22,7 @@ class PlateFile:
         data = record.pop("plate", None)
         version = record.get("schema_version")
         if (record != {"type": "Katana.Swashplate", "schema_version": version, "units": "mm"}
-                or type(version) is not int or version not in (1, 2, 3, 4, 5)):
+                or type(version) is not int or version not in (1, 2, 3, 4, 5, 6)):
             raise ValueError("Unsupported Katana swashplate file.")
         plate = plate_from_dict(data)
         if plate.version != version:
@@ -207,9 +207,69 @@ class CyclicHead(TwoBladeHead):
             raise ValueError("Lengthen the mast to reach the servo support deck.")
 
 
+@dataclass(frozen=True)
+class TailSlider(PlateFile):
+    """Collective-only slider with a single stationary control eye."""
+    version = 6
+    blade_counts = tuple(range(2, 9))
+    name: str = "Tail pitch slider"
+    pitch_count: int = 2
+    shaft_mm: float = 5
+    bore_mm: float = 5.4
+    sleeve_od_mm: float = 9
+    outer_mm: float = 18
+    height_mm: float = 5
+    pitch_pcd_mm: float = 30
+    pitch_phase_deg: float | None = None
+    input_radius_mm: float = 15
+    input_phase_deg: float = 90
+
+    @classmethod
+    def standard_phase(cls, count):
+        """Keep the original phase until the pickup would pass halfway to the next grip."""
+        if type(count) is not int or count not in cls.blade_counts:
+            raise ValueError("Use 2 to 8 tail rotor blades.")
+        return max(-40, -180 / count)
+
+    def __post_init__(self):
+        from .model import finite
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 80 or not self.name.isprintable():
+            raise ValueError("Give the slider a name of up to 80 printable characters.")
+        phase = self.standard_phase(self.pitch_count)
+        if self.pitch_phase_deg is None:
+            object.__setattr__(self, "pitch_phase_deg", phase)
+        for key, value in vars(self).items():
+            if key.endswith("_mm"):
+                finite(value, key, .1, 500)
+            elif key.endswith("_deg"):
+                finite(value, key, -360, 360)
+        if not self.shaft_mm < self.bore_mm <= self.sleeve_od_mm - 2:
+            raise ValueError("Clear the shaft and leave at least 1 mm of sleeve wall.")
+        if self.outer_mm < self.sleeve_od_mm + 6 or self.height_mm < 4:
+            raise ValueError("Allow 3 mm radially for bearing and collar and at least 4 mm of height.")
+        if self.input_radius_mm < self.outer_mm / 2 + 4:
+            raise ValueError("Move the control eye at least 4 mm beyond the collar.")
+        if self.pitch_pcd_mm < self.outer_mm + 8:
+            raise ValueError("Move the pitch links at least 4 mm beyond the collar.")
+
+    def validate_mount(self, project, drop):
+        h = project.hardware
+        if not h or h.shaft_bore_mm <= self.shaft_mm:
+            raise ValueError("Use grip hardware with a shaft bore larger than the tail shaft.")
+        if project.root_offset_mm < project.hub_radius_mm + 5:
+            raise ValueError("Leave 5 mm between the hub and blade root for the pitch horn.")
+        if self.link_length(project, drop) < 6:
+            raise ValueError("Increase slider drop to allow at least 6 mm between pitch link eyes.")
+
+    def link_length(self, project, drop):
+        h = project.hardware
+        depth = h.grip_gap_mm / 2 + h.plate_thickness_mm
+        return drop - self.height_mm / 2 - 3 - max(depth, project.hub_thickness_mm / 2) - 5
+
+
 def plate_from_dict(data):
     if isinstance(data, dict):
-        for kind in (Swashplate, LinkedPlate, GuidedPlate, TwoBladeHead, CyclicHead):
+        for kind in (Swashplate, LinkedPlate, GuidedPlate, TwoBladeHead, CyclicHead, TailSlider):
             if set(data) == set(kind.__dataclass_fields__):
                 return kind(**data)
     raise ValueError("Unsupported swashplate fields.")
@@ -242,12 +302,12 @@ PRESETS = {p.name: p for p in (CYCLIC_HEAD, TWO_BLADE, THREE_BLADE, GUIDED_HEAD)
 
 @dataclass(frozen=True)
 class SwashplateMount:
-    plate: Swashplate | LinkedPlate
+    plate: Swashplate | LinkedPlate | TailSlider
     drop_mm: float
 
     def __post_init__(self):
         from .model import finite
-        if not isinstance(self.plate, (Swashplate, LinkedPlate)):
+        if not isinstance(self.plate, (Swashplate, LinkedPlate, TailSlider)):
             raise ValueError("Choose a swashplate to mount.")
         finite(self.drop_mm, "Swashplate center drop", .01, 3000)
         if self.drop_mm <= self.plate.height_mm / 2:
@@ -258,6 +318,8 @@ class SwashplateMount:
             raise ValueError("Pair a swashplate with a helicopter blade design.")
         if project.blade_count != self.plate.pitch_count:
             raise ValueError("Use one pitch pickup per blade. Edit the counts in Rotor assembly.")
+        if isinstance(self.plate, TailSlider):
+            return self.plate.validate_mount(project, self.drop_mm)
         if isinstance(self.plate, LinkedPlate):
             p = self.plate
             p.check_mast(self.drop_mm)
@@ -278,6 +340,10 @@ class SwashplateMount:
 
 def preview_plate(plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=0):
     """Sample annular faces and through-hole outlines for the interactive viewport."""
+    if isinstance(plate, TailSlider):
+        from .linked_head import preview
+        from .tail_rotor import layout
+        return preview(layout(plate, drop_mm, azimuth_deg, project, collective_deg))
     if isinstance(plate, LinkedPlate):
         from .linked_head import layout, preview
         return preview(layout(plate, drop_mm, azimuth_deg, project, collective_deg))
@@ -317,6 +383,10 @@ def preview_plate(plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=
 
 def build_plate(gmsh, plate, drop_mm=0, azimuth_deg=0, project=None, collective_deg=0):
     """Three separate concentric bodies with boolean through cuts."""
+    if isinstance(plate, TailSlider):
+        from .linked_head import build
+        from .tail_rotor import layout
+        return build(gmsh, layout(plate, drop_mm, azimuth_deg, project, collective_deg))
     if isinstance(plate, LinkedPlate):
         from .linked_head import layout, build
         return build(gmsh, layout(plate, drop_mm, azimuth_deg, project, collective_deg))

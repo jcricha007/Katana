@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .pose import cad_pose_hash
-from .model import PRESET_LABELS
+from .model import PROJECT_PRESETS
 from .design_exports import BUNDLE_EXPORTS, TOOL_PACKAGES
 import math
 from pathlib import Path
@@ -18,6 +18,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from .theme import palette_for, configure_style, apply_theme, load_theme, save_theme
 from .branding import BrandLabel
 from .viewport import ModelViewport
+from .tail_rotor import is_tail
 
 
 class ManufacturingOptionsDialog(simpledialog.Dialog):
@@ -95,7 +96,7 @@ class KatanaWindow(ttk.Frame):
                      "boss_radius_mm", "boss_height_mm", "bolt_pcd_mm", "bolt_diameter_mm")
     STATION_LENGTHS = ("chord_mm", "sweep_mm", "dihedral_mm")
     STATION_FIELDS = ("radius_fraction", "chord_mm", "thickness_ratio", "twist_deg", "sweep_mm", "dihedral_mm")
-    PRESETS = PRESET_LABELS
+    PRESETS = PROJECT_PRESETS
     PRESET_PROMPT = "Choose a preset..."
 
     def __init__(self, master, document=None, *, preferences_path=None):
@@ -140,6 +141,7 @@ class KatanaWindow(ttk.Frame):
         self._sync_fields()
         self.refresh_preview(fit=True)
         self._update_state()
+        self._select_project_workspace()
         self.root.protocol("WM_DELETE_WINDOW", self.request_close)
         self._poll_timer = self.after(100, self._poll_jobs)
         self._autosave_timer = self.after(30000, self._autosave)
@@ -232,9 +234,11 @@ class KatanaWindow(ttk.Frame):
         self.design_tab = ttk.Frame(self.workspace)
         self.plate_tab = ttk.Frame(self.workspace)
         self.rotor_tab = ttk.Frame(self.workspace)
+        self.tail_tab = ttk.Frame(self.workspace)
         self.workspace.add(self.design_tab, text="Blade design")
         self.workspace.add(self.plate_tab, text="Swashplate")
         self.workspace.add(self.rotor_tab, text="Rotor assembly")
+        self.workspace.add(self.tail_tab, text="Tail rotor")
         self.workspace.bind("<<NotebookTabChanged>>", self._workspace_changed)
         body = self.body = ttk.Panedwindow(self.design_tab, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8)
@@ -311,6 +315,8 @@ class KatanaWindow(ttk.Frame):
         self._build_stations_page()
         self._build_operating_page()
         self._build_export_page()
+        from .tail_editor import TailEditor
+        self.tail_editor = TailEditor(self)
         bottom = ttk.Frame(self, padding=(12, 7))
         bottom.pack(fill="x")
         self.progress = ttk.Progressbar(bottom, mode="indeterminate", length=140)
@@ -471,7 +477,12 @@ class KatanaWindow(ttk.Frame):
         self.root.bind("<F11>", lambda _: self.toggle_focus())
 
     def _shortcut(self, action):
-        if self.workspace.select() == str(self.design_tab):
+        if self.workspace.select() == str(self.tail_tab) and not is_tail(self.document.project):
+            if action == self.open_project:
+                action()
+            else:
+                self.status.set("Start or open a tail rotor project to edit this preview.")
+        elif self.workspace.select() in (str(self.design_tab), str(self.tail_tab)):
             action()
         elif action == self.save_project and self.workspace.select() == str(self.plate_tab):
             self.assembly_editor.save_plate()
@@ -503,6 +514,7 @@ class KatanaWindow(ttk.Frame):
             for key, variable in self.operating_vars.items():
                 variable.set(self._display(getattr(self.document.operating_point, key)))
             self.hardware_editor.sync(project)
+            self.tail_editor.sync(project)
             self.unit_var.set(project.display_units)
             if project.family == "fpv-tri-blade":
                 self.prop_fields.pack(fill="x")
@@ -556,9 +568,12 @@ class KatanaWindow(ttk.Frame):
             return True
         try:
             values = {key: self._parse_or_original(variable.get(), getattr(self.document.project, key), key in self.LENGTH_FIELDS)
-                      for key, variable in self.vars.items() if key != "name"}
-            count = values["blade_count"]
-            if not float(count).is_integer():
+                      for key, variable in self.vars.items() if key not in ("name", "blade_count")}
+            try:
+                count = self._number(self.vars["blade_count"].get())
+            except ValueError as exc:
+                raise ValueError("Enter a whole number for blade count.") from exc
+            if not count.is_integer():
                 raise ValueError("Blade count must be a whole number.")
             values["blade_count"] = int(count)
             if not float(values["bolt_count"]).is_integer():
@@ -570,6 +585,9 @@ class KatanaWindow(ttk.Frame):
             stations[self._selected_station] = Station(**{key: self._parse_or_original(variable.get(), getattr(previous_station, key), key in self.STATION_LENGTHS)
                                                            for key, variable in self.station_vars.items()})
             values["hardware"] = self.hardware_editor.candidate(self.document.project)
+            count_changed = is_tail(self.document.project) and values["blade_count"] != self.document.project.blade_count
+            if is_tail(self.document.project):
+                values["swashplate"] = self.tail_editor.candidate(self.document.project, values["blade_count"])
             candidate = replace(self.document.project, **values, stations=tuple(stations))
             operating = OperatingPoint(**{key: self._parse_or_original(variable.get(), getattr(self.document.operating_point, key))
                                            for key, variable in self.operating_vars.items()})
@@ -589,9 +607,11 @@ class KatanaWindow(ttk.Frame):
         self._updating = True
         try:
             self._refresh_station_table()
+            if count_changed:
+                self.tail_editor.values["pitch_phase_deg"].set(self._display(candidate.swashplate.plate.pitch_phase_deg))
         finally:
             self._updating = False
-        self.refresh_preview()
+        self.refresh_preview(fit=count_changed)
         self.status.set("Design updated")
         self._update_state()
         return True
@@ -608,6 +628,10 @@ class KatanaWindow(ttk.Frame):
         geometry = preview_geometry(self.document.project,self.document.operating_point)
         self.viewport.units = self.document.project.display_units
         self.viewport.set_geometry(geometry.vertices, geometry.edges, geometry.faces, fit=fit)
+        if self.workspace.select() == str(self.tail_tab):
+            self.tail_editor.refresh(geometry, fit)
+        elif fit:
+            self.tail_editor.fitted_count = None
         self._geometry_summary("Section preview", geometry.vertices)
         self.geometry_note.set(self.geometry_note.get()+"    /    Use Solid preview for cuts")
 
@@ -630,6 +654,7 @@ class KatanaWindow(ttk.Frame):
         self.action_buttons["redo"].configure(state="normal" if self.document.can_redo and not self._draft_dirty else "disabled")
         self.action_buttons["cancel"].configure(state="normal" if self.jobs.busy else "disabled")
         self.unit_selector.configure(state="readonly" if valid else "disabled")
+        self.tail_editor.update_state(valid, available)
         project = self.document.project
         self.project_summary.set(f"{project.name}\n{len(project.stations)} stations · {project.blade_count} blade(s)\n"
                                  f"{self._display(project.span_mm, True)} {project.display_units} span / radius"
@@ -687,7 +712,7 @@ class KatanaWindow(ttk.Frame):
 
     def _change_project(self, project, station_index=None):
         from .geometry import preview_geometry
-        preview_geometry(project)
+        preview_geometry(project, self.document.operating_point)
         self.document.apply(project=project)
         if station_index is not None:
             self._selected_station = station_index
@@ -709,6 +734,8 @@ class KatanaWindow(ttk.Frame):
         self.new_project(self.PRESETS[self.preset_var.get()])
 
     def active_view(self):
+        if self.workspace.select() == str(self.tail_tab):
+            return self.tail_editor.viewport
         if self.assembly_editor and self.workspace.select() != str(self.design_tab):
             return self.assembly_editor.viewport
         return self.viewport
@@ -728,6 +755,14 @@ class KatanaWindow(ttk.Frame):
             self.body.forget(self.rail)
             self.focus_button.configure(text="Show panels")
 
+    def _select_project_workspace(self):
+        tail = is_tail(self.document.project)
+        for page in (self.plate_tab, self.rotor_tab):
+            self.workspace.tab(page, state="disabled" if tail else "normal")
+        self._active_page = None
+        self.workspace.select(self.tail_tab if tail else self.design_tab)
+        self._workspace_changed()
+
     def _workspace_changed(self, _event=None):
         if self._closed:
             return
@@ -735,6 +770,14 @@ class KatanaWindow(ttk.Frame):
         if selected == self._active_page:
             return
         assembly = selected in (str(self.plate_tab), str(self.rotor_tab))
+        tail = selected == str(self.tail_tab)
+        starter = tail and not is_tail(self.document.project)
+        if tail:
+            # Keep invalid slider fields reachable after a trip to Blade design.
+            if starter and not self.apply_inputs():
+                self.workspace.select(self.design_tab)
+                return
+            self.tail_editor.refresh()
         if assembly:
             if not self.apply_inputs():
                 self.workspace.select(self.design_tab)
@@ -753,15 +796,28 @@ class KatanaWindow(ttk.Frame):
         self._active_page = selected
         self.design_actions.pack_forget()
         self.assembly_actions.pack_forget()
-        (self.assembly_actions if assembly else self.design_actions).pack(side="left")
-        state = "disabled" if assembly else "normal"
+        if not starter:
+            (self.assembly_actions if assembly else self.design_actions).pack(side="left")
+        self.focus_button.configure(state="disabled" if tail else "normal")
+        state = "disabled" if assembly or starter else "normal"
         for label in ("Design", "Export"):
             self.menu.entryconfigure(label, state=state)
         for index in range(4):
             self.project_menu.entryconfigure(index, state=state)
+        if starter:
+            self.project_menu.entryconfigure(1, state="normal")
 
     def show_page(self, name):
+        if name == "tail":
+            self.workspace.select(self.tail_tab)
+            self._workspace_changed()
+            return self.tail_editor if self.workspace.select() == str(self.tail_tab) else None
         if name in ("swashplate", "rotor"):
+            if is_tail(self.document.project):
+                editor = self.show_page("tail")
+                if editor:
+                    editor.tabs.select(editor.control)
+                return editor
             self.workspace.select(self.plate_tab if name == "swashplate" else self.rotor_tab)
             self._workspace_changed()
             return self.assembly_editor if self.workspace.select() != str(self.design_tab) else None
@@ -818,6 +874,7 @@ class KatanaWindow(ttk.Frame):
         self._selected_station = 0
         self.discard_draft()
         self.refresh_preview(fit=True)
+        self._select_project_workspace()
         self.status.set("New project")
         return True
 
@@ -834,7 +891,7 @@ class KatanaWindow(ttk.Frame):
         try:
             document = Document.open(path)
             from .geometry import preview_geometry
-            preview_geometry(document.project)
+            preview_geometry(document.project, document.operating_point)
         except (OSError, ValueError, TypeError, RuntimeError) as exc:
             messagebox.showerror("Could not open project", str(exc), parent=self.root)
             return False
@@ -844,6 +901,7 @@ class KatanaWindow(ttk.Frame):
         self._selected_station = 0
         self.discard_draft()
         self.refresh_preview(fit=True)
+        self._select_project_workspace()
         self.status.set(f"Opened {Path(path).name}")
         return True
 
@@ -891,17 +949,19 @@ class KatanaWindow(ttk.Frame):
         reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
         return f"katana_{name}" if name.upper() in reserved else name
 
-    def _submit(self, kind, output=None, overwrite=False, options=None, source=None, units=None):
+    def _submit(self, kind, output=None, overwrite=False, options=None, source=None, units=None, project=None):
         if not self.apply_inputs() or self.jobs.busy:
             return False
+        if project is None:
+            project = self.document.project
         try:
-            identifier = self.jobs.submit(kind, self.document.project, operating_point=self.document.operating_point,
+            identifier = self.jobs.submit(kind, project, operating_point=self.document.operating_point,
                                           output=output, overwrite=overwrite, options=options,
                                           source=source, units=units)
             if kind in ("preview", "reference"):
-                revision = cad_pose_hash(self.document.project, self.document.operating_point)
+                revision = cad_pose_hash(project, self.document.operating_point)
             else:
-                revision = (options if kind == "plate-step" else self.document.project).geometry_hash()
+                revision = (options if kind == "plate-step" else project).geometry_hash()
             self._job_sources[identifier] = revision
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror("Job could not start", str(exc), parent=self.root)
@@ -1033,6 +1093,8 @@ class KatanaWindow(ttk.Frame):
                         source = self._job_sources.get(event.get("id"))
                         if source == cad_pose_hash(self.document.project,self.document.operating_point) and not self._draft_dirty:
                             self.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
+                            if is_tail(self.document.project) and self.workspace.select() == str(self.tail_tab):
+                                self.tail_editor.viewport.set_geometry(result["vertices"], result["edges"], result.get("faces", ()))
                             self._geometry_summary("Solid boundary preview", result["vertices"])
                             self.status.set("Solid preview ready")
                         else:
@@ -1253,11 +1315,12 @@ class KatanaWindow(ttk.Frame):
         self.jobs.close()
 
 
-def launch(project_path=None):
+def launch(project_path=None, *, preset=None):
+    from .model import Project
     from .session import Document
     root = tk.Tk()
-    document = Document.open(project_path) if project_path else Document()
-    if not project_path and Document.recovery_path().exists():
+    document = Document.open(project_path) if project_path else Document(Project.default(preset) if preset else None)
+    if not project_path and not preset and Document.recovery_path().exists():
         recover = messagebox.askyesno("Recover Katana project", "A recovery copy from a previous session is available. Open it?", parent=root)
         if recover:
             try:

@@ -1,5 +1,8 @@
 # Editable workflow examples
 
+- [tail-rotor.katana](tail-rotor.katana) pairs two 95 mm blades with a collective slider and one stationary input. The full assembly exports 13 solids.
+- [eight-blade-tail-rotor.katana](eight-blade-tail-rotor.katana) has eight blades at 45° spacing, a −22.5° pickup phase and 37 solids.
+
 - [layered-swept.katana](layered-swept.katana) contains a swept blade, an illustrative core and three skin entries. Use the nonplanar review export.
 - [quad-hub.katana](quad-hub.katana) includes a swept four-blade propeller, mounting boss, four bolt holes and 0.15 mm hub junction fillets.
 

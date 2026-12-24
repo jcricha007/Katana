@@ -54,8 +54,8 @@ def capture_export_options(kind, options=None):
     """Validate live options and return an independent JSON-ready snapshot."""
     if kind == "plate-step":
         from dataclasses import asdict
-        from .swashplate import Swashplate, LinkedPlate
-        if not isinstance(options, (Swashplate, LinkedPlate)):
+        from .swashplate import Swashplate, LinkedPlate, TailSlider
+        if not isinstance(options, (Swashplate, LinkedPlate, TailSlider)):
             raise ValueError("Choose a validated swashplate.")
         return asdict(options)
     if kind in TOOL_PACKAGES:

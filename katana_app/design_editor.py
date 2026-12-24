@@ -38,12 +38,17 @@ class PlanformEditor(tk.Toplevel):
         self.table.pack(fill="x")
         self.table.bind("<<TreeviewSelect>>", self.select)
         self.values = {}
-        for key, label in (("leading", "Leading edge"), ("trailing", "Trailing edge"), ("rake", "Tip rake (degrees)")):
+        for key, label in (("radius", "Station position (r/R)"), ("leading", "Leading edge"),
+                           ("trailing", "Trailing edge"), ("rake", "Tip rake (degrees)")):
             row = ttk.Frame(panel)
-            row.pack(fill="x", pady=5)
+            row.pack(fill="x", pady=2)
             ttk.Label(row, text=label).pack(side="left")
             self.values[key] = tk.StringVar()
-            ttk.Entry(row, textvariable=self.values[key], width=15).pack(side="right")
+            entry = ttk.Entry(row, textvariable=self.values[key], width=15)
+            entry.pack(side="right")
+            entry.bind("<Return>", lambda _: self.update_draft())
+            if key == "radius":
+                self.radius_entry = entry
         self.values["rake"].set(str(self.project.tip_rake_deg))
         self.interpolation = tk.StringVar(value=self.project.planform_interpolation)
         ttk.Label(panel, text="Spanwise transitions").pack(anchor="w", pady=(8, 3))
@@ -63,7 +68,9 @@ class PlanformEditor(tk.Toplevel):
         row = ttk.Frame(panel)
         row.pack(fill="x", pady=5)
         ttk.Label(row, text="Samples per interval (2–8)").pack(side="left")
-        ttk.Spinbox(row, textvariable=self.subdivisions, from_=2, to=8, width=6).pack(side="right")
+        self.samples_entry = ttk.Entry(row, textvariable=self.subdivisions, width=9)
+        self.samples_entry.pack(side="right")
+        self.samples_entry.bind("<Return>", lambda _: self.update_draft())
         ttk.Button(panel, text="Update draft preview", command=self.update_draft).pack(fill="x", pady=10)
         ttk.Button(panel, text="Calibrated image reference...", command=self.open_reference).pack(fill="x", pady=4)
         self.tip_mode = tk.StringVar(value=self.project.tip_shape.mode if self.project.tip_shape else "flat")
@@ -81,7 +88,7 @@ class PlanformEditor(tk.Toplevel):
         ttk.Label(panel, textvariable=self.error, style="Warning.TLabel", wraplength=330).pack(fill="x")
         actions = ttk.Frame(self, padding=10)
         actions.grid(row=1, column=0, columnspan=2, sticky="ew")
-        ttk.Label(actions, text="Drag circles to edit edges or squares to move a station. Esc cancels a drag.").pack(side="left")
+        ttk.Label(actions, text="Type station values and press Enter to preview. Esc cancels a drag.").pack(side="left")
         ttk.Button(actions, text="Cancel", command=self.destroy).pack(side="right", padx=6)
         ttk.Button(actions, text="Apply to project", command=self.apply).pack(side="right")
         self.drag = None
@@ -126,24 +133,46 @@ class PlanformEditor(tk.Toplevel):
             self.load_selected()
 
     def load_selected(self):
-        le, te = edge_positions(self.project.stations[self.selected])
+        station = self.project.stations[self.selected]
+        self.values["radius"].set(repr(station.radius_fraction))
+        interior = 0 < self.selected < len(self.project.stations)-1
+        self.radius_entry.configure(state="normal" if interior else "readonly")
+        le, te = edge_positions(station)
         self.values["leading"].set(repr(le/self.factor))
         self.values["trailing"].set(repr(te/self.factor))
 
     def update_draft(self):
         try:
+            try:
+                samples = int(self.subdivisions.get())
+            except ValueError as exc:
+                raise ValueError("Enter a whole number from 2 to 8 for samples per interval.") from exc
             stations = list(self.project.stations)
-            stations[self.selected] = with_edges(stations[self.selected],
-                float(self.values["leading"].get())*self.factor, float(self.values["trailing"].get())*self.factor)
+            station = stations[self.selected]
+            if 0 < self.selected < len(stations)-1:
+                try:
+                    radius = float(self.values["radius"].get())
+                except ValueError as exc:
+                    raise ValueError("Enter a numeric station position (r/R).") from exc
+                if not stations[self.selected-1].radius_fraction < radius < stations[self.selected+1].radius_fraction:
+                    raise ValueError("Station position must lie between the adjacent stations.")
+                station = replace(station, radius_fraction=radius)
+            le, te = edge_positions(station)
+            # Typing a position or sample count must preserve untouched dimensions exactly.
+            if (self.values["leading"].get() != repr(le/self.factor)
+                    or self.values["trailing"].get() != repr(te/self.factor)):
+                station = with_edges(station, float(self.values["leading"].get())*self.factor,
+                                     float(self.values["trailing"].get())*self.factor)
+            stations[self.selected] = station
             from .tips import TipShape
             tip = None if self.tip_mode.get()=="flat" else TipShape(mode=self.tip_mode.get(), length_mm=float(self.tip_length.get())*self.factor,
                 end_scale=float(self.tip_end.get()), custom_points=self.custom_tip_points if self.tip_mode.get()=="custom" else ())
             candidate = replace(self.project, stations=tuple(stations), tip_shape=tip, loft_mode=self.loft.get(),
                 tangent_scale=float(self.tangent.get()),
-                planform_interpolation=self.interpolation.get(), curve_subdivisions=int(self.subdivisions.get()),
+                planform_interpolation=self.interpolation.get(), curve_subdivisions=samples,
                 tip_rake_deg=float(self.values["rake"].get()))
             from .geometry import preview_geometry
-            preview_geometry(candidate)
+            preview_geometry(candidate, self.app.document.operating_point)
             self.project = candidate
             self.error.set("")
             self.refresh()

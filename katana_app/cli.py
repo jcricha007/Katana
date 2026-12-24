@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .model import PRESETS, Project
+from .model import PROJECT_PRESETS, Project
 from .session import Document, atomic_write, json_bytes, SCHEMA_VERSION
 from .design_exports import BUNDLE_EXPORTS, TOOL_PACKAGES, export_design_bundle
 
@@ -34,9 +34,11 @@ def main(argv=None):
     sub.add_parser("desktop-smoke", help="Exercise desktop startup in an isolated state directory")
     sub.add_parser("doctor",help="Report desktop and CAD dependency availability")
     gui=sub.add_parser("gui",help="Open the desktop workbench")
-    gui.add_argument("project",nargs="?")
+    start = gui.add_mutually_exclusive_group()
+    start.add_argument("project", nargs="?")
+    start.add_argument("--preset", choices=tuple(PROJECT_PRESETS.values()))
     sample=sub.add_parser("sample",help="Create an editable sample project")
-    sample.add_argument("--preset",choices=PRESETS,default=PRESETS[0])
+    sample.add_argument("--preset", choices=tuple(PROJECT_PRESETS.values()), default="rc-heli-blade")
     sample.add_argument("--output",required=True,type=Path)
     sample.add_argument("--units",choices=("mm","in"),default="mm")
     validate=sub.add_parser("validate",help="Validate a saved project")
@@ -87,7 +89,7 @@ def main(argv=None):
             return worker_main(args.request,args.response)
         if args.command in (None,"gui"):
             from .ui import launch
-            launch(getattr(args,"project",None))
+            launch(getattr(args, "project", None), preset=getattr(args, "preset", None))
             return 0
         if args.command == "desktop-smoke":
             import tkinter as tk

@@ -4,6 +4,10 @@ Katana is a standalone desktop workbench for rotor-blade design and manufacturin
 
 The editor follows the HELIX workflow: parameters beside a live model, explicit units, inspection views, project history, and export from the accepted design. Katana runs independently of SKYFALL.
 
+## Tail rotor design
+
+Choose **Tail rotor → New tail rotor** or open [the two-blade starter](samples/tail-rotor.katana) or [eight-blade example](samples/eight-blade-tail-rotor.katana). Type 2–8 in **Blades per shaft**. **Tail rotor blades** edits the planform and mounting dimensions. **Control & swashplate** zooms in on the collective slider, control eye and pitch links. Both sections use one project and one undo history. See the [tail rotor guide](docs/TAIL_ROTOR.md) for dimensions, assumptions and STEP outputs.
+
 ## Blade design in 0.6
 
 Open [the three-loop example](samples/three-loop.katana) and select **Design → Shape and pitch controls**. Change the arm spacing, loop chord or return twist and inspect the live preview. Apply the changes, then use the regular STEP command to export a single propeller solid. See [the tooling guide](docs/TOOLING.md) for edge-fitted mold halves, cured material records and individual ply solids.
