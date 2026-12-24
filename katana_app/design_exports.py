@@ -4,7 +4,7 @@ from importlib import import_module
 
 RELEASE_FIELDS = ("allowance_mm","raw_margin_mm","wall_mm","pin_mm","fit_mm","tolerance_mm")
 TOOL_PACKAGES = {
-    "mold-exact": ("Finished-surface STEP split and withdrawal", ("flange_mm","wall_mm","pin_mm","fit_mm","cavity_allowance_mm","axial_gap_mm","tolerance_mm")),
+    "mold-exact": ("Finished-surface STEP split and withdrawal", ("flange_mm","wall_mm","pin_mm","fit_mm","cavity_allowance_mm","core_fit_mm","axial_gap_mm","tolerance_mm")),
     "mold-sweep": ("Continuous mold withdrawal study", ("flange_mm","wall_mm","pin_mm","fit_mm",
                     "relief_mm","root_clearance_mm","cap_clearance_mm","axial_gap_mm","tolerance_mm")),
     "layer-bonded": ("Bonded core and edge closeouts", ("drop_length_mm", "closeout_mm")),
@@ -58,6 +58,9 @@ BUNDLE_EXPORTS["toroidal"].update(module="toroidal", function="export_loop")
 
 def capture_export_options(kind, options=None):
     """Validate live options and return an independent JSON-ready snapshot."""
+    if kind == "verify-mold":
+        from .mold_return import inputs
+        return inputs(options)
     if kind == "assembly":
         from .assembly_exchange import selection
         return selection(options)

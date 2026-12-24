@@ -31,6 +31,7 @@ class ToolOptions:
     axial_gap_mm: float = 0.
     closeout_mm: float = .8
     cavity_allowance_mm: float = 0.
+    core_fit_mm: float = 0.
 
     def __post_init__(self):
         for key, (label, low, high) in DIMENSIONS.items():
@@ -39,6 +40,7 @@ class ToolOptions:
 
 DIMENSIONS = {
     "cavity_allowance_mm": ("Cavity allowance per side", 0, .25),
+    "core_fit_mm": ("Diametral core guide clearance", 0, .25),
     "root_clearance_mm": ("Root end clearance", 0, .5),
     "cap_clearance_mm": ("Tip span allowance", 0, .5),
     "axial_gap_mm": ("Minimum axial separation", 0, .25),
@@ -67,6 +69,14 @@ def initial_options(operation, project):
 
 
 def package_options(options, operation):
+    values = _selected_options(options, operation)
+    # Preserve the revision 2 identity when the guide remains a nominal fit.
+    if operation=="mold-exact" and not options.core_fit_mm:
+        values.pop("core_fit_mm",None)
+    return values
+
+
+def _selected_options(options, operation):
     from .design_exports import TOOL_PACKAGES
     if operation in ("mold-exact", "mold-study", "mold-fit", "mold-sweep", "layer-solids", "layer-normal", "layer-bonded", "toroidal"):
         return {key:getattr(options,key) for key in TOOL_PACKAGES[operation][1]}

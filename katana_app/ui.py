@@ -199,6 +199,7 @@ class KatanaWindow(ttk.Frame):
         view.add_command(label="Linkage motion...",command=self.linkage_motion)
         view.add_command(label="Review latest mold or layer study...",command=self.review_latest)
         view.add_command(label="Open study folder...",command=self.open_study)
+        view.add_command(label="Check returned mold...",command=self.check_returned_mold)
         menu.add_cascade(label="View", menu=view)
         export = self.export_menu = tk.Menu(menu, tearoff=False)
         self.export_indices = {}
@@ -721,6 +722,27 @@ class KatanaWindow(ttk.Frame):
             from .study_view import motion_view
             return motion_view(self)
 
+    def check_returned_mold(self):
+        if self.jobs.busy:
+            self.status.set("Wait for the running job or cancel it before checking a mold.")
+            return
+        source = filedialog.askdirectory(parent=self.root,title="Original finished-surface mold study",mustexist=True)
+        if not source:
+            return
+        returned = filedialog.askdirectory(parent=self.root,title="Returned study-lower, study-upper and study-core STEP files",mustexist=True)
+        if not returned:
+            return
+        variation = simpledialog.askfloat("Machining variation","Maximum deviation per mating face (mm)",
+                                          minvalue=0.,maxvalue=1.,parent=self.root)
+        if variation is None:
+            return
+        drift = simpledialog.askfloat("STEP comparison","Maximum dimensional drift (mm)",
+                                      initialvalue=.001,minvalue=.00001,maxvalue=.1,parent=self.root)
+        if drift is not None:
+            options = dict(source=source,returned=returned,surface_mm=variation,exchange_mm=drift)
+            if self._submit("verify-mold",options=options):
+                self.status.set("Checking returned mold parts, guides and withdrawal...")
+
     def open_study(self):
         from .study_view import open_study
         return open_study(self)
@@ -1120,7 +1142,7 @@ class KatanaWindow(ttk.Frame):
         return f"katana_{name}" if name.upper() in reserved else name
 
     def _submit(self, kind, output=None, overwrite=False, options=None, source=None, units=None, project=None):
-        if not self.apply_inputs() or self.jobs.busy:
+        if self.jobs.busy or (kind!="verify-mold" and not self.apply_inputs()):
             return False
         if project is None:
             project = self.document.project
@@ -1323,6 +1345,10 @@ class KatanaWindow(ttk.Frame):
                             self.status.set("Reference inspection complete - source geometry unchanged")
                         else:
                             self.status.set("Reference inspection finished for an earlier design; inspect again to compare the current design.")
+                    elif event.get("kind") == "verify-mold":
+                        from .mold_return_view import show
+                        show(self.root,result)
+                        self.status.set("Returned mold study - "+result["status"])
                     elif event.get("kind") == "bemt":
                         self.document.add_result(result)
                         self._show_result_detail(result)
