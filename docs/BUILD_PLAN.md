@@ -1,6 +1,45 @@
 # KATANA build plan
 
-## 0.6 development status
+## December 22, 2026 review
+
+KATANA owns editable blade and rotor geometry, CAD exchange and manufacturing studies. Keep hover analysis, polar data and CFD handoff working. Structural sizing, dynamics and new solvers stay outside this phase. Native SolidWorks acceptance remains deferred.
+
+### Baseline and review order
+
+| Revision | Delivered or under review | Acceptance boundary |
+| --- | --- | --- |
+| Main through [#44](https://github.com/jcricha007/Katana/pull/44) and [#45](https://github.com/jcricha007/Katana/pull/45) | Adaptive mold triangulation, embedded assembly tabs and monochrome wireframe | The relieved swept starter cleared the mesh sweep and ten sampled pulls at 0 and 8 degrees collective. The separate unrelieved study remains on HOLD. |
+| [#46](https://github.com/jcricha007/Katana/pull/46) on main | Faster navigation, Hardware tab and [two-blade cyclic head](SWASHPLATE.md) with three servos | Open. Schema 23. The head and paired assembly passed 40- and 48-body STEP readback. The links represent individual static poses. |
+| [#47](https://github.com/jcricha007/Katana/pull/47) on #46 | [Tail rotor](TAIL_ROTOR.md) with two to eight blades and direct station inputs | Open. Schema 24. Review the two- and eight-blade examples, change the blade count and confirm the slider follows it. |
+| Mounted blade work on #47 | [Root clearances and isolated blade exports](BLADE_DESIGN.md#mounted-blades-and-clearances) | Keep the live assembly intact. Compare each finished blade to its grip and retention pin. Keep solid interference and STEP checks independent. |
+
+At review time main was at 13d0042. The two open branches were 8d8161b and 4a23662. Review in dependency order. After each merge, verify the next base and diff before retargeting. Keep the original projects for older builds. Schema 24 is unchanged here, but older builds reject shoulder rounds on mounted blades.
+
+### Four development priorities
+
+| Priority | Working now | Next acceptance test |
+| --- | --- | --- |
+| 1. Nonplanar molds | [Withdrawal studies](TOOLING.md) preserve shared trims and check a continuous triangle sweep. Blade-only tooling can use an assembled project's blade. | Compare straight, swept and tail profiles at several collective angles. Record local undershoot, clearance and the first contact. Keep true undercuts on HOLD. Extend fitted splits to blends and smooth lofts only after bounding local error. |
+| 2. Materials and layers | Ordered skins, adhesive, trimmed core and edge closeouts retain the stack on blade extraction. Ply solids require unfilleted ruled blades. | Compare physical volume and mass by material. Measure overlap and gaps independently at drops and closeouts. Report where normal offsets fall back or thin edges compress. |
+| 3. Root and loft fidelity | Check both shoulder styles with installed grips. Show CAD gaps by blade in the Hardware tab. | Sweep root twist, taper, setback and bore fillets. Inspect actual surface tangents and curvature near shoulders and tip caps. Check additional poses and validate the hub interfaces separately from linkage travel. |
+| 4. Parametric propellers | Independent loop arm chord, thickness, taper and flare, mirrored hands and direct station controls | Measure minimum opening along the entire loop for both hands and two to four blades. Then add non-elliptical profiles and a smooth transition to the hub. |
+
+### Mounted blade verification
+
+- Reopen [hardware-rotor.katana](../samples/hardware-rotor.katana), [two-blade-cyclic-head.katana](../samples/two-blade-cyclic-head.katana) and [eight-blade-tail-rotor.katana](../samples/eight-blade-tail-rotor.katana). Change one root dimension at a time. Check the counts, pose, fit table and blade-only result.
+- The circular shoulder test used 1 mm setback, C2 and a 0.15 mm bore blend on the five-body hardware rotor. The two-blade tail used a 0.5 mm quintic shoulder, C1 and a 0.08 mm bore blend. The eight-blade tail used 0.5 mm circular shoulders and a ruled loft. All three passed STEP readback.
+- A 1 mm quintic shoulder with a C2 loft and a 0.15 mm bore fillet exposed an invalid lower fillet face after STEP transfer. Moving the circular bore seam to the span side kept the bore dimensions intact. The isolated blade and the full 48-body cyclic head passed readback after this change.
+- Test touching, overlapping and enclosed solids. Reject an interfering assembly before publication, retain the prior file, and suppress measurements for an obsolete pose.
+
+### Release gates
+
+Check cutter access, draft, vents, shrinkage, stock, registration and process allowances with measured data and a fixture trial. Repeat the installed-package checks on a clean Windows machine, including graphics, model recovery and signing. Neither a mesh result nor a static fit report qualifies a part for manufacture or flight.
+
+## Earlier development evidence
+
+The entries below describe the named revisions. Use the table above for current priorities.
+
+### 0.6 development status
 
 PRs #21–35 merged in order. The resulting [main revision](https://github.com/jcricha007/Katana/commit/e80af94714bd8d18ce449d7832bb01eb8b07535b) had no file changes relative to the locally tested #35 head. The audit checked the dependency chain, per-file additions and deletions against local history, review threads, packaging, release checks and CAD limitations. The 246 local tests and 39 installed-package commands passed on that baseline. Native SolidWorks acceptance remains deferred.
 
@@ -37,7 +76,7 @@ See the [design guide](BLADE_DESIGN.md) for controls and the [tooling guide](TOO
 
 The [distribution check](../scripts/Check-Distribution.py) exercises the three new export commands from an installed package with `--tooling`. It verifies file hashes and size, checks that the swept mold stays on hold and counts the layer solids. Regression tests additionally exercise station pitch in inches, handedness, invalid dimensions and STEP window checks. That baseline used schema 16. Older projects reopen with zero shoulder round and the original hand.
 
-## Foundation before the four follow-ups
+### Foundation before the four follow-ups
 
 | Priority | Implemented locally | Evidence and limits |
 | --- | --- | --- |
@@ -48,15 +87,6 @@ The [distribution check](../scripts/Check-Distribution.py) exercises the three n
 | Propellers | Two- and four-blade starters alongside the tri-blade, upper boss and bolt pattern | [Quad example](../samples/quad-hub.katana) exercises the boss, bore, four mounting holes and root blends |
 
 **Deferred by request.** Native SolidWorks acceptance and multi-body receiver automation are parked. Maintain local CAD readback, dimensional comparisons and automated desktop tests.
-
-## Next acceptance gates
-
-1. [ ] **Nonplanar manufacturing surfaces.** Check the refined sweep on additional blade families, bound error between probes and qualify clearances with measured process data. Extend to filleted roots and smooth lofts.
-2. [ ] **Physical layer geometry.** Compare section offsets with full 3D surface normals. Check overlaps, gaps, edge closeouts, drape and adhesive data.
-3. [ ] **CAD robustness.** Quantify tangent and curvature jumps at both shoulders and tip caps. Verify repeated blades and extend to grip hardware. Sweep radii, twist, taper and grip clearances together.
-4. [ ] **Propeller authoring.** Validate arm taper and flare. Add non-elliptical arm profiles and a smooth hub blend. Verify minimum spacing along the entire loop and blade-to-hub continuity.
-5. [ ] **Manufacturing qualification.** Check cutter access, draft, vents, shrinkage, stock and pin fits. Require calibrated sheets and a measured fixture trial before shop release.
-6. [ ] **Distribution.** Repeat on a clean Windows device, test graphics and file recovery, then document signing. Review the open stack in dependency order before treating it as released.
 
 ## Audit of December 17, 2026
 

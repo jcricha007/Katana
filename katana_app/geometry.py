@@ -15,7 +15,7 @@ from pathlib import Path
 import tempfile
 import threading
 from typing import TYPE_CHECKING
-from .hardware import has_spindle_grips
+from .hardware import has_spindle_grips, root_fit
 from .planform import effective_stations, tip_radial_offset
 from .pose import collective_angle, cad_pose_hash, pitch_point, pitch_entities
 
@@ -164,22 +164,38 @@ def _build_bodies(gmsh, project, collective_deg=0):
 
 def _validate_assembly(gmsh, solids):
     occ = gmsh.model.occ
+    if len(solids) > 1:
+        # Keep both operands, and prevent OCCT from altering their shared
+        # edges. Deleting fresh copies on every pair scales poorly on heads.
+        option = "Geometry.OCCBooleanNonDestructive"
+        previous = gmsh.option.getNumber(option)
+        try:
+            gmsh.option.setNumber(option, 1)
+            _check_pairs(occ, solids)
+        finally:
+            gmsh.option.setNumber(option, previous)
+    occ.synchronize()
+    if sorted(gmsh.model.getEntities(3)) != sorted(solids):
+        raise RuntimeError("Unexpected bodies remain after assembly placement.")
+    return solids
+
+
+def _check_pairs(occ, solids):
     boxes = [occ.getBoundingBox(*body) for body in solids]
     for i, first in enumerate(solids):
         for j, second in enumerate(solids[i+1:], i+1):
             if any(boxes[i][axis+3] < boxes[j][axis] or boxes[j][axis+3] < boxes[i][axis]
                    for axis in range(3)):
                 continue
-            overlap, _ = occ.intersect(occ.copy([first]), occ.copy([second]))
+            overlap, _ = occ.intersect([first], [second], removeObject=False, removeTool=False)
             interfering = any(dim==3 and occ.getMass(dim,tag)>1e-7 for dim,tag in overlap)
-            if overlap:
-                occ.remove(overlap, recursive=True)
             if interfering:
                 raise ValueError(f"Assembly components {i+1} and {j+1} intersect. Check root offset, grip gap and swashplate drop.")
-    occ.synchronize()
-    if sorted(gmsh.model.getEntities(3)) != sorted(solids):
-        raise RuntimeError("Unexpected bodies remain after assembly placement.")
-    return solids
+            # A contained operand can itself be the common shape. Never
+            # delete an input body, even below the volume threshold.
+            residue = [shape for shape in overlap if shape not in solids]
+            if residue:
+                occ.remove(residue, recursive=True)
 
 
 def _measure_bodies(gmsh, solids, *, checked_blend=False):
@@ -458,6 +474,10 @@ def _build_solid(gmsh, project, collective_deg=0):
     before_cut = occ.getMass(*solids[0])
     bore = occ.addCylinder(0, bore_y, -extent, 0, 0, 2 * extent,
                            project.bore_diameter_mm / 2)
+    if project.shoulder_radius_mm and project.root_fillet_mm:
+        # Locate the periodic seam on the span side of the same circular bore.
+        # The chord-side seam can leave an unorientable fillet after STEP transfer.
+        occ.rotate([(3, bore)], 0, bore_y, 0, 0, 0, 1, math.pi/2)
     solids, _ = occ.cut(solids, [(3, bore)])
     if len(solids) != 1 or solids[0][0] != 3:
         raise RuntimeError("The mounting bore split or removed the solid. Check root and bore sizes.")
@@ -559,8 +579,14 @@ not change geometry or STEP units.
         _,radius = sections(project,project,collective)
         metadata.update(body_layout="toroidal propeller and hub",loft_mode="ruled loop",
                         loop_check=(project.blade_count,project.azimuth_deg,project.loop_spacing_mm,radius))
-    return _checked_step(path, overwrite, lambda gmsh: _build_bodies(gmsh, project, collective),
-                         expected_solid_count(project), project.span_mm, metadata)
+
+    def build(gmsh):
+        solids = _build_bodies(gmsh, project, collective)
+        if project.hardware:
+            metadata["root_fit"] = root_fit(gmsh.model.occ, project, solids)
+        return solids
+
+    return _checked_step(path, overwrite, build, expected_solid_count(project), project.span_mm, metadata)
 
 
 def plate_bodies(plate, paired=False):
@@ -744,6 +770,7 @@ does not replace STEP readback or receiving-CAD acceptance.
             gmsh.model.add("katana-preview")
             solids = _build_bodies(gmsh, project, collective_angle(operating_point))
             volume, bounds, face_count, bodies = _measure_bodies(gmsh, solids)
+            fit = root_fit(gmsh.model.occ, project, solids) if project.hardware else None
             gmsh.option.setNumber("Mesh.MinimumCirclePoints", 48)
             gmsh.option.setNumber("Mesh.MinimumCurvePoints", 4)
             gmsh.option.setNumber("Mesh.MeshSizeMin", max(0.04, project.span_mm / 300))
@@ -780,6 +807,7 @@ does not replace STEP readback or receiving-CAD acceptance.
                         edge_set.add(tuple(sorted((lookup[int(nodes[i])], lookup[int(nodes[i + 1])]))))
             return PreviewMesh(vertices, tuple(sorted(edge_set)), tuple(faces), bounds, {
                 "representation": "cad_boundary", "units": "mm", "volume_mm3": volume,
+                "root_fit": fit,
                 "solid_count": len(solids), "bodies": bodies,
                 "face_count": face_count, "geometry_hash": project.geometry_hash(), "cad_pose_hash": cad_pose_hash(project,operating_point), "collective_deg": collective_angle(operating_point),
                 "note": "CAD boundary preview with hub joins and mounting bores; STEP readback pending.",

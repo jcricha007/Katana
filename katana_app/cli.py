@@ -8,7 +8,7 @@ from pathlib import Path
 from . import __version__
 from .model import PROJECT_PRESETS, Project
 from .session import Document, atomic_write, json_bytes, SCHEMA_VERSION
-from .design_exports import BUNDLE_EXPORTS, TOOL_PACKAGES, export_design_bundle
+from .design_exports import BLADE_PACKAGES, BUNDLE_EXPORTS, TOOL_PACKAGES, export_design_bundle
 
 
 def doctor():
@@ -48,6 +48,8 @@ def main(argv=None):
     export=sub.add_parser("export",help="Generate and independently reimport a STEP solid")
     export.add_argument("project",type=Path)
     export.add_argument("--step",required=True,type=Path)
+    blade_help = "Use one helicopter blade at the local root, retaining collective and omitting hardware"
+    export.add_argument("--blade-only", action="store_true", help=blade_help)
     analyze=sub.add_parser("analyze",help="Run preliminary hover BEMT")
     analyze.add_argument("project",type=Path)
     analyze.add_argument("--output",required=True,type=Path)
@@ -63,6 +65,8 @@ def main(argv=None):
         command = sub.add_parser(name, help=spec["help"])
         command.add_argument("project", type=Path)
         command.add_argument("--output", required=True, type=Path)
+        if name in BLADE_PACKAGES:
+            command.add_argument("--blade-only", action="store_true", help=blade_help)
         if name in TOOL_PACKAGES:
             from .tooling import ToolOptions, DIMENSIONS
             for key in TOOL_PACKAGES[name][1]:
@@ -139,6 +143,7 @@ def main(argv=None):
             print(json.dumps(report,indent=2))
             return 0
         doc=Document.open(args.project)
+        project = doc.project.local_blade() if getattr(args, "blade_only", False) else doc.project
         if args.command=="materials":
             from .layup import schedule
             print(json.dumps(schedule(doc.project), indent=2))
@@ -147,7 +152,7 @@ def main(argv=None):
                               "units":"mm","project":doc.project.name},indent=2))
         elif args.command=="export":
             from .geometry import export_step
-            print(json.dumps(export_step(doc.project,args.step,operating_point=doc.operating_point),indent=2))
+            print(json.dumps(export_step(project,args.step,operating_point=doc.operating_point),indent=2))
         elif args.command=="analyze":
             from .analysis import solve_hover
             result=solve_hover(doc.project,doc.operating_point).to_dict()
@@ -165,7 +170,7 @@ def main(argv=None):
                 from .manufacturing import ManufacturingOptions
                 options = ManufacturingOptions(args.stock_margin_mm, args.template_spacing_mm,
                                                args.template_width_mm)
-            print(json.dumps(export_design_bundle(args.command, doc.project, args.output,
+            print(json.dumps(export_design_bundle(args.command, project, args.output,
                                                  doc.operating_point, options=options), indent=2))
         return 0
     except (ValueError,OSError,RuntimeError,KeyError) as exc:

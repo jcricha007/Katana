@@ -10,9 +10,9 @@ The starter has two 95 mm blades, an 18 mm radial root offset and six stations. 
 
 The standard pickup phase is −40° for two to four blades. For five to eight blades, the editor places each pickup halfway toward the preceding blade to leave room for adjacent horns. Changing blade count preserves a custom phase. Use **Solid preview** to check for interference after changing the phase or dimensions.
 
-Select a station to edit its chord, thickness ratio, twist, sweep or height. **Planform** and **Airfoil profiles** open the same tools as Blade design.
+Change **Bore rim fillet** and **Shoulder radius** in the blade geometry fields. Select a station to edit its chord, thickness ratio, twist, sweep or height. **Planform** and **Airfoil profiles** open the same tools as Blade design.
 
-Use **Blade design → Hardware** for grip and pin dimensions. Return to **Tail rotor** for the assembled view. The separate main-rotor Swashplate and Rotor assembly tabs are disabled while a tail slider is mounted.
+Use **Blade design → Hardware** for grip and pin dimensions and the [mounted clearance table](BLADE_DESIGN.md#mounted-blades-and-clearances). Return to **Tail rotor** for the assembled view. The separate main-rotor Swashplate and Rotor assembly tabs are disabled while a tail slider is mounted.
 
 ## Control & swashplate
 
