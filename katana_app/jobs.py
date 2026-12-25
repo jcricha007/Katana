@@ -21,7 +21,7 @@ from .design_exports import (BUNDLE_EXPORTS, export_design_bundle,
 
 BUNDLE_KINDS = {"cfd"} | set(BUNDLE_EXPORTS)
 STEP_KINDS = {"step", "plate-step"}
-KINDS = {"preview","bemt","reference"} | STEP_KINDS | BUNDLE_KINDS
+KINDS = {"preview","bemt","reference","motion-check"} | STEP_KINDS | BUNDLE_KINDS
 
 KINDS.add("verify-mold")
 
@@ -36,6 +36,9 @@ def perform(request):
     project=Project.from_dict(request["project"])
     operating=OperatingPoint(**request["operating_point"])
     kind=request["kind"]
+    if kind=="motion-check":
+        from .motion import sweep, study_options
+        return sweep(project,solids=True,preview=True,**study_options(request.get("options")))
     options=restore_export_options(kind,request.get("options"))
     if kind=="reference":
         from .reference_geometry import inspect_reference_geometry
@@ -59,9 +62,29 @@ def perform(request):
     return export_cfd_bundle(project,operating,request["output"])
 
 
+def _perform_reported(request,response_path):
+    if not isinstance(request,dict) or request.get("kind") not in ("layer-edge","layer-insert") or request.get("report_progress") is not True:
+        return perform(request)
+    from .finished_layers import volume_progress
+    progress = Path(response_path).with_suffix(".progress.json")
+
+    def notify(done,total,phase):
+        try:
+            atomic_write(progress,json_bytes(dict(done=done,total=total,phase=phase)))
+        except OSError:
+            # A locked progress file must never invalidate a successful CAD check.
+            pass
+
+    token = volume_progress.set(notify)
+    try:
+        return perform(request)
+    finally:
+        volume_progress.reset(token)
+
+
 def worker_main(request_path,response_path):
     try:
-        result=perform(read_record(request_path))
+        result=_perform_reported(read_record(request_path),response_path)
         response={"status":"completed","result":result}
         code=0
     except Exception as exc:
@@ -103,7 +126,13 @@ class BackgroundJobs:
         operating=operating_point if operating_point is not None else OperatingPoint()
         if not isinstance(operating,OperatingPoint):
             raise ValueError("Use an accepted OperatingPoint.")
-        captured_options=capture_export_options(kind,options)
+        if kind=="motion-check":
+            from .motion import study_options
+            if output is not None or overwrite:
+                raise ValueError("Save the motion report from the study window.")
+            captured_options=study_options(options)
+        else:
+            captured_options=capture_export_options(kind,options)
         if kind=="reference":
             if source is None or units not in ("mm","in","m"):
                 raise ValueError("Choose a reference file and its units.")
@@ -135,6 +164,10 @@ class BackgroundJobs:
             request["options"]=captured_options
         if kind=="reference":
             request.update(source=str(source),units=units)
+        from .availability import detailed
+        extended = kind.startswith("layer-") and detailed(project) and self.timeout==300
+        if extended and kind in ("layer-edge","layer-insert"):
+            request["report_progress"] = True
         request_path=folder/"request.json"
         atomic_write(request_path,json_bytes(request))
         command=([sys.executable,"worker"] if getattr(sys,"frozen",False) else
@@ -148,11 +181,9 @@ class BackgroundJobs:
             log.close()
             shutil.rmtree(folder)
             raise
-        from .availability import detailed
-        # Coincident STEP faces on a trimmed stack can require several minutes.
-        extended = kind=="layer-solids" and detailed(project) and self.timeout==300
         self._active={"id":job_id,"kind":kind,"folder":folder,"process":process,"log":log,
                       "timeout":1200 if extended else self.timeout,
+                      "progress":0 if request.get("report_progress") else None,
                       "started":time.monotonic(),"target":target,"staged":staged,
                       "overwrite":overwrite,
                       "geometry_hash":(options if kind == "plate-step" else project).geometry_hash()}
@@ -163,6 +194,22 @@ class BackgroundJobs:
         shutil.rmtree(job["folder"],ignore_errors=True)
         self._active=None
 
+    @staticmethod
+    def _volume_event(job,now):
+        if job.get("progress") is None:
+            return
+        try:
+            data = read_bounded_json(job["folder"]/"response.progress.json",1024,"Study progress")
+            done,total,phase = data["done"],data["total"],data["phase"]
+        except (OSError,ValueError,KeyError,TypeError):
+            return
+        if (type(done) is not int or type(total) is not int or not job["progress"] < done <= total
+                or total != job.get("total",total) or phase not in ("Removal","Overlap","Excess")):
+            return
+        job.update(progress=done,total=total,last_progress=now)
+        return dict(id=job["id"],kind=job["kind"],status="progress",
+                    message=f"STEP volume checks    {done} of {total}    {phase}")
+
     def poll(self):
         events,self._events=self._events,[]
         job=self._active
@@ -171,8 +218,13 @@ class BackgroundJobs:
         process=job["process"]
         if process.poll() is None:
             limit = job["timeout"]
-            if time.monotonic()-job["started"]>limit:
-                self.cancel(reason=f"Job exceeded {limit:g} seconds. No export was published.")
+            now = time.monotonic()
+            event = self._volume_event(job,now)
+            if event:
+                events.append(event)
+            if now-job.get("last_progress",job["started"])>limit:
+                activity = " without progress" if job.get("progress") is not None else ""
+                self.cancel(reason=f"Job exceeded {limit:g} seconds{activity}. No export was published.")
                 events.extend(self._events)
                 self._events=[]
             return events

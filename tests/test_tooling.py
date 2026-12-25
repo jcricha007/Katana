@@ -40,9 +40,11 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(stats["sections"]["unresolved"], 0)
         self.assertEqual(stats["sections"]["measured"], 152)
         self.assertLess(stats["sections"]["max_overlap_mm"], .001)
-        # The old 152 cuts miss a thin region near the leading edge.
+        # The refined probes must close even where the stack is locally compressed.
         self.assertGreater(stats["refinement"]["measured"],0)
-        self.assertGreater(stats["refinement"]["max_gap_mm"],.001)
+        self.assertLess(stats["refinement"]["max_gap_mm"],.001)
+        self.assertEqual(stats["refinement"]["unresolved"],0)
+        self.assertGreater(stats["compressed_samples"],0)
         self.assertIn("HOLD",report["status"])
         self.assertIn("layer-refined.csv",report["files"])
         self.assertTrue({"layer-limits.csv", "layer-sections.csv", "material-balance.csv"} <= report["files"].keys())

@@ -13,12 +13,14 @@ The [workbench notes](WORKBENCH.md) describe how to reproduce the checks. The ta
 | A · Preview and fit | The desktop loaded the 48-, 37- and 28-solid designs. Pose changes clear fit readings. | Track latency on repeated edits and larger user models. |
 | B · Command eligibility | Loop CSV uses actual arms. Inactive fields are disabled, and inactive conventional shape edits preserve loop identity. | Keep the same checks on future exchange commands. |
 | C · Compatibility | 14 desktop sample round trips, recovery and an older build rejection. Version 0.7.0, schema 26. | Recheck a packaged Windows executable before standalone distribution. |
-| D · Finished geometry | Local transition controls and source plus STEP seam measurements. Main and tail shoulder, bore and tip cases reopened. | Measure more custom caps and tight shoulders. Surface diagnostics sample the seams. |
+| D · Finished geometry | Local transition controls and source plus STEP seam measurements. Main and tail shoulder, bore and tip cases reopened. | [Septic shoulders and custom tips](LOFT.md) now include tight trims and per-station STEP curvature comparisons. Inspect off-station behavior and the final trim joins independently. |
 | E · Molds | Independent pull, gap and mesh diagnostics. Finished-surface split accepts the detailed C2 example. | Resolve the detailed blade chord error and design positive axial release allowance. Keep held cases visible. |
-| F · Layers | Section charts, extra drop and bore probes, independent line checks and full-span detailed ply partitions with 3D checks. | Correct the confirmed edge gap. Add detailed partial plies, bonded closeouts and normal offsets on trimmed surfaces. |
+| F · [Layers](DETAILED_LAYERS.md) | The optional full-depth edge fill moves ply ends inboard. Both examples passed retained-depth and section checks on reopened STEP. Original compressed stacks keep their HOLD. | Review the no-slip fabric map, staggered tapers, encapsulated insert and mass ledger. Confirm actual forming limits, resin compatibility and normal thickness on the finished part. |
 | G · Propellers | Rounded asymmetric arm thickness distribution, hub fillets and full-depth passage check. | Extend clearance measurements through the closing bend when a design needs a local width there. |
-| H · Motion | Signed travel on fixed-length tail and three-servo pitch links with rod limits and sampled shaft checks. | Add solid travel checks for housings, joints, guides, horns, grips and blades. |
+| H · [Motion](MOVING_ASSEMBLY.md) | Optional articulated tail and cyclic hardware cleared the original sampled commands. Original fixed hardware retains the interference examples. | Bushed grips add mechanical stops, a keeper, fit margins and continuous CAD bounds for one selected pair. Verify actual linkage trajectories, locking and loaded bearing fits separately. |
 | I · Inspection and handoff | Isolate, section and export named parts. Reopened a single blade, grip and pin, and the complete cyclic assembly. | Verify recipient transformations in the consuming CAD application. |
+
+**G · [Closing bend follow-up](WORKBENCH.md#checking-a-loop-bend)** — The full-depth check now continues into the bend. The desktop shows the narrowest sampled opening and the verified passage width through 99% of the closing distance. The final 1% ends in intentional closure. Verify any required manufacturing clearance separately.
 
 ## December 22, 2026 review
 

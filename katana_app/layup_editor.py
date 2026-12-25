@@ -33,7 +33,14 @@ class LayupEditor(tk.Toplevel):
         ttk.Label(body, text="Skin stack   /   outside to inside", style="Section.TLabel").pack(anchor="w")
         ttk.Label(body, text="Enter cured material data. Fiber angle is measured from the span direction. "
                   "Start and end use fractions of the reference radius.").pack(anchor="w", pady=5)
-        self.canvas = tk.Canvas(body, height=138, width=800, highlightthickness=0,
+        drop = ttk.Frame(body)
+        drop.pack(fill="x",pady=2)
+        ttk.Label(drop,text="Like-end spacing (mm)").pack(side="left")
+        self.spacing = tk.StringVar(self,"6")
+        ttk.Entry(drop,width=8,textvariable=self.spacing).pack(side="left",padx=5)
+        ttk.Button(drop,text="Stagger partial skins",command=self.stagger).pack(side="left")
+        ttk.Label(drop,text="   Spaces starts and ends separately on each skin. Apply stack to commit.").pack(side="left")
+        self.canvas = tk.Canvas(body, height=118, width=800, highlightthickness=0,
                                 background=palette_for(app)["canvas"])
         self.canvas.pack(fill="x", pady=6)
         self.canvas.bind("<Configure>", lambda _: self.draw())
@@ -109,6 +116,16 @@ class LayupEditor(tk.Toplevel):
                 value = getattr(self.project.layers[i],key)
                 var.set("" if value is None else str(value))
         self.draw()
+
+    def stagger(self):
+        from .drape import stagger
+        try:
+            updated = stagger(self.project,float(self.spacing.get()))
+            schedule(updated)
+            self.project = updated
+            self.refresh()
+        except (OverflowError,ValueError) as exc:
+            self.error.set(str(exc))
 
     def update_fill(self):
         try:

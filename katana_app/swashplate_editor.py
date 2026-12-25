@@ -321,6 +321,8 @@ class SwashplateEditor(ttk.Frame):
             raise ValueError("Open a helicopter blade project to pair a swashplate.")
         plate = self.plate()
         hardware = self.original.hardware
+        if hardware and hardware.travel_fit and not isinstance(plate,CyclicHead):
+            hardware = replace(hardware,travel_fit=False,stop_deg=0)
         if isinstance(plate, LinkedPlate) and not hardware:
             from .hardware import RotorHardware
             hardware = RotorHardware(shaft_bore_mm=plate.bore_mm, grip_width_mm=18)
@@ -469,7 +471,10 @@ class SwashplateEditor(ttk.Frame):
 
     def detach(self):
         if self.discard(True):
-            return self.commit(replace(self.original, swashplate=None))
+            hardware = self.original.hardware
+            if hardware and hardware.travel_fit:
+                hardware = replace(hardware,travel_fit=False,stop_deg=0)
+            return self.commit(replace(self.original,swashplate=None,hardware=hardware))
         return False
 
     def destroy(self, restore=True):

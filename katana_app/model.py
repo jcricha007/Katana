@@ -290,8 +290,8 @@ class Project:
         finite(self.loop_blend_mm, "Loop hub fillet", 0, 2)
         finite(self.root_fillet_mm, "Root fillet", 0, 20)
         finite(self.shoulder_radius_mm, "Shoulder radius", 0, 100)
-        if self.shoulder_style not in ("circular", "quintic"):
-            raise ValueError("Select circular or quintic shoulders.")
+        if self.shoulder_style not in ("circular", "quintic", "septic"):
+            raise ValueError("Select circular, quintic or septic shoulders.")
         if self.shoulder_radius_mm:
             if self.family != "rc-heli-blade":
                 raise ValueError("Shoulder rounds require helicopter blades.")
@@ -467,6 +467,11 @@ class Project:
 
     def to_dict(self):
         data=asdict(self)
+        # Preserve original geometry hashes and files for fixed hardware.
+        if self.hardware and not self.hardware.stop_deg:
+            data["hardware"].pop("stop_deg")
+        if self.hardware and not self.hardware.travel_fit:
+            data["hardware"].pop("travel_fit")
         data["layers"] = [p.record() for p in self.layers]
         data["stations"]=[s.to_dict() for s in self.stations]
         data["airfoil"]=self.airfoil.to_dict()

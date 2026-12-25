@@ -14,8 +14,20 @@ def control_points(x, side, slope, radius):
             [(x+side*(slope*y-eps), y) for y in (.44*reach, .72*reach, reach)])
 
 
-def make_cutter(occ, x, side, slope, radius, extent):
-    points = control_points(x, side, slope, radius)
+def septic_points(x,side,slope,radius):
+    """A degree-seven transition with zero second and third endpoint derivatives."""
+    norm = math.hypot(1.,slope)
+    length = radius/(norm-slope)
+    reach = length/norm
+    # Retain a transverse trim. Smaller overruns left unpaired STEP edges.
+    # Four equally spaced controls match the straight boundary curvature rate.
+    eps = .00005
+    return ([(x+side*length*(1-i*.205),-eps) for i in range(4)]+
+            [(x+side*(slope*y-eps),y) for y in (reach*(1-i*.205) for i in (3,2,1,0))])
+
+
+def make_cutter(occ, x, side, slope, radius, extent,style="quintic"):
+    points = (septic_points if style=="septic" else control_points)(x,side,slope,radius)
     ids = [occ.addPoint(u,v,-extent) for u,v in points]
     arc = occ.addBezier(ids)
     outside = x-side*(radius+1)
