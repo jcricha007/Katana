@@ -84,13 +84,46 @@ def _control(plate,drop,commands):
     return R,T,links
 
 
-def sweep(project, commands, steps=12, *, rod_limit_deg=None):
+def study_options(values):
+    """Capture only finite JSON scalars for the read-only assembly worker."""
+    if not isinstance(values,dict) or set(values)-{"pair","surface_tolerance_mm"} != {"commands","steps","rod_limit_deg"}:
+        raise ValueError("Enter motion commands, sample count and optional rod limit.")
+    inputs,steps,limit = (values[key] for key in ("commands","steps","rod_limit_deg"))
+    if (not isinstance(inputs,(list,tuple)) or len(inputs) not in (1,3)
+            or any(type(x) not in (float,int) or not math.isfinite(x) for x in inputs)
+            or type(steps) is not int or not 4<=steps<=72 or
+            (limit is not None and (type(limit) not in (float,int) or not math.isfinite(limit)))):
+        raise ValueError("Invalid motion inputs.")
+    result = dict(commands=list(inputs),steps=steps,rod_limit_deg=limit)
+    if "pair" in values or "surface_tolerance_mm" in values:
+        result.update(_fit_options(values.get("pair"),values.get("surface_tolerance_mm",0.)))
+    return result
+
+
+def _fit_options(pair,tolerance):
+    from .model import finite
+    finite(tolerance,"Per-face tolerance",0.,1.)
+    if pair is not None and (not isinstance(pair,(list,tuple)) or len(pair)!=2 or pair[0]==pair[1]
+                             or any(not isinstance(k,str) or not k or len(k)>120 for k in pair)):
+        raise ValueError("Choose two different component IDs.")
+    return dict(pair=None if pair is None else list(pair),surface_tolerance_mm=tolerance)
+
+
+def sweep(project, commands, steps=12, *, rod_limit_deg=None, solids=False, preview=False,
+          pair=None, surface_tolerance_mm=0.):
     """Sweep signed travel and a full turn. Return explicit failures for unreachable poses."""
     try:
         import numpy as np
     except ImportError as exc:
         raise RuntimeError("Install Katana tooling for motion studies.") from exc
     p = mechanism(project)
+    _fit_options(pair,surface_tolerance_mm)
+    if pair is not None and not solids:
+        raise ValueError("Continuous pair checks require moving solids.")
+    fit = None
+    if project.hardware.stop_deg:
+        from .spindle_service import allowance
+        fit = allowance(project,surface_tolerance_mm)
     drop = project.swashplate.drop_mm
     tail = isinstance(p,TailSlider)
     if len(commands)!=(1 if tail else 3) or not all(math.isfinite(x) for x in commands):
@@ -154,11 +187,31 @@ def sweep(project, commands, steps=12, *, rod_limit_deg=None):
                     row["limit_exceeded"] = max(angles,key=angles.get)
                     if gap>0:
                         row.update(status="limit",reason=f"{row['limit_exceeded']} exceeds the requested rod angle.")
+    if fit:
+        for row in data:
+            if "pitch_deg" not in row:
+                continue
+            row["stop_margin_deg"] = fit["minimum_stop_deg"]-max(map(abs,row["pitch_deg"]))
+            if row["stop_margin_deg"]<=1.e-8:
+                row.update(status="stop",reason="Pitch reaches or crosses the stop envelope.")
+        fit["minimum_margin_deg"] = min((r["stop_margin_deg"] for r in data if "stop_margin_deg" in r),default=None)
+        fit["status"] = ("HOLD" if min(fit["lower_gaps_mm"].values())<=0 or
+                         fit["minimum_margin_deg"] is None or fit["minimum_margin_deg"]<=1.e-8 or
+                         min(fit["stop_dog_overlap_mm"],fit["retaining_land_mm"])<=0 else "review")
     closed = [r for r in data if "clearance_mm" in r]
-    return dict(geometry_hash=project.geometry_hash(),units="mm",mode="slider mm" if tail else "servo degrees",
+    report = dict(geometry_hash=project.geometry_hash(),units="mm",mode="slider mm" if tail else "servo degrees",
                 input_amplitudes=list(commands),rows=data,rod_limit_deg=rod_limit_deg,
                 first_contact=next((r for r in data if r["status"]=="contact"),None),
                 min_clearance_mm=min((r["clearance_mm"] for r in closed),default=None),
                 first_issue=next((r for r in data if r["status"]!="closed"),None),
                 scope="Zero-collective neutral reference. Fixed horns, constant rod lengths. Sampled rod shafts and mast. "
                       "Joints, guides, housings and blades require separate clearance checks. Static CAD unchanged.")
+    if fit:
+        report["spindle_fit"] = fit
+    if solids:
+        try:
+            from .motion_solids import check_solids
+            return check_solids(project,report,preview=preview,pair=pair,tolerance=surface_tolerance_mm)
+        except ImportError as exc:
+            raise RuntimeError("Install Katana tooling with CadQuery and VTK to check moving solids.") from exc
+    return report

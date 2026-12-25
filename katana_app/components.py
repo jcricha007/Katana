@@ -19,8 +19,8 @@ def components(project):
         for i in range(project.blade_count):
             add(f"Blade {i+1}","Blades")
         if has_spindle_grips(project):
-            from .cyclic_rotor import NAMES
-            for name in NAMES:
+            from .hardware import spindle_names
+            for name in spindle_names(project):
                 add(name,"Head")
         elif project.hardware:
             add("Hub and forks","Head")

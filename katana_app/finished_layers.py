@@ -1,8 +1,12 @@
 """Partition the finished STEP by translated copies in the local thickness direction."""
+from contextvars import ContextVar
 import itertools
 import math
 from .cad_sections import LineSection
 from .tooling import bounds, single
+
+# Installed only by an isolated desktop export worker.
+volume_progress = ContextVar("volume_progress",default=None)
 
 
 def split_layers(part, project):
@@ -30,7 +34,7 @@ def split_layers(part, project):
     return result, depth
 
 
-def probes_for(part, project, depth):
+def probes_for(part, project, depth, *, cuts=(), taper=None):
     query = LineSection(part)
     extent = 2*part.BoundingBox().DiagonalLength
     stations = [s.radius_fraction*project.span_mm for s in project.stations]
@@ -40,11 +44,18 @@ def probes_for(part, project, depth):
     ys = set(stations[1:-1])
     ys.update((x+y)/2 for x,y in zip(stations,stations[1:]))
     ys.update((.002*span,.998*span,bore))
+    for r in cuts:
+        ys.update((r*span-.015,r*span+.015))
     for sign in (-1,1):
         for dr in (-.05,.05,project.root_fillet_mm+.1):
             ys.add(bore+sign*(radius+dr))
     rows,limits = [],[]
     for y in sorted(v for v in ys if 0<v<span):
+        required = sum(depth.values())
+        if taper is not None:
+            from .layer_solids import fraction
+            required = sum((2 if ply.side == "both" else 1)*ply.thickness_mm*fraction(ply,y/span,taper,0.)
+                           for ply in project.layers)
         # Locate the real mid-depth chord, including both sides of the bore.
         i = next(i for i,t in enumerate(stations[1:]) if t >= y)
         a,b = project.stations[i:i+2]
@@ -63,13 +74,13 @@ def probes_for(part, project, depth):
                     limits.append((y/span,"both","","","unresolved","",x,y))
                     continue
                 available = sum(b-a for a,b in spans)
-                if available < sum(depth.values()):
+                if available < required:
                     limits.append((y/span,"both","","","edge termination",
-                                   available/sum(depth.values()),x,y))
+                                   available/required,x,y))
     return rows,limits
 
 
-def volume_check(part, pieces):
+def volume_check(part, pieces, *, sequential=False):
     """Independent intersection of reopened 3D bodies in the setup frame."""
     def measure(shape):
         if not shape.isValid():
@@ -78,14 +89,68 @@ def volume_check(part, pieces):
         if not math.isfinite(value):
             raise ValueError("Invalid intersection volume.")
         return value
+    audit = {}
+    if sequential:
+        notify = volume_progress.get()
+        total = len(pieces)*(len(pieces)+3)//2
+        completed = 0
+
+        def advance(phase):
+            nonlocal completed
+            completed += 1
+            if notify is not None:
+                notify(completed,total,phase)
+
+        from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Common
+        from OCP.TopTools import TopTools_ListOfShape
+        from .tooling import kernel
+
+        def independent(body,piece,common=False):
+            # Preserve input geometry for the separate pair and excess checks.
+            op = BRepAlgoAPI_Common() if common else BRepAlgoAPI_Cut()
+            op.SetNonDestructive(True)
+            op.SetRunParallel(True)
+            objects, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
+            objects.Append(body.wrapped)
+            tools.Append(piece.wrapped)
+            op.SetArguments(objects)
+            op.SetTools(tools)
+            op.Build()
+            if not op.IsDone():
+                raise ValueError("Unresolved edge-fill Boolean.")
+            return kernel().Shape.cast(op.Shape())
+
+        # A single many-way Boolean can lose coincident trims where the ply
+        # ends meet full-depth resin. Check every intermediate remainder.
+        remainder, before, steps = part, measure(part), []
+        for name in sorted(pieces,key=lambda n:(n=="core",n)):
+            item = pieces[name]
+            remainder = independent(remainder,item)
+            after = measure(remainder)
+            expected = measure(item)
+            removed = before-after
+            if not math.isclose(removed,expected,rel_tol=1.e-5,abs_tol=1.e-5):
+                raise ValueError(f"Unresolved removed volume for {name}: {removed:g} vs {expected:g} mm3.")
+            steps.append(dict(component=name,removed_mm3=removed,reference_mm3=expected,remainder_mm3=after))
+            before = after
+            advance("Removal")
+        missing = before
+        audit["subtractions"] = steps
     overlap = 0.
     worst = None
     for (na,a),(nb,b) in itertools.combinations(pieces.items(),2):
-        value = measure(a.intersect(b))
+        value = measure(independent(a,b,True) if sequential else a.intersect(b))
         if worst is None or value > worst["volume_mm3"]:
             worst = dict(pair=[na,nb],volume_mm3=value)
         overlap += value
-    excess = sum(measure(piece.cut(part)) for piece in pieces.values())
-    missing = measure(part.cut(*pieces.values()))
+        if sequential:
+            advance("Overlap")
+    excess = 0.
+    for piece in pieces.values():
+        excess += measure(independent(piece,part) if sequential else piece.cut(part))
+        if sequential:
+            advance("Excess")
+    if not sequential:
+        missing = measure(part.cut(*pieces.values()))
     return dict(overlap_mm3=overlap, excess_mm3=excess, missing_mm3=missing,
-                worst_pair=worst, review_limit_mm3=1.e-5)
+                worst_pair=worst, review_limit_mm3=1.e-5,**audit)

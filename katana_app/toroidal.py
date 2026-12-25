@@ -1,4 +1,5 @@
 """Concept-only closed-loop propellers derived from the current propeller design."""
+import csv
 import hashlib
 import math
 from pathlib import Path
@@ -148,6 +149,7 @@ def verify_windows(measured, count, phase, spacing, radius, *, hub, bend):
     # Trace the actual mid-plane material on every loop. Measure the straight
     # passage separately from the intentional closure at the bend.
     from .cad_sections import LineSection
+    from .bend_clearance import measure
     reader = LineSection(measured)
     extent = measured.BoundingBox().DiagonalLength*2
     windows = []
@@ -180,10 +182,19 @@ def verify_windows(measured, count, phase, spacing, radius, *, hub, bend):
         intrusion = measured.intersect(box.rotate((0,0,0),(0,0,1),phase+360*i/count))
         if not intrusion.isValid() or intrusion.Solids():
             raise ValueError(f"Loop {i+1} fails the full-depth {width:.3f} mm passage check.")
+        try:
+            turning = measure(measured,phase+360*i/count,hub,bend,end,width,extent)
+        except (ValueError,RuntimeError) as exc:
+            raise ValueError(f"Loop {i+1} bend inspection failed. {exc}") from exc
         windows.append(dict(loop=i+1, length_mm=end-hub, minimum_arm_opening_mm=minimum["opening_mm"],
+                            bend_clearance=turning,
                             verified_passage_mm=width, radial_limits_mm=[hub+.001,bend-.001],
                             minimum_radius_mm=minimum["radius_mm"], sections=samples))
+    critical = min((dict(row,loop=w["loop"]) for w in windows for row in w["bend_clearance"]["sections"]),
+                   key=lambda row:row["opening_mm"])
     return dict(plane_z_mm=0., windows=windows, verified_passage_mm=min(w["verified_passage_mm"] for w in windows),
+                smallest_sampled_bend=critical,
+                verified_bend_passage_mm=min(w["bend_clearance"]["verified_passage_mm"] for w in windows),
                 minimum_arm_opening_mm=min(row["minimum_arm_opening_mm"] for row in windows))
 
 
@@ -194,7 +205,7 @@ def export_loop(project, output, operating_point=None, options=None, *, operatio
     dest = Path(output).absolute()
     if dest.exists() or dest.is_symlink():
         raise FileExistsError("Choose a new toroidal study directory.")
-    identity = dict(operation=operation, revision=2, geometry_hash=project.geometry_hash(),
+    identity = dict(operation=operation, revision=3, geometry_hash=project.geometry_hash(),
                     cad_pose_hash=cad_pose_hash(project,operating), options=package_options(options,operation))
     record = dict(identity, package_hash=fingerprint(identity), solids={}, units="mm",
                   status="Toroidal concept only - inspect loop sections before use",
@@ -208,9 +219,21 @@ def export_loop(project, output, operating_point=None, options=None, *, operatio
         record["loop_openings"] = verify_windows(measured,project.blade_count,project.azimuth_deg,
             options.loop_spacing_mm,radius,hub=project.hub_radius_mm,bend=2*radius-project.hub_radius_mm)
         record["windows_checked"] = project.blade_count
+        with (stage/"bend-clearance.csv").open("w",encoding="utf8",newline="") as stream:
+            writer = csv.DictWriter(stream,fieldnames=("loop","fraction","radius_mm","left_mm","right_mm",
+                "opening_mm","centered_mm","closure_radius_mm","strip_start_mm","strip_end_mm","strip_width_mm"))
+            writer.writeheader()
+            for window in record["loop_openings"]["windows"]:
+                bend = window["bend_clearance"]
+                for j,row in enumerate(bend["sections"]):
+                    line = dict(row,loop=window["loop"],closure_radius_mm=bend["closure_radius_mm"])
+                    if j:
+                        line.update({"strip_"+k:v for k,v in bend["strips"][j-1].items()})
+                    writer.writerow(line)
         (stage/"project.katana").write_bytes(json_bytes(Document(project,operating).to_dict()))
         record["files"] = {p.name:dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), bytes=p.stat().st_size)
                            for p in stage.iterdir()}
         (stage/"manifest.json").write_bytes(json_bytes(record))
         _publish_directory(stage,dest)
-    return {k:record[k] for k in ("status","package_hash","geometry_hash","cad_pose_hash","units")} | {"output":str(dest)}
+    return {k:record[k] for k in ("status","package_hash","geometry_hash","cad_pose_hash","units",
+                                   "loop_openings")} | {"output":str(dest)}

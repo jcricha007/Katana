@@ -122,8 +122,8 @@ class ShapeEditor(tk.Toplevel):
             self.shoulder = tk.StringVar(self, self.original.shoulder_style)
             ttk.Label(panel, text="Shoulder profile in plan view").pack(anchor="w")
             ttk.Combobox(panel, textvariable=self.shoulder, state="readonly",
-                         values=("circular", "quintic")).pack(fill="x")
-            ttk.Label(panel, text="Set shoulder radius in Design. Quintic uses it as a setback scale. "
+                         values=("circular", "quintic", "septic")).pack(fill="x")
+            ttk.Label(panel, text="Quintic and septic use the shoulder radius as setback. Septic eases curvature at both ends. "
                       "Inspect the trimmed corners in Solid preview.", wraplength=300).pack(anchor="w")
         self.error = tk.StringVar(self)
         ttk.Label(panel, textvariable=self.error, wraplength=310, style="Warning.TLabel").pack(anchor="w")

@@ -23,3 +23,9 @@ Build **Solid preview** after adding shoulder rounds with C1 or C2, or after add
 The preview and export summaries show the largest sampled changes for the root strip and bore rim. The STEP report's `root_surface` block gives their locations in the blade frame and any unresolved samples. The two maxima can occur at different locations. A small sampled change only describes the selected seams. The shoulder cutter boundary, end caps, surface interiors and transfer to other kernels require separate checks.
 
 For highly subdivided smooth skins the integration domain may change after trimming. When mass subtraction cannot resolve a helicopter bore, the exporter checks for a cylindrical wall and an empty axis. Recheck the bore location and fit in the receiver.
+
+## Shoulder and closing skin inspection
+
+Open `samples/surfaces/septic-custom.katana` to edit a C2 blade with a thin closing cap. The septic shoulder uses a degree-seven plan-view cutter with four collinear, evenly spaced controls at each end. This makes its second and third endpoint derivatives zero. A 0.00005 mm cutter overrun keeps the trim crossing the skin. The final intersection still needs separate inspection. At each closing station the STEP report samples five sites per skin, including the last finite chord. A sharp cap boundary is intentional.
+
+Inspect `root_surface.tip_skin`, `step_surface.tip_skin` and `tip_comparison` in the blade STEP report. A point must land on the measured panel. Steep panels can also be evaluated directly at the authored spline knot. The local coordinates, two principal curvature magnitudes and unoriented normal are remeasured after pose removal. Movement or profile error above 0.001 mm, normal drift above 0.1 degree, curvature drift above 0.005 per mm or an unresolved correspondence puts the comparison on HOLD. A peak curvature is a location to inspect. This sampled check does not bound the entire surface or establish continuity across the Boolean trim.

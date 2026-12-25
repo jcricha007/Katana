@@ -79,11 +79,17 @@ class ToolDialog(ManufacturingOptionsDialog):
         self.note = "Single blade in the current pose. Review generated solids before manufacturing."
         if kind == "toroidal":
             self.note = "Concept only. Uses propeller hub, span, hand, count and pitch. Replaces the original blades with elliptical-section loops."
+        if kind == "layer-insert":
+            self.note = ("Encapsulate a light core in the trailing band between 12% and 82% span. "
+                         "The last film supplies the surrounding resin.")
+        if kind == "layer-edge":
+            self.note = ("Closeout width is the minimum at the root. Plies end before thin edges. "
+                         "The final adhesive fills both bands through the full blade depth.")
         if kind == "layer-bonded":
             self.note = ("Assign a core and a full-span adhesive last on both skins. "
                          "The same adhesive fills both edge bands.")
         if kind in ("layer-solids", "layer-normal"):
-            self.note = "Ruled blade with layers. Review thinner edges and compare measured and nominal mass."
+            self.note = "Use matched C1 or C2 skins for detailed normals or ply drops. Check thinner edges and compare measured and nominal mass."
         if kind == "mold-exact":
             self.note = "Cavity allowance changes the cutting master. Minimum axial separation checks the resulting fit. Zero allowance uses the finished blade."
         if kind in ("mold-study", "mold-fit", "mold-sweep"):
@@ -775,12 +781,26 @@ class KatanaWindow(ttk.Frame):
     def _quality_summary(self, stats):
         units = self.document.project.display_units
         lines = []
+        tip = stats.get("tip_comparison")
+        if tip:
+            peak = tip["worst"]["peak_per_mm"]
+            curvature = (peak["peak_per_mm"]*(25.4 if units=="in" else 1)) if peak else None
+            lines.append(f"Tip transfer {tip['status']}    {tip['matched']} matched    {tip['unresolved']} unresolved"
+                         + (f"    Peak curvature {curvature:.4g}/{units}" if peak else ""))
+            if tip["flags"]:
+                lines.append("Inspect tip    "+", ".join(tip["flags"]))
         if stats.get("loop_openings"):
             value = stats["loop_openings"]["minimum_arm_opening_mm"]
             lines.append(f"Smallest sampled arm opening {self._display(value, True)} {units} at mid-plane")
             if "verified_passage_mm" in stats["loop_openings"]:
                 gap = stats["loop_openings"]["verified_passage_mm"]
-                lines.append(f"Verified full-depth passage {self._display(gap,True)} {units}")
+                lines.append(f"Verified full-depth straight passage {self._display(gap,True)} {units}")
+            bend = stats["loop_openings"].get("smallest_sampled_bend")
+            if bend:
+                gap = stats["loop_openings"]["verified_bend_passage_mm"]
+                lines.append(f"Loop {bend['loop']} narrowest sampled bend {self._display(bend['opening_mm'],True)} "
+                             f"{units} at radius {self._display(bend['radius_mm'],True)} {units}")
+                lines.append(f"Verified passage through 99% of bend {self._display(gap,True)} {units}")
         root = stats.get("root_surface", {})
         for key, label in (("root_strip","Root strip"), ("bore_rim","Bore rim")):
             joint = root.get(key)
@@ -1359,6 +1379,7 @@ class KatanaWindow(ttk.Frame):
                         kind = event.get("kind")
                         if kind == "step":
                             self._show_fit(result)
+                        if kind in ("step","toroidal"):
                             quality = self._quality_summary(result)
                             if quality:
                                 self.export_details.set(self.export_details.get()+"\n"+quality)
@@ -1370,7 +1391,7 @@ class KatanaWindow(ttk.Frame):
                         if result.get("stack_summary"):
                             self.export_details.set(self.export_details.get()+"\n"+result["stack_summary"])
                         self.status.set(result["status"] if kind in ("mold-exact", "mold-study", "mold-fit", "mold-sweep",
-                                                                 "layer-solids", "layer-normal", "layer-bonded") else
+                                                                 "layer-solids", "layer-normal", "layer-bonded", "layer-edge", "layer-insert") else
                                         "Swashplate STEP verified and saved" if kind == "plate-step" else
                                         "STEP export complete" if kind == "step" else
                                         BUNDLE_EXPORTS[kind]["label"] + " created - review the package manifest" if kind in BUNDLE_EXPORTS else

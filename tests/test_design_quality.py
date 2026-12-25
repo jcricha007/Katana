@@ -131,6 +131,14 @@ class DesignQuality(unittest.TestCase):
                         self.assertEqual(len(row["sections"]),19)
                         self.assertEqual(sum(s["region"]=="bend" for s in row["sections"]),3)
                         self.assertGreater(row["length_mm"],p.span_mm*.5)
+                        turn = row["bend_clearance"]
+                        self.assertEqual(len(turn["sections"]),7)
+                        self.assertLessEqual(turn["closure_radius_mm"],turn["midplane_closure_mm"]+.001)
+                        self.assertLess(turn["verified_to_mm"],turn["closure_radius_mm"])
+                        self.assertLess(turn["sections"][-1]["opening_mm"],turn["sections"][0]["opening_mm"])
+                        self.assertGreater(turn["verified_passage_mm"],0.)
+                    self.assertLessEqual(openings["verified_bend_passage_mm"],openings["verified_passage_mm"])
+                    self.assertIn(openings["smallest_sampled_bend"]["loop"],range(1,p.blade_count+1))
 
     @unittest.skipUnless(os.environ.get("KATANA_UI_TESTS")=="1", "Tk required")
     def test_reach_in_inches_and_summary(self):
@@ -147,6 +155,12 @@ class DesignQuality(unittest.TestCase):
             dialog.apply()
             self.assertAlmostEqual(app.document.project.loop_bend_mm,4.064)
             self.assertIn("0.1",app._quality_summary({"loop_openings":{"minimum_arm_opening_mm":2.54}}))
+            stats = {"minimum_arm_opening_mm":2.54,"verified_bend_passage_mm":.254,
+                     "smallest_sampled_bend":{"loop":2,"opening_mm":.508,"radius_mm":50.8}}
+            summary = app._quality_summary({"loop_openings":stats})
+            self.assertIn("Loop 2",summary)
+            self.assertIn("0.02",summary)
+            self.assertIn("0.01",summary)
             app.undo()
             self.assertEqual(app.document.project,project)
         finally:

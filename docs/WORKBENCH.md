@@ -24,13 +24,13 @@ For C1 and C2 blades, the root and tip multipliers control the local chordwise a
 
 The source and independent STEP reports cover the first blade in local coordinates. They sample root strip, bore rim, shoulder trim, root and tip caps, and span edges where present. Review the worst tangent change, normal curvature change, local coordinates and unresolved count. Sharp caps have intentional breaks. A low sampled value cannot establish continuity everywhere.
 
-For a closed propeller use **Shape and pitch controls**. The airfoil option is an analytic rounded section with chordwise thickness bias. It has no associated polar. The construction CSV follows the outbound arm, bend and return arm before hand mirroring or azimuth placement. The passage check tests a central rectangular volume through the full axial depth from 0.001 mm beyond the hub to 0.001 mm before the bend. The width is the smaller of one quarter of arm spacing and half the smallest sampled straight-arm opening. This is a verified lower bound for that corridor. The closing bend still uses sampled sections.
+For a closed propeller use **Shape and pitch controls**. The airfoil option is an analytic rounded section with chordwise thickness bias. It has no associated polar. The construction CSV follows the outbound arm, bend and return arm before hand mirroring or azimuth placement. The passage check tests a central rectangular volume through the full axial depth from 0.001 mm beyond the hub to 0.001 mm before the bend. The width is the smaller of one quarter of arm spacing and half the smallest sampled straight-arm opening. This is a verified lower bound for that corridor. The [bend inspection](#checking-a-loop-bend) continues from the straight passage into the closure.
 
 ## Read the tooling results
 
 Select the design package and export to a new directory. **View → Review latest mold or layer study** reopens the latest result. **View → Open study folder** also reads previously saved packages. Keep each manifest and its files together.
 
-| Local check | Result and interpretation |
+| Local check | Result and interpretation (initial layer results precede the follow-up below) |
 | --- | --- |
 | Tail blade, 0.045 mm chord relief, zero requested axial gap | Both halves cleared the triangle sweep and ten sampled STEP pulls. |
 | Same blade, 0.010 mm requested axial gap | HOLD. Lower and upper reverse contacts were approximately 0.00083 and 0.00065 mm. The contact distances approach the mesh resolution. |
@@ -41,13 +41,17 @@ Select the design package and export to a new directory. **View → Review lates
 
 The layer chart shows where thickness is lost. Select a row to see its span, profile location and local measurements. The profile is sampled from the saved design. The table uses reopened solids. The additional lines around bores and drops are in `layer-refined.csv`. A disagreement above 0.001 mm triggers a separate solid intersection on the same line. The CSV preserves the original measurement and the recheck.
 
-The finished-blade partition uses translated copies of the actual STEP along local Z, upper skin first. It supports full-span plies. The 3D intersections of the reopened pieces can take several minutes. The default desktop timeout for this operation is 20 minutes. Inspect edge termination, thickness and the material table even when volume closes. Normal offsets, adhesive closeouts and partial plies still require a supported ruled skin.
+**[Detailed layer follow-up](DETAILED_LAYERS.md)** — The swept skin now uses chord-length interpolation on exposed faces. The earlier 0.00582 mm gap is below the 0.001 mm review limit on repeat checks. Edge compression still triggers HOLD. Matched C1 and C2 skins support tapered partial plies, projected normal depth and bonded closeouts. Trimmed ruled blades retain the full-span local Z partition. The independent STEP intersections can take several minutes. The desktop allows 20 minutes for detailed stacks. During full-depth edge-fill verification the status bar counts completed removal, overlap and excess checks. Each new count renews the 20-minute inactivity limit. A stalled check still times out. Cancel remains available throughout.
+
+Open either [edge-fill sample](../samples/layup) and select **Bonded stack with full-depth edge fill**. Use **View → Open study folder** to inspect the result. The chart shows the nominal edge bands in gold. Select a depth row to compare its scheduled and measured values. Compare fill mass and retained chord before considering this change in the layup. The earlier bonded command still tests the full-width skin.
 
 ## Check linkage motion
 
 Choose **View → Linkage motion** with the two-blade cyclic head or a mounted tail slider. Enter three servo angles in degrees or one signed slider displacement in millimetres. The optional rod angle limit is measured from vertical. Use **Sweep +/- travel** to evaluate neutral, half and full command in both directions at 12 azimuths. Select a row to see the rod centerlines and the nearest pair. Save JSON to retain the inputs, endpoints, closure error and flagged samples.
 
-The solver uses a zero-collective reference. Each horn tip rotates around its blade axis and the rods retain their neutral lengths. The study bounds pitch to ±45 degrees and plate tilt to 30 degrees. These are numerical study limits. The clearance check covers rod shafts and mast at sampled poses. Joints, guides, housings, grips and blades still require separate interference checks. The study leaves the static CAD project unchanged.
+The solver uses a zero-collective reference. Each horn tip rotates around its blade axis and the rods retain their neutral lengths. The study bounds pitch to ±45 degrees and plate tilt to 30 degrees. These are numerical study limits. The quick gap covers rod shafts and mast. **Check moving solids** adds the reopened assembly, including joints, guides, housings, grips and blades. Select a pair to view the contact witness. See [moving assembly checks](MOVING_ASSEMBLY.md) for CLI examples and assumptions. The saved project stays unchanged.
+
+For an A/B comparison, open a copy of a tail or cyclic rotor and select **Hardware → Use articulated travel hardware**, apply, then run **Check moving solids**. The [three travel examples](../samples/travel) are already configured. Old files retain their original hardware. The separate tail grips increase the exported part count by one per blade. Detaching the control assembly clears the option.
 
 ## Command examples
 
@@ -61,3 +65,13 @@ python -m katana_app motion samples/tail-rotor.katana --inputs 1 --steps 24 --ou
 python -m katana_app mold-sweep samples/tail-rotor.katana --blade-only --relief-mm 0.045 --axial-gap-mm 0.010 --output tail-study
 python -m katana_app layer-normal samples/layered-swept.katana --output layered-study
 ```
+
+## Checking a loop bend
+
+Run **Solid preview** or export a loop STEP to see the full-depth straight passage, narrowest sampled bend opening, loop number, radius and verified bend passage. The toroidal study package also includes `bend-clearance.csv` and the per-loop measurements under `loop_openings` in `manifest.json`. All saved dimensions use millimeters. The display follows the project's unit setting.
+
+1. Each reopened loop is aligned to its local radial axis. A longitudinal plane through the shaft and the window measures where material first closes the centerline at any axial depth. A separate obstruction before the closing wall fails the check.
+2. Transverse planes cut the solid at 0%, 25%, 50%, 75%, 90%, 95% and 99% of the distance from bend entry to that closure. Each cut projects material through the entire axial depth. The opening is the distance between the nearest left and right obstructions. The centered width is twice the smaller side clearance. An offset arm can reduce the centered width while leaving the total opening unchanged.
+3. A stepped solid spans the entire axial depth and overlaps the straight passage by 0.001 mm. Each segment uses 80% of the smaller centered opening at its ends, capped by the straight passage width. A Boolean intersection checks for material anywhere inside the proposed passage, including between planes. In the CSV, each noninitial row includes the segment ending at that station.
+
+The smallest measured opening is a sample. The verified width is a conservative geometric bound through the tested region. The final 1% runs into the intentional closure. Allow for fabrication tolerances separately.

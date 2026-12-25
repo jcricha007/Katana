@@ -315,8 +315,16 @@ class BladeCAD(unittest.TestCase):
                 report = export_step(p,path.with_suffix(".step"))
                 self.assertEqual(report["solid_count"],1)
                 self.assertIn("mirror_readback", report)
-                export_design_bundle("toroidal",p,path,OperatingPoint(collective_deg=3))
+                import csv
+                result = export_design_bundle("toroidal",p,path,OperatingPoint(collective_deg=3))
                 data = json.loads((path/"manifest.json").read_text())
+                self.assertEqual(result["loop_openings"],data["loop_openings"])
+                self.assertIn("bend-clearance.csv",data["files"])
+                with (path/"bend-clearance.csv").open(encoding="utf8",newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                self.assertEqual(len(rows),7*p.blade_count)
+                self.assertAlmostEqual(min(float(r["strip_width_mm"]) for r in rows if r["strip_width_mm"]),
+                                       result["loop_openings"]["verified_bend_passage_mm"])
                 self.assertEqual(data["windows_checked"],p.blade_count)
                 self.assertGreater(data["solids"]["toroidal.step"]["volume_mm3"],0)
             with self.assertRaises(ValueError):
